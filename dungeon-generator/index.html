@@ -543,27 +543,25 @@ function makeCave(rng, w, h) {
 // half squares so the room still sits on the grid. Sides keep at least two
 // squares of straight wall, so doors fit. symX mirrors left and right.
 function makeHewn(rng, w, h, symX) {
-  const maxA = Math.max(0, Math.floor(w - 2) / 2 - 0.5), maxB = Math.max(0, Math.floor(h - 2) / 2 - 0.5);
-  const half = (lo, hi) => Math.round(rng.range(lo, hi) * 2) / 2;
+  // Every angled cut is 45 degrees and whole squares deep, so diagonals run
+  // corner to corner through the grid; steps are whole squares too.
+  const maxD = Math.max(0, Math.min(3, Math.floor((Math.min(w, h) - 2) / 2)));
   const corner = () => {
-    const kind = rng.pick(["diag", "diag", "facet", "facet", "step", "none"]);
-    if (kind === "none") return { kind };
-    let a = half(1, Math.min(3, maxA)), b = half(1, Math.min(3, maxB));
-    if (kind === "diag" && a === b && rng.chance(0.7)) { if (a + 0.5 <= maxA) a += 0.5; else if (b + 0.5 <= maxB) b += 0.5; } // uneven slopes
-    if (a <= 0 || b <= 0) return { kind: "none" };
-    return { kind, a, b };
+    const kind = rng.pick(["diag", "diag", "diag", "step", "none"]);
+    if (kind === "none" || maxD < 1) return { kind: "none" };
+    const a = rng.int(1, maxD);
+    return kind === "diag" ? { kind, a, b: a } : { kind, a, b: rng.int(1, maxD) };
   };
   let c;
-  for (let t = 0; t < 10; t++) {
+  for (let t = 0; t < 12; t++) {
     c = [corner(), corner(), corner(), corner()]; // TL, TR, BR, BL
     if (symX) { c[1] = { ...c[0] }; c[2] = { ...c[3] }; }
     const cut = c.filter(k => k.kind !== "none").length;
-    if (cut >= 3 && !(c.every(k => k.kind === c[0].kind && k.a === c[0].a && k.b === c[0].b))) break;
+    // at least three corners cut, and not all the same (that would just be an octagon)
+    if (cut >= 3 && !c.every(k => k.kind === c[0].kind && k.a === c[0].a && k.b === c[0].b)) break;
   }
   const P = [];
-  // facet: two flatter facets instead of one (a bend a little toward the corner)
-  const facet = (p0, p1, corner) => { const m = [(p0[0] + p1[0]) / 2 * 0.7 + corner[0] * 0.3, (p0[1] + p1[1]) / 2 * 0.7 + corner[1] * 0.3].map(v => Math.round(v * 2) / 2); return [p0, m, p1]; };
-  const add = (k, outer, ptsDiag, ptsStep) => P.push(...(k.kind === "none" ? [outer] : k.kind === "diag" ? ptsDiag : k.kind === "facet" ? facet(ptsDiag[0], ptsDiag[1], outer) : ptsStep));
+  const add = (k, outer, ptsDiag, ptsStep) => P.push(...(k.kind === "none" ? [outer] : k.kind === "diag" ? ptsDiag : ptsStep));
   const [tl, tr, br, bl] = c;
   add(tl, [0, 0], [[0, tl.b], [tl.a, 0]], [[0, tl.b], [tl.a, tl.b], [tl.a, 0]]);
   add(tr, [w, 0], [[w - tr.a, 0], [w, tr.b]], [[w - tr.a, 0], [w - tr.a, tr.b], [w, tr.b]]);
@@ -614,9 +612,11 @@ function pickShape(rng, w, h, variety, first) {
     return [a, b, { type: "rect", hole: { kind: "square", s: Math.min(a, b) - 4 } }];
   }
   if (t === "hex") {
+    // 45-degree slants corner to corner: the pointed span is even and the cut is half of it
     const flat = rng.chance(0.5) ? "ns" : "ew";
-    const across = flat === "ns" ? h : w; // the pointed direction's half-height sets the slant (~30 degrees)
-    return [w, h, { type: "hex", flat, c: Math.max(1, Math.min(Math.round(across / 2 * 0.58), Math.floor((flat === "ns" ? w : h) / 2) - 1)) }];
+    let across = Math.max(4, (flat === "ns" ? h : w)); if (across % 2) across++;
+    const c2 = across / 2, long = Math.max(flat === "ns" ? w : h, across + 2);
+    return flat === "ns" ? [long, across, { type: "hex", flat, c: c2 }] : [across, long, { type: "hex", flat, c: c2 }];
   }
   if (t === "bars") {
     // a full-width bar and a full-height bar: centred makes a cross, at an edge a T, off-centre an offset cross
