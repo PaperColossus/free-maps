@@ -87,24 +87,54 @@ A **stamp** is a small group of rooms in local coordinates: the entry is at loca
 
 ### Types (14)
 
-1. **Gallery:** a long hall with small side cells off both sides (or one), and an optional shrine at the end.
-2. **Cell block:** a one-square corridor spine with equal cells on both sides, each with one door onto the spine, and a warden's room at the end.
+Each type picks one of several plans, then varies sizes, shapes, door types and furnishings within it, so the same type rarely reads the same way twice. The plan rules keep each design logical: public rooms in front, private rooms behind, and one way in.
+
+1. **Gallery:** a long hall (straight or with cut corners) lined with side rooms.
+   - Side rooms: cells with beds, statue alcoves, small shrines, or a mix.
+   - Arrangement: both sides, one side, staggered, or spaced with solid wall between.
+   - Columns: none, a double row, or engaged columns down the walls.
+   - Far end: nothing, a shrine, an apse, or a statue on the hall's axis.
+2. **Cell block:** a one-square corridor with cells along it.
+   - Corridor: straight, bent at the far end, or splitting into a T.
+   - The warden's room sits at the end or beside the way in. When the warden is by the entrance, the far end may hold an interrogation room or a locked oubliette.
+   - Prison cells have barred or locked doors; a cloister's cells have plain doors.
 3. **Temple (processional):** built from interchangeable parts so no two read alike.
    - Approach: a plain antechamber, a short passage, an antechamber flanked by two vestries, two antechambers in a row, or a forecourt with statues or braziers.
    - Great hall: rectangular, octagonal, cross-shaped or hewn, with two or four column rows, a ring of columns, lines of statues or braziers, or nothing.
    - Holy end: a sanctum (round, apse, square, octagonal or four-lobed), a cross plan with transept chapels, three chapels side by side, a sealed reliquary behind the sanctum (secret or locked), or no sanctum at all, where the hall ends in a dais.
    - Centrepiece: an altar, a statue, a font, or an altar flanked by braziers.
-4. **Hub and chapels:** a round, octagonal or quatrefoil hub with three chapels on short halls (left, ahead, right).
-5. **Courtyard:** a gate room, then an open court ringed by rooms on three sides, each opening onto the court.
-6. **Suite:** a chamber with one or two closets that only open into it.
-7. **Vault:** an antechamber, then a vault behind a locked or secret door, sometimes a second inner vault, with chests.
-8. **Crypt:** a stair room, then a long crypt with deep loculi down both walls, sarcophagi down the middle, and optional ossuaries.
-9. **Barracks:** a long dormitory with bunks along both walls, an officer's room at the end, and an armoury off the side.
-10. **Gatehouse:** a narrow passage with portcullises, guard rooms on both sides, opening into a yard.
+4. **Hub and chapels:** a round, octagonal or four-lobed hub.
+   - At its heart: a pool, a statue, a font, a ring of braziers, a ring of columns, or a well.
+   - Plan: chapels left, ahead and right; a pair either side; one deep chapel ahead with a reliquary or vault behind it; or small statue alcoves all round.
+   - Chapels sit on short halls or against the hub, square or apsed, each with its own altar, statue, font or braziers.
+5. **Courtyard:** a gate room, then an open court.
+   - The court holds a cloister walk of columns, a pool, a well, a statue, or nothing.
+   - Ranges of rooms: on three sides, the two long sides, all round (with guard rooms either side of the gate), only the far side, or one side.
+   - Far range: a row of rooms, one long hall (often a refectory), or a chapel between two rooms.
+   - The ranges are living rooms, monks' cells or storerooms.
+6. **Suite:** private rooms.
+   - Plans: a chamber with closets and perhaps a bedchamber behind; an antechamber first; a chain (chamber, bedchamber, closet); or wings with bedchambers or a study either side.
+   - The chamber may have cut corners. It holds a table; bedchambers hold a bed and chest.
+7. **Vault:** treasure behind locks.
+   - Plans: an antechamber and a vault, sometimes with an inner vault; a strongroom hall with locked vaults off both sides; a guard post with a short passage to the vault; or a narrow passage that may turn, ending at a locked vault with a secret one behind.
+8. **Crypt:**
+   - Plans: a long hall with deep loculi and ossuaries; a narrow loculi gallery leading to a tomb; twin burial halls with a shared tomb across their far ends; or a round, octagonal or apsed tomb with ossuaries either side.
+   - A tomb holds one great sarcophagus with braziers.
+9. **Barracks:**
+   - Plans: a long dormitory with the officer beyond and armouries off the side; a mess hall with dormitories either side and an officer or armoury behind; or a corridor of small bunkrooms ending in the mess.
+   - Mess halls have long tables with benches.
+10. **Gatehouse:**
+    - Plans: a passage flanked by guard rooms (whole, or a guard room and an armoury each side); a passage between eight-sided towers; a barbican forecourt in front of the passage; or a double gate with a narrow killing yard between two portcullises.
+    - The yard beyond may have a well.
 11. **Basilica:** a narthex, then a nave with two or four rows of columns, then an apse or square chancel. Optional transept arms, towers beside the narthex, and side chapels.
-12. **Bathhouse:** a vestibule, then a bath hall with a basin, with alcoves on the sides.
-13. **Library:** a reading room with tables, then the stacks (rows of shelves), and an optional study.
-14. **Keep:** a core room inside a ring corridor, entered from the far side, with towers off the ring.
+12. **Bathhouse:**
+    - Plans: one great bath with statue alcoves; a sequence (changing room, then the bath, then a hot room that may be round); a round pool hall with a ring of columns and alcoves; or twin baths behind a changing room, sharing a hot room at the back.
+    - Hot rooms hold a plunge pool and braziers; changing rooms have lockers.
+13. **Library:**
+    - Plans: a reading room in front of the stacks with a study behind; a reading room between two wings of stacks; a scriptorium of writing desks with a locked archive (and perhaps stacks) behind; or a long reading gallery lined with study carrels, the stacks at the end.
+    - Stacks are shelved in rows across, long aisles, or around the walls.
+14. **Keep:** the core is a great hall, often with a throne (flanked by braziers) on a dais, and columns in rows, a ring, or none.
+    - Plans: a ring walk all round the keep, with the door ahead, behind or to the side, and towers on its sides, at its back corners or behind; a hall keep with an entrance room, the lord's rooms in the back corners and side chapels; or a tower keep in a walled bailey with a gate, yard and corner towers.
 
 **Setting:** Planned groups (0–100%, default 35%) sets how often growth places a group instead of a single room. The line under the map counts groups.
 
@@ -114,5 +144,8 @@ A **stamp** is a small group of rooms in local coordinates: the entry is at loca
 - Private roles (`PRIVATE_ROLES`) are never parents for further growth, extra links or extra entrances, so a vault, cell or sanctum only opens within its group. The checks confirm this on 72 maps.
 - Crypt loculi are carved when the crypt is placed, and the crypt keeps a square of clearance so they fit. Later doorways keep clear of existing niches.
 - Small group rooms get real doors, not archways, so two openings never sit side by side.
+- Each stamp reports its plan (`variant`) in `map.clusters`, and `tests/check-cluster-variety.js` counts distinct floor plans and confirms every plan of every type gets placed.
+- A doorway (including a loop corridor's) never lands on a wall between two of a room's niches, where it would leave stubs of niche wall.
+- New furnishings for the new roles: a throne, long mess tables (chairs scale with table length), writing desks, wall shelving, lockers, a great sarcophagus, a hot plunge pool.
 - Rivers may not swallow a room: each room keeps at least 40% of its floor dry.
 - Room numbers in altar and treasure rooms sit toward the entrance, leaving the far end for the altar or chests.

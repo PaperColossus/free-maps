@@ -690,7 +690,7 @@ function buildGeometry(map) {
   const holes = [];
   for (const r of rooms) {
     r.poly = roomPoly(r); r.holes = roomHoles(r); holes.push(...r.holes); [r.lx, r.ly] = roomLabel(r); polys.push(...r.poly);
-    if (["sanctum", "shrine", "chapel", "vault"].includes(r.role) && r.far !== undefined) { // number toward the entrance, altar or chests at the far end
+    if (["sanctum", "shrine", "chapel", "vault", "tomb", "archive", "alcove", "hub", "court", "yard"].includes(r.role) && r.far !== undefined && !r.shape.pool && !(["court", "yard"].includes(r.role) && (r.centre || "none") === "none")) { // number toward the entrance, altar or chests at the far end
       const [fx, fy] = DIRS[r.far], L = fx ? r.w : r.h, nx = r.lx - fx * L * 0.22, ny = r.ly - fy * L * 0.22;
       if (inRoom(r, nx, ny)) [r.lx, r.ly] = [nx, ny];
     }
@@ -786,8 +786,10 @@ const G = 260;
    onto a corridor spine (b = -1). See DESIGN-NOTES.md.
    ================================================================ */
 const odd = n => (n % 2 ? n : n + 1);
+// extra plan details a stamp room carries through to furnishing
+const PLAN_KEYS = ["cols", "altar", "daisEnd", "centre", "shelf"];
 // Rooms only ever entered from within their group: never a way through, never an extra entrance.
-const PRIVATE_ROLES = new Set(["vault", "closet", "cell", "sanctum", "ossuary", "alcove", "study", "officer", "armory", "guard", "shrine", "chapel", "warden", "court-room", "vestry", "reliquary"]);
+const PRIVATE_ROLES = new Set(["vault", "closet", "cell", "sanctum", "ossuary", "alcove", "study", "officer", "armory", "guard", "shrine", "chapel", "warden", "court-room", "vestry", "reliquary", "tomb", "bedroom", "archive", "interrogation", "hot", "tower"]);
 // a room of odd width w centred on column 0 whose bottom row is `bottom`
 const Cn = (w, bottom, h, extra) => ({ x: -(w - 1) / 2, y: bottom - h + 1, w, h, shape: { type: "rect" }, ...extra });
 // heights that fill `total` squares with pieces of 3 to 4 (last absorbs the rest)
@@ -796,37 +798,68 @@ function splitSpan(rng, total) {
   while (left > 0) { let p = rng.int(3, 4); if (left - p < 3) p = left; parts.push(p); left -= p; }
   return parts;
 }
+const ovl = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const Rm = (x, y, w, h, role, extra) => ({ x, y, w, h, shape: { type: "rect" }, role, ...extra });
+// Rooms of `cl` squares along each straight run of a corridor spine, on the given sides,
+// skipping any that would overlap what is already taken. Spine cells run from the entry outward.
+function spineRooms(spine, taken, cw, cl, sides, role, door, rooms, links, extra) {
+  for (let i = 1; i + cl <= spine.length; ) {
+    const [x0, y0] = spine[i], [x1, y1] = spine[i + cl - 1];
+    if ((x1 !== x0 && y1 !== y0) || Math.abs(x1 - x0) + Math.abs(y1 - y0) !== cl - 1) { i++; continue; } // a straight run only
+    const vert = x1 === x0, mid = spine[i + ((cl - 1) >> 1)]; let n = 0;
+    for (const s of sides) {
+      const r = vert ? Rm(s < 0 ? x0 - cw : x0 + 1, Math.min(y0, y1), cw, cl, role, { far: s < 0 ? 2 : 0, ...extra })
+                     : Rm(Math.min(x0, x1), s < 0 ? y0 - cw : y0 + 1, cl, cw, role, { far: s < 0 ? 3 : 1, ...extra });
+      if (taken.some(t => ovl(t, r))) continue;
+      rooms.push(r); taken.push(r); n++;
+      links.push({ a: rooms.length - 1, b: -1, edge: [vert ? [mid[0] + s, mid[1]] : [mid[0], mid[1] + s], mid], door });
+    }
+    i += n ? cl : 1;
+  }
+}
+const cellRects = cells => cells.map(([x, y]) => ({ x, y, w: 1, h: 1 }));
 const CLUSTERS = {
   gallery: { name: "Gallery", sym: true, gen(rng, sym) {
-    const W = odd(rng.int(3, 5)), L = rng.int(7, 11), hall = Cn(W, 0, L, { role: "gallery" });
+    // a long hall lined with side rooms: cells, statue alcoves or little shrines
+    const W = odd(rng.int(3, 5)), L = rng.int(7, 12);
+    const hall = Cn(W, 0, L, { role: "gallery", far: 3, cols: rng.pick(W >= 5 ? ["none", "rows2", "pilasters"] : ["none", "pilasters"]) });
+    if (W >= 5 && rng.chance(0.3)) hall.shape = { type: "chamfer", c: 1 };
     const rooms = [hall], links = [];
-    const cw = rng.int(2, 3), ch = rng.int(2, 3), both = sym || rng.chance(0.7);
-    for (let k = 0; ; k++) {
-      const cy = hall.y + k * ch; if (cy + ch - 1 > -1) break;
-      for (const side of both ? [-1, 1] : [1]) {
-        const x = side < 0 ? hall.x - cw : hall.x + W;
-        rooms.push({ x, y: cy, w: cw, h: ch, shape: { type: "rect" }, role: "cell" }); links.push({ a: 0, b: rooms.length - 1 });
-      }
+    const theme = rng.pick(["cell", "alcove", "shrine", "mixed"]), arr = sym ? rng.pick(["both", "spaced"]) : rng.pick(["both", "one", "stagger", "spaced"]);
+    const cw = rng.int(2, 3), ch = rng.int(2, 3), step = ch + (arr === "spaced" ? 1 : 0);
+    const roleAt = k => theme === "mixed" ? ["alcove", "shrine", "cell"][k % 3] : theme;
+    const top = hall.y + (hall.shape.type === "chamfer" ? 1 : 0);
+    for (const side of arr === "one" ? [rng.chance(0.5) ? -1 : 1] : [-1, 1]) {
+      const off = arr === "stagger" && side > 0 ? Math.max(1, ch >> 1) : 0;
+      for (let k = 0; ; k++) { const y = top + off + k * step; if (y + ch - 1 > -1) break;
+        rooms.push(Rm(side < 0 ? hall.x - cw : hall.x + W, y, cw, ch, roleAt(k), { far: side < 0 ? 2 : 0, altar: roleAt(k) === "alcove" ? "statue" : undefined }));
+        links.push({ a: 0, b: rooms.length - 1, door: roleAt(k) === "cell" || (ch < 3 && arr !== "spaced") ? "door" : "arch" }); } // archways side by side would leave no wall between
     }
-    if (rng.chance(0.5)) { rooms.push(Cn(odd(rng.int(3, 5)), hall.y - 1, rng.int(2, 3), { role: "shrine", far: 3 })); links.push({ a: 0, b: rooms.length - 1 }); }
-    return { rooms, links, entry: 0 };
+    const end = rng.pick(["none", "shrine", "statue", "apse"]);
+    if (end === "shrine") { rooms.push(Cn(odd(rng.int(3, W)), hall.y - 1, rng.int(2, 3), { role: "shrine", far: 3 })); links.push({ a: 0, b: rooms.length - 1, door: "arch" }); }
+    if (end === "apse") { const aw = odd(Math.min(W, 5)); rooms.push(Cn(aw, hall.y - 1, Math.ceil(aw / 2) + 1, { shape: { type: "apse", side: 3 }, role: "shrine", far: 3, altar: rng.pick(["altar", "statue"]) })); links.push({ a: 0, b: rooms.length - 1, door: "arch" }); }
+    if (end === "statue") hall.altar = "statue";
+    return { rooms, links, entry: 0, variant: `${theme}/${arr}/${end}` };
   } },
   cellblock: { name: "Cell block", sym: true, gen(rng, sym) {
-    const L = rng.int(5, 9), halls = [], rooms = [], links = [];
-    for (let k = 0; k < L; k++) halls.push([0, -k]);
-    const cw = rng.int(2, 3), both = sym || rng.chance(0.75);
-    for (let k = 0; ; k++) {
-      const y = -(k + 1) * 2; if (y < -(L - 1)) break;
-      for (const side of both ? [-1, 1] : [1]) {
-        const x = side < 0 ? -cw : 1;
-        rooms.push({ x, y, w: cw, h: 2, shape: { type: "rect" }, role: "cell" });
-        const cx = side < 0 ? -1 : 1;
-        links.push({ a: rooms.length - 1, b: -1, edge: [[cx, y + 1], [0, y + 1]] });
-      }
-    }
-    rooms.push(Cn(odd(rng.int(3, 5)), -L, rng.int(3, 4), { role: "warden" }));
-    links.push({ a: rooms.length - 1, b: -1, edge: [[0, -L], [0, -(L - 1)]] });
-    return { rooms, halls, links, entry: "hall" };
+    // a corridor of cells: straight, bent or split into a T, the warden at the end or by the way in
+    const kind = sym ? rng.pick(["straight", "tee"]) : rng.pick(["straight", "bent", "tee"]);
+    const L1 = rng.int(kind === "straight" ? 6 : 4, kind === "straight" ? 10 : 7), sp = [];
+    for (let k = 0; k < L1; k++) sp.push([0, -k]);
+    const top = -(L1 - 1), legs = [];
+    if (kind === "bent") { const t = rng.chance(0.5) ? 1 : -1, L2 = rng.int(3, 6), leg = []; for (let k = 1; k <= L2; k++) leg.push([t * k, top]); legs.push(leg); }
+    if (kind === "tee") { const L2 = rng.int(3, 5); for (const t of [-1, 1]) { const leg = []; for (let k = 1; k <= L2; k++) leg.push([t * k, top]); legs.push(leg); } }
+    const halls = sp.concat(...legs), taken = cellRects(halls), rooms = [], links = [];
+    const theme = rng.pick(["prison", "prison", "cloister"]), door = theme === "prison" ? rng.pick(["bars", "bars", "locked", "door"]) : "door";
+    const cw = rng.int(2, 3), cl = rng.pick([2, 2, 3]), sides = sym || rng.chance(0.7) ? [-1, 1] : [rng.chance(0.5) ? -1 : 1];
+    const ww = odd(rng.int(3, 5)), wh = rng.int(3, 4), place = (r, edge, d) => { if (taken.some(t => ovl(t, r))) return false; rooms.push(r); taken.push(r); links.push({ a: rooms.length - 1, b: -1, edge, door: d }); return true; };
+    const wardenAt = sym ? "end" : rng.pick(["end", "end", "entry"]);
+    if (wardenAt === "end" && kind !== "bent") place(Cn(ww, top - 1, wh, { role: "warden", far: 3 }), [[0, top - 1], [0, top]]);
+    if (wardenAt === "end" && kind === "bent") { const e = legs[0][legs[0].length - 1], t = Math.sign(e[0]); place(Rm(t > 0 ? e[0] + 1 : e[0] - wh, e[1] - (ww - 1) / 2, wh, ww, "warden", { far: t > 0 ? 0 : 2 }), [[e[0] + t, e[1]], e]); }
+    if (wardenAt === "entry") { const s = rng.chance(0.5) ? -1 : 1; place(Rm(s < 0 ? -wh : 1, -(ww - 1), wh, ww, "warden", { far: s < 0 ? 2 : 0 }), [[s, 0], [0, 0]]); }
+    for (const run of [sp, ...legs.map(l => [[0, top], ...l])]) spineRooms(run, taken, cw, cl, run === sp ? sides : [-1, 1], "cell", door, rooms, links);
+    if (wardenAt !== "end" && kind === "straight") place(Cn(3, top - 1, rng.int(2, 3), { role: rng.pick(["interrogation", "vault"]), far: 3 }), [[0, top - 1], [0, top]], "locked");
+    return { rooms, halls, links, entry: "hall", variant: `${kind}/${wardenAt}` };
   } },
   // Temple: an approach, a great hall and a holy end, each part chosen from
   // several plans so no two temples read alike.
@@ -882,71 +915,193 @@ const CLUSTERS = {
         for (const side of [-1, 1]) { const c = add({ x: side < 0 ? -4 : 2, y: G.y - 3, w: 3, h: 3, shape: { type: "apse", side: 3 }, role: "chapel", far: 3 }); links.push({ a: gi, b: c, door: "arch" }); }
       }
     }
-    return { rooms, halls, links, entry: 0 };
+    return { rooms, halls, links, entry: 0, variant: `${approach}/${end}` };
   } },
   hub: { name: "Hub and chapels", sym: true, gen(rng, sym) {
-    const n = odd(rng.int(7, 9)), kind = rng.pick(["circle", "chamfer", "quatrefoil"]);
+    // a round or eight-sided hall with something at its heart, and chapels or alcoves off it
+    const n = odd(rng.int(7, 9)), kind = rng.pick(["circle", "circle", "chamfer", "quatrefoil"]);
     const shape = kind === "chamfer" ? { type: "chamfer", c: Math.round(n * 0.29) } : { type: kind };
-    const H = Cn(n, 0, n, { shape, role: "hub" }), cy = H.y + (n - 1) / 2, r = (n - 1) / 2;
+    const centre = rng.pick(kind === "circle" ? ["pool", "pool", "statue", "font", "braziers", "columns"] : ["statue", "font", "braziers", "columns", "well"]);
+    if (centre === "pool") shape.pool = Math.max(1, Math.floor((n - 5) / 2));
+    const H = Cn(n, 0, n, { shape, role: "hub", far: 3, centre }), cy = H.y + (n - 1) / 2, r = (n - 1) / 2;
     const rooms = [H], halls = [], links = [];
-    const ell = rng.int(0, 2), sw = odd(rng.int(3, 5)), sh = rng.int(3, 4), ellN = sym ? ell : rng.int(0, 2);
-    for (const side of [-1, 1]) { // left and right chapels, same size when symmetric
-      const l = side < 0 ? ell : (sym ? ell : rng.int(0, 2)), cells = [];
-      for (let k = 1; k <= l; k++) cells.push([side * (r + k), cy]);
-      const x = side < 0 ? -r - l - sh : r + l + 1;
-      const apse = rng.chance(0.4), shL = apse ? Math.max(sh, Math.ceil(sw / 2) + 1) : sh, x2 = side < 0 ? -r - l - shL : x;
-      rooms.push({ x: x2, y: cy - (sw - 1) / 2, w: shL, h: sw, shape: apse ? { type: "apse", side: side < 0 ? 2 : 0 } : { type: "rect" }, role: "chapel", far: side < 0 ? 2 : 0 });
-      halls.push(...cells); links.push(l ? { a: 0, b: rooms.length - 1, cells } : { a: 0, b: rooms.length - 1 });
-    }
-    const cells = []; for (let k = 1; k <= ellN; k++) cells.push([0, H.y - k]);
-    rooms.push(Cn(sw, H.y - ellN - 1, sh, { role: "chapel", far: 3 })); halls.push(...cells);
-    links.push(ellN ? { a: 0, b: rooms.length - 1, cells } : { a: 0, b: rooms.length - 1 });
-    return { rooms, halls, links, entry: 0 };
+    // what opens off each side: a chapel, a small alcove, a chapel with a room behind, or nothing
+    const plan = rng.pick(["cross", "cross", "pair", "axial", "alcoves"]);
+    const pickSpoke = () => plan === "alcoves" ? "alcove" : rng.pick(["chapel", "chapel", "alcove"]);
+    const sideKind = plan === "axial" ? (rng.chance(0.5) ? "alcove" : null) : pickSpoke(), sideKind2 = sym ? sideKind : (plan === "axial" ? (rng.chance(0.5) ? "alcove" : null) : pickSpoke());
+    const topKind = plan === "pair" ? null : plan === "axial" ? "deep" : pickSpoke();
+    const godOf = () => rng.pick(["altar", "altar", "statue", "font", "braziers"]);
+    const sideGod = godOf(), sideGod2 = sym ? sideGod : godOf();
+    const spoke = (dir, what, god, len) => { // dir: 0 right, 2 left, 3 up
+      if (!what) return;
+      const cells = [];
+      for (let k = 1; k <= len; k++) cells.push(dir === 3 ? [0, H.y - k] : [(dir === 0 ? 1 : -1) * (r + k), cy]);
+      const alc = what === "alcove", sw = alc ? 3 : odd(rng.int(3, 5)), apse = !alc && rng.chance(0.4), sh0 = alc ? 2 : rng.int(3, 4), sh = apse ? Math.max(sh0, Math.ceil(sw / 2) + 1) : sh0;
+      const ex = { role: alc ? "alcove" : "chapel", far: dir, altar: alc ? "statue" : god };
+      let R;
+      if (dir === 3) R = Cn(sw, H.y - len - 1, sh, { ...ex, shape: apse ? { type: "apse", side: 3 } : { type: "rect" } });
+      else R = Rm(dir === 0 ? r + len + 1 : -r - len - sh, cy - (sw - 1) / 2, sh, sw, ex.role, { ...ex, shape: apse ? { type: "apse", side: dir } : { type: "rect" } });
+      rooms.push(R); halls.push(...cells);
+      const i = rooms.length - 1; links.push(len ? { a: 0, b: i, cells } : { a: 0, b: i, door: alc ? "arch" : rng.pick(["door", "arch"]) });
+      if (what === "deep") { const B = Cn(3, R.y - 1, rng.int(2, 3), { role: rng.pick(["reliquary", "vault", "shrine"]), far: 3 }); rooms.push(B); links.push({ a: i, b: rooms.length - 1, door: rng.pick(["door", "locked", "secret"]) }); R.role = "chapel"; R.altar = god; }
+    };
+    const ell = rng.int(0, 2), ellR = sym ? ell : rng.int(0, 2);
+    spoke(2, sideKind, sideGod, sideKind === "alcove" ? 0 : ell); spoke(0, sideKind2, sideGod2, sideKind2 === "alcove" ? 0 : ellR);
+    spoke(3, topKind === "deep" ? "deep" : topKind, godOf(), topKind === "alcove" ? 0 : rng.int(0, 2));
+    return { rooms, halls, links, entry: 0, variant: plan };
   } },
-  courtyard: { name: "Courtyard", sym: true, gen(rng) {
+  courtyard: { name: "Courtyard", sym: true, gen(rng, sym) {
+    // an open court behind a gate, with ranges of rooms on some of its sides
     const Kw = odd(rng.int(7, 11)), Kh = rng.int(6, 9), dd = rng.int(3, 4);
-    const G = Cn(3, 0, 2, { role: "gate" }), K = Cn(Kw, -2, Kh, { role: "court" });
-    const rooms = [G, K], links = [{ a: 0, b: 1, door: rng.pick(["arch", "bars"]) }];
+    const G = Cn(3, 0, 2, { role: "gate" }), K = Cn(Kw, -2, Kh, { role: "court", far: 3, centre: rng.pick(["cloister", "cloister", "pool", "well", "statue", "none"]) });
+    const rooms = [G, K], links = [{ a: 0, b: 1, door: rng.pick(["arch", "arch", "bars"]) }];
+    const add = (r, a = 1, door) => { rooms.push(r); links.push({ a, b: rooms.length - 1, door }); };
+    const theme = rng.pick(["court-room", "court-room", "cell", "closet"]);
+    const ranges = sym ? rng.pick(["U", "U", "LR", "ring", "ring", "top"]) : rng.pick(["U", "U", "LR", "ring", "ring", "top", "L"]);
     const hgt = splitSpan(rng, Kh);
-    for (const side of [-1, 1]) { let y = K.y;
-      for (const hh of hgt) { rooms.push({ x: side < 0 ? K.x - dd : K.x + Kw, y, w: dd, h: hh, shape: { type: "rect" }, role: "court-room" }); links.push({ a: 1, b: rooms.length - 1 }); y += hh; } }
-    if (Kw >= 9) { const cw = rng.pick([3, 5]), fw = (Kw - cw) / 2;
-      for (const [x, w] of [[K.x, fw], [K.x + fw, cw], [K.x + fw + cw, fw]]) { rooms.push({ x, y: K.y - dd, w, h: dd, shape: { type: "rect" }, role: "court-room" }); links.push({ a: 1, b: rooms.length - 1 }); } }
-    else { rooms.push({ x: K.x, y: K.y - dd, w: Kw, h: dd, shape: { type: "rect" }, role: "court-room" }); links.push({ a: 1, b: rooms.length - 1 }); }
-    return { rooms, links, entry: 0 };
+    const sideList = ranges === "U" || ranges === "LR" || ranges === "ring" ? [-1, 1] : ranges === "L" ? [rng.chance(0.5) ? -1 : 1] : [];
+    for (const side of sideList) { let y = K.y;
+      for (const hh of hgt) { add(Rm(side < 0 ? K.x - dd : K.x + Kw, y, dd, hh, theme, { far: side < 0 ? 2 : 0 })); y += hh; } }
+    if (ranges !== "LR") { // the far range: one long hall, a chapel between rooms, or a row of rooms
+      const kind = rng.pick(Kw >= 9 ? ["row", "hall", "chapel"] : ["hall", "chapel", "row"]);
+      if (kind === "hall") add(Rm(K.x, K.y - dd, Kw, dd, rng.pick(["mess", "court-room"]), { far: 3 }));
+      else if (kind === "chapel") { const cw = Kw >= 9 ? 5 : 3, fw = (Kw - cw) / 2;
+        add(Cn(cw, K.y - 1, dd + 1, { role: "chapel", far: 3, shape: cw === 5 && rng.chance(0.5) ? { type: "apse", side: 3 } : { type: "rect" }, altar: rng.pick(["altar", "statue"]) }), 1, "arch");
+        for (const x of [K.x, K.x + fw + cw]) add(Rm(x, K.y - dd, fw, dd, theme)); }
+      else { const cw = rng.pick([3, 5].filter(v => v < Kw - 3)), fw = (Kw - cw) / 2;
+        for (const [x, w] of [[K.x, fw], [K.x + fw, cw], [K.x + fw + cw, fw]]) add(Rm(x, K.y - dd, w, dd, theme)); }
+    }
+    if (ranges === "ring") { const fw = (Kw - 3) / 2; // guard rooms either side of the gate
+      for (const side of [-1, 1]) add(Rm(side < 0 ? K.x : 2, -1, fw, 2, "guard", { far: side < 0 ? 2 : 0 }), 0); }
+    return { rooms, links, entry: 0, variant: ranges };
   } },
   suite: { name: "Suite", sym: true, gen(rng, sym) {
-    const M = Cn(odd(rng.int(5, 7)), 0, rng.int(4, 6), { role: "chamber" }), rooms = [M], links = [];
-    const ch = rng.int(2, 3), y = M.y + rng.int(0, M.h - ch - 1);
-    const sides = sym ? [-1, 1] : rng.pick([[-1], [1], [-1, 1]]);
-    for (const side of sides) { rooms.push({ x: side < 0 ? M.x - 2 : M.x + M.w, y, w: 2, h: ch, shape: { type: "rect" }, role: "closet" }); links.push({ a: 0, b: rooms.length - 1 }); }
-    if (rng.chance(0.4)) { rooms.push(Cn(3, M.y - 1, 2, { role: "closet" })); links.push({ a: 0, b: rooms.length - 1 }); }
-    return { rooms, links, entry: 0 };
+    // private rooms: a chamber with a bedchamber, closets and a study, in one of several plans
+    const plan = rng.pick(["simple", "ante", "chain", "wing"]);
+    const rooms = [], links = [], add = (r, a, door) => { rooms.push(r); if (a !== undefined) links.push({ a, b: rooms.length - 1, door }); return rooms.length - 1; };
+    let base = 0, bottom = 0;
+    if (plan === "ante") { add(Cn(3, 0, 2, { role: "ante" })); base = 1; bottom = -2; }
+    const Mw = odd(rng.int(5, 7)), Mh = rng.int(4, 6), M = Cn(Mw, bottom, Mh, { role: "chamber", far: 3 });
+    if (Mw >= 5 && Mh >= 5 && rng.chance(0.35)) M.shape = { type: "chamfer", c: 1 };
+    const mi = add(M, plan === "ante" ? 0 : undefined, plan === "ante" ? "door" : undefined);
+    const inset = M.shape.type === "chamfer" ? 1 : 0, sideY = M.y + inset + rng.int(0, Math.max(0, M.h - 3 - 2 * inset));
+    if (plan === "chain") { // chamber, then the bedchamber, then a closet at the back
+      const B = add(Cn(odd(rng.int(3, Mw)), M.y - 1, rng.int(3, 4), { role: "bedroom", far: 3 }), mi);
+      add(Cn(3, rooms[B].y - 1, 2, { role: "closet", far: 3 }), B);
+      if (!sym && rng.chance(0.5)) { const s = rng.chance(0.5) ? -1 : 1; add(Rm(s < 0 ? M.x - 3 : M.x + Mw, sideY, 3, 3, "study", { far: s < 0 ? 2 : 0 }), mi); }
+    } else if (plan === "wing") { // bedchambers off both sides (or a bedchamber and a study)
+      const bh = Math.min(Mh - 2 * inset, rng.int(3, 4)), y = M.y + inset;
+      for (const s of [-1, 1]) add(Rm(s < 0 ? M.x - 4 : M.x + Mw, y, 4, bh, sym || s < 0 ? "bedroom" : rng.pick(["bedroom", "study"]), { far: s < 0 ? 2 : 0 }), mi);
+      if (rng.chance(0.5)) add(Cn(3, M.y - 1, 2, { role: "closet", far: 3 }), mi);
+    } else { // closets either side, perhaps a bedchamber behind
+      const sides = sym ? [-1, 1] : rng.pick([[-1], [1], [-1, 1]]), ch = rng.int(2, 3);
+      for (const s of sides) add(Rm(s < 0 ? M.x - 2 : M.x + Mw, sideY, 2, ch, "closet", { far: s < 0 ? 2 : 0 }), mi);
+      if (rng.chance(0.6)) add(Cn(odd(rng.int(3, 5)), M.y - 1, 3, { role: "bedroom", far: 3 }), mi);
+    }
+    return { rooms, links, entry: 0, variant: plan };
   } },
-  vault: { name: "Vault", sym: true, gen(rng) {
-    const A = Cn(odd(rng.int(3, 5)), 0, 3, { role: "ante" }), V = Cn(odd(rng.int(3, 5)), A.y - 1, rng.int(3, 4), { role: "vault", far: 3 });
-    const rooms = [A, V], links = [{ a: 0, b: 1, door: rng.chance(0.25) ? "secret" : "locked" }];
-    if (rng.chance(0.3)) { rooms.push(Cn(3, V.y - 1, rng.int(2, 3), { role: "vault", far: 3 })); links.push({ a: 1, b: 2, door: "locked" }); }
-    return { rooms, links, entry: 0 };
+  vault: { name: "Vault", sym: true, gen(rng, sym) {
+    const plan = rng.pick(["linear", "strongrooms", "guarded", "passage"]);
+    const rooms = [], links = [], halls = [], add = (r, a, door) => { rooms.push(r); if (a !== undefined) links.push({ a, b: rooms.length - 1, door }); return rooms.length - 1; };
+    const lock = () => rng.pick(["locked", "locked", "locked", "secret"]);
+    if (plan === "linear") { // an antechamber, the vault, perhaps an inner vault
+      const A = add(Cn(odd(rng.int(3, 5)), 0, 3, { role: "ante" })), V = add(Cn(odd(rng.int(3, 5)), rooms[A].y - 1, rng.int(3, 4), { role: "vault", far: 3 }), A, lock());
+      if (rng.chance(0.35)) add(Cn(3, rooms[V].y - 1, rng.int(2, 3), { role: "vault", far: 3 }), V, "locked");
+    } else if (plan === "strongrooms") { // a long strongroom hall with locked vaults off both sides and one at the end
+      const Aw = 3, Ah = rng.int(5, 8), A = add(Cn(Aw, 0, Ah, { role: "ante" })), vw = rng.int(2, 3), vh = rng.pick([2, 3]);
+      for (let y = rooms[A].y; y + vh - 1 <= -1; y += vh + (rng.chance(0.3) ? 1 : 0)) for (const s of sym || rng.chance(0.8) ? [-1, 1] : [1])
+        add(Rm(s < 0 ? -1 - vw : 2, y, vw, vh, "vault", { far: s < 0 ? 2 : 0 }), A, "locked");
+      add(Cn(odd(rng.int(3, 5)), rooms[A].y - 1, 3, { role: "vault", far: 3 }), A, lock());
+    } else if (plan === "guarded") { // a guard post in front, a short passage, then the vault
+      const G = add(Cn(odd(rng.int(5, 7)), 0, rng.int(3, 4), { role: "guardpost", far: 3 })), L = rng.int(1, 3), cells = [];
+      for (let k = 1; k <= L; k++) cells.push([0, rooms[G].y - k]);
+      halls.push(...cells);
+      const V = add(Cn(odd(rng.int(3, 5)), rooms[G].y - L - 1, rng.int(3, 4), { role: "vault", far: 3 }));
+      links.push({ a: G, b: V, cells });
+      if (!sym && rng.chance(0.5)) { const s = rng.chance(0.5) ? -1 : 1, g = rooms[G]; add(Rm(s < 0 ? g.x - 2 : g.x + g.w, g.y, 2, 2, "closet", { far: s < 0 ? 2 : 0 }), G); }
+    } else { // a narrow passage that turns, ending at a locked vault with a hidden one behind
+      const L1 = rng.int(3, 5), t = sym ? 0 : (rng.chance(0.5) ? 1 : -1), L2 = t ? rng.int(2, 4) : 0, sp = [];
+      for (let k = 0; k < L1; k++) sp.push([0, -k]);
+      for (let k = 1; k <= L2; k++) sp.push([t * k, -(L1 - 1)]);
+      halls.push(...sp);
+      const e = sp[sp.length - 1], vw = odd(rng.int(3, 5)), vh = rng.int(3, 4);
+      const V = t ? Rm(t > 0 ? e[0] + 1 : e[0] - vh, e[1] - (vw - 1) / 2, vh, vw, "vault", { far: t > 0 ? 0 : 2 }) : Cn(vw, e[1] - 1, vh, { role: "vault", far: 3 });
+      const vi = add(V); links.push({ a: vi, b: -1, edge: [t ? [e[0] + t, e[1]] : [0, e[1] - 1], e], door: "locked" });
+      if (rng.chance(0.5)) { const B = t ? Rm(t > 0 ? V.x + V.w : V.x - 2, V.y + (V.h - 3) / 2, 2, 3, "vault", { far: t > 0 ? 0 : 2 }) : Cn(3, V.y - 1, 2, { role: "vault", far: 3 }); add(B, vi, "secret"); }
+      return { rooms, halls, links, entry: "hall", variant: plan };
+    }
+    return { rooms, halls, links, entry: 0, variant: plan };
   } },
   crypt: { name: "Crypt", sym: true, gen(rng, sym) {
-    const A = Cn(3, 0, rng.int(2, 3), { role: "ante" }), Cc = Cn(odd(rng.int(5, 7)), A.y - 1, rng.int(7, 10), { role: "crypt", forceNiches: true });
-    const rooms = [A, Cc], links = [{ a: 0, b: 1 }];
-    if (rng.chance(0.5)) for (const side of sym || rng.chance(0.5) ? [-1, 1] : [1]) {
-      rooms.push({ x: side < 0 ? Cc.x - 3 : Cc.x + Cc.w, y: Cc.y + 1, w: 3, h: 3, shape: { type: "rect" }, role: "ossuary" }); links.push({ a: 1, b: rooms.length - 1 }); }
-    return { rooms, links, entry: 0 };
+    const plan = rng.pick(["hall", "hall", "catacomb", "twin", "rotunda"]);
+    const rooms = [], links = [], add = (r, a, door) => { rooms.push(r); if (a !== undefined) links.push({ a, b: rooms.length - 1, door }); return rooms.length - 1; };
+    const tomb = (bottom, wMax) => { const k = rng.pick(["circle", "rect", "chamfer", "apse"]), n = odd(Math.min(wMax, rng.int(5, 7)));
+      if (k === "apse") return Cn(n, bottom, Math.ceil(n / 2) + 2, { role: "tomb", far: 3, shape: { type: "apse", side: 3 } });
+      return Cn(n, bottom, k === "rect" ? rng.int(4, 5) : n, { role: "tomb", far: 3, shape: k === "rect" ? { type: "rect" } : k === "circle" ? { type: "circle" } : { type: "chamfer", c: Math.round(n * 0.29) } }); };
+    if (plan === "hall") { // burial niches down a long hall, ossuaries off it
+      const A = add(Cn(3, 0, rng.int(2, 3), { role: "ante" })), C = add(Cn(odd(rng.int(5, 7)), rooms[A].y - 1, rng.int(7, 10), { role: "crypt", forceNiches: true }), A);
+      if (rng.chance(0.5)) for (const s of sym || rng.chance(0.5) ? [-1, 1] : [1]) add(Rm(s < 0 ? rooms[C].x - 3 : rooms[C].x + rooms[C].w, rooms[C].y + 1, 3, 3, "ossuary"), C);
+    } else if (plan === "catacomb") { // a narrow gallery of loculi leading to a tomb chamber
+      const A = add(Cn(3, 0, 2, { role: "ante" })), C = add(Cn(3, -2, rng.int(6, 9), { role: "crypt", forceNiches: true }), A, "arch");
+      add(tomb(rooms[C].y - 1, 7), C, rng.pick(["door", "bars", "secret"]));
+    } else if (plan === "twin") { // two narrow burial halls side by side, a tomb across their far ends
+      const A = add(Cn(7, 0, 2, { role: "ante" })), h = rng.int(6, 8);
+      const L = add(Rm(-3, -1 - h, 3, h, "crypt", { forceNiches: true }), A), R = add(Rm(1, -1 - h, 3, h, "crypt", { forceNiches: true }), A);
+      if (rng.chance(0.6)) { const T = add(Cn(7, -2 - h, rng.int(3, 4), { role: "tomb", far: 3 }), L); links.push({ a: R, b: T }); }
+    } else { // a round tomb with ossuaries either side
+      const A = add(Cn(3, 0, rng.int(2, 3), { role: "ante" })), T = add(tomb(rooms[A].y - 1, 7), A, rng.pick(["door", "arch", "bars"]));
+      const t = rooms[T], cy = t.y + (t.h - 1) / 2;
+      if (t.shape.type !== "apse" && rng.chance(0.7)) for (const s of sym || rng.chance(0.5) ? [-1, 1] : [1]) add(Rm(s < 0 ? t.x - 3 : t.x + t.w, cy - 1, 3, 3, "ossuary"), T);
+    }
+    return { rooms, links, entry: 0, variant: plan };
   } },
   barracks: { name: "Barracks", sym: true, gen(rng, sym) {
-    const B = Cn(odd(rng.int(5, 7)), 0, rng.int(7, 10), { role: "barracks" }), O = Cn(odd(rng.int(3, 5)), B.y - 1, 3, { role: "officer", far: 3 });
-    const rooms = [B, O], links = [{ a: 0, b: 1 }];
-    if (!sym && rng.chance(0.6)) { const side = rng.chance(0.5) ? -1 : 1; rooms.push({ x: side < 0 ? B.x - 3 : B.x + B.w, y: B.y + 1, w: 3, h: 3, shape: { type: "rect" }, role: "armory" }); links.push({ a: 0, b: 2 }); }
-    return { rooms, links, entry: 0 };
+    const plan = rng.pick(["dorm", "mess", "quarters"]);
+    const rooms = [], links = [], halls = [], add = (r, a, door) => { rooms.push(r); if (a !== undefined) links.push({ a, b: rooms.length - 1, door }); return rooms.length - 1; };
+    if (plan === "dorm") { // one long dormitory, the officer beyond, an armoury to one side
+      const B = add(Cn(odd(rng.int(5, 7)), 0, rng.int(7, 10), { role: "barracks", far: 3 })); add(Cn(odd(rng.int(3, 5)), rooms[B].y - 1, 3, { role: "officer", far: 3 }), B);
+      const b = rooms[B];
+      if (sym && rng.chance(0.5)) for (const s of [-1, 1]) add(Rm(s < 0 ? b.x - 3 : b.x + b.w, b.y + 1, 3, 3, "armory", { far: s < 0 ? 2 : 0 }), B);
+      else if (!sym && rng.chance(0.6)) { const s = rng.chance(0.5) ? -1 : 1; add(Rm(s < 0 ? b.x - 3 : b.x + b.w, b.y + 1, 3, 3, "armory", { far: s < 0 ? 2 : 0 }), B); }
+    } else if (plan === "mess") { // a mess hall first, dormitories either side, the officer at the back
+      const M = add(Cn(odd(rng.int(5, 7)), 0, rng.int(5, 6), { role: "mess", far: 3 })), m = rooms[M], dw = rng.int(3, 4), dh = Math.max(m.h, rng.int(5, 7));
+      for (const s of sym || rng.chance(0.7) ? [-1, 1] : [rng.chance(0.5) ? -1 : 1]) add(Rm(s < 0 ? m.x - dw : m.x + m.w, m.y + m.h - dh, dw, dh, "barracks", { far: 3 }), M);
+      add(Cn(odd(rng.int(3, 5)), m.y - 1, 3, { role: rng.pick(["officer", "armory"]), far: 3 }), M);
+    } else { // a corridor of small bunkrooms ending in the mess
+      const L = rng.int(5, 8), sp = []; for (let k = 0; k < L; k++) sp.push([0, -k]);
+      halls.push(...sp);
+      const taken = cellRects(sp), mw = odd(rng.int(5, 7)), mh = rng.int(4, 5), M = Cn(mw, -L, mh, { role: "mess", far: 3 });
+      add(M); taken.push(M); links.push({ a: 0, b: -1, edge: [[0, -L], [0, -(L - 1)]] });
+      spineRooms(sp, taken, rng.int(3, 4), 3, sym || rng.chance(0.75) ? [-1, 1] : [1], "barracks", "door", rooms, links);
+      if (rng.chance(0.5)) add(Cn(3, M.y - 1, 2, { role: "officer", far: 3 }), 0);
+      return { rooms, halls, links, entry: "hall", variant: plan };
+    }
+    return { rooms, halls, links, entry: 0, variant: plan };
   } },
-  gatehouse: { name: "Gatehouse", sym: true, gen(rng) {
-    const P = Cn(3, 0, rng.int(3, 4), { role: "passage" });
-    const rooms = [P, { x: P.x - 3, y: P.y, w: 3, h: P.h, shape: { type: "rect" }, role: "guard" }, { x: P.x + 3, y: P.y, w: 3, h: P.h, shape: { type: "rect" }, role: "guard" },
-      Cn(odd(rng.int(5, 7)), P.y - 1, rng.int(4, 6), { role: "yard" })];
-    return { rooms, links: [{ a: 0, b: 1 }, { a: 0, b: 2 }, { a: 0, b: 3, door: "bars" }], entry: 0, entryDoor: "bars" };
+  gatehouse: { name: "Gatehouse", sym: true, gen(rng, sym) {
+    const plan = rng.pick(["simple", "towers", "barbican", "double"]);
+    const rooms = [], links = [], add = (r, a, door) => { rooms.push(r); if (a !== undefined) links.push({ a, b: rooms.length - 1, door }); return rooms.length - 1; };
+    const yard = (bottom, a) => { const Y = add(Cn(odd(rng.int(5, 7)), bottom, rng.int(4, 6), { role: "yard", far: 3, centre: rng.pick(["none", "none", "well"]) }), a, "bars"); return Y; };
+    const guards = (P, kind) => { // rooms flanking a passage: square guard rooms or eight-sided towers
+      const p = rooms[P];
+      for (const s of [-1, 1]) {
+        if (kind === "towers") { const n = 5, cy = p.y + Math.floor((p.h - 1) / 2); add({ x: s < 0 ? p.x - n : p.x + p.w, y: cy - 2, w: n, h: n, shape: { type: "chamfer", c: 1 }, role: "guard", far: s < 0 ? 2 : 0 }, P); }
+        else if (kind === "split" && p.h >= 4) { const h1 = Math.floor(p.h / 2); add(Rm(s < 0 ? p.x - 3 : p.x + p.w, p.y, 3, h1, "guard", { far: s < 0 ? 2 : 0 }), P); add(Rm(s < 0 ? p.x - 3 : p.x + p.w, p.y + h1, 3, p.h - h1, "armory", { far: s < 0 ? 2 : 0 }), rooms.length - 1); }
+        else add(Rm(s < 0 ? p.x - 3 : p.x + p.w, p.y, 3, p.h, "guard", { far: s < 0 ? 2 : 0 }), P);
+      }
+    };
+    if (plan === "barbican") { // a walled forecourt in front of the gate passage
+      const B = add(Cn(odd(rng.int(5, 7)), 0, rng.int(2, 3), { role: "yard" })), P = add(Cn(3, rooms[B].y - 1, rng.int(3, 4), { role: "passage" }), B, "bars");
+      guards(P, rng.pick(["rooms", "split"])); yard(rooms[P].y - 1, P);
+    } else if (plan === "double") { // outer gate, a narrow killing yard, inner gate, then the yard
+      const P1 = add(Cn(3, 0, 3, { role: "passage" })); guards(P1, "rooms");
+      const K = add(Cn(odd(rng.int(5, 7)), rooms[P1].y - 1, rng.int(2, 3), { role: "yard" }), P1, "bars");
+      const P2 = add(Cn(3, rooms[K].y - 1, 2, { role: "passage" }), K, "bars"); yard(rooms[P2].y - 1, P2);
+    } else {
+      const P = add(Cn(3, 0, rng.int(3, 5), { role: "passage" }));
+      guards(P, plan === "towers" ? "towers" : rng.pick(["rooms", "rooms", "split"])); yard(rooms[P].y - 1, P);
+    }
+    return { rooms, links, entry: 0, entryDoor: "bars", variant: plan };
   } },
   basilica: { name: "Basilica", sym: true, gen(rng, sym) {
     const rows4 = rng.chance(0.35), Nw = odd(rows4 ? rng.int(9, 11) : rng.int(7, 9));
@@ -969,35 +1124,92 @@ const CLUSTERS = {
       const y = from + i * 4; if (y + 3 > V.y + V.h - 1) break;
       add({ x: side < 0 ? V.x - 2 : V.x + Nw, y, w: 2, h: 3, shape: { type: "rect" }, role: "chapel", far: side < 0 ? 2 : 0 }, { a: 1 });
     }
-    return { rooms, links, entry: 0 };
+    return { rooms, links, entry: 0, variant: end };
   } },
   bath: { name: "Bathhouse", sym: true, gen(rng, sym) {
-    const Vb = Cn(3, 0, 2, { role: "vestibule" }), B = Cn(odd(rng.int(7, 9)), -2, rng.int(6, 8), { role: "bath" });
-    const rooms = [Vb, B], links = [{ a: 0, b: 1 }];
-    const k = rng.int(1, 2);
-    for (let i = 0; i < k; i++) for (const side of sym || rng.chance(0.6) ? [-1, 1] : [-1]) {
-      const y = B.y + 1 + i * 3; if (y + 2 > B.y + B.h - 1) break;
-      rooms.push({ x: side < 0 ? B.x - 2 : B.x + B.w, y, w: 2, h: 2, shape: { type: "rect" }, role: "alcove" }); links.push({ a: 1, b: rooms.length - 1 }); }
-    if (rng.chance(0.5)) { rooms.push(Cn(3, B.y - 1, 2, { role: "alcove" })); links.push({ a: 1, b: rooms.length - 1 }); }
-    return { rooms, links, entry: 0 };
+    const plan = rng.pick(["hall", "sequence", "round", "twin"]);
+    const rooms = [], links = [], add = (r, a, door) => { rooms.push(r); if (a !== undefined) links.push({ a, b: rooms.length - 1, door }); return rooms.length - 1; };
+    if (plan === "hall") { // one great bath with alcoves down its sides
+      const V = add(Cn(3, 0, 2, { role: "vestibule" })), B = add(Cn(odd(rng.int(7, 9)), -2, rng.int(6, 8), { role: "bath" }), V), b = rooms[B];
+      const k = rng.int(1, 2);
+      for (let i = 0; i < k; i++) for (const s of sym || rng.chance(0.6) ? [-1, 1] : [-1]) { const y = b.y + 1 + i * 3; if (y + 2 > b.y + b.h - 1) break; add(Rm(s < 0 ? b.x - 2 : b.x + b.w, y, 2, 2, "alcove", { far: s < 0 ? 2 : 0, altar: "statue" }), B, "arch"); }
+      if (rng.chance(0.5)) add(Cn(3, b.y - 1, 2, { role: "hot", far: 3 }), B);
+    } else if (plan === "sequence") { // changing room, cold bath, hot room: one after another
+      const C = add(Cn(odd(rng.int(3, 5)), 0, rng.int(2, 3), { role: "changing", far: 3 }));
+      const B = add(Cn(odd(rng.int(5, 7)), rooms[C].y - 1, rng.int(4, 6), { role: "bath" }), C);
+      const n = rng.pick([5, 7]), round = rng.chance(0.5);
+      const T = add(Cn(n, rooms[B].y - 1, round ? n : rng.int(3, 4), { role: "hot", far: 3, shape: round ? { type: "circle" } : { type: "rect" } }), B);
+      if (rng.chance(0.4)) for (const s of sym ? [-1, 1] : [rng.chance(0.5) ? -1 : 1]) { const b = rooms[B]; add(Rm(s < 0 ? b.x - 3 : b.x + b.w, b.y + 1, 3, 3, "changing", { far: s < 0 ? 2 : 0 }), B); }
+    } else if (plan === "round") { // a round pool hall with alcoves around it
+      const V = add(Cn(3, 0, 2, { role: "vestibule" })), n = odd(rng.int(7, 9));
+      const P = add(Cn(n, -2, n, { role: "bath", shape: { type: "circle", pool: Math.max(1, Math.floor((n - 5) / 2)) } }), V);
+      const p = rooms[P], cy = p.y + (n - 1) / 2;
+      for (const s of [-1, 1]) add(Rm(s < 0 ? p.x - 2 : p.x + n, cy - 1, 2, 3, "alcove", { far: s < 0 ? 2 : 0, altar: "statue" }), P, "arch");
+      if (rng.chance(0.6)) add(Cn(3, p.y - 1, rng.int(2, 3), { role: "hot", far: 3 }), P);
+    } else { // two baths side by side behind a wide hall, a hot room shared at the back
+      const V = add(Cn(odd(rng.int(5, 7)), 0, 2, { role: "changing", far: 3 })), bw = rng.int(3, 4), bh = rng.int(4, 6);
+      const L = add(Rm(-bw, -2 - bh + 1, bw, bh, "bath"), V), R = add(Rm(1, -2 - bh + 1, bw, bh, "bath"), V);
+      if (rng.chance(0.7)) { const H = add(Cn(odd(2 * bw + 1), rooms[L].y - 1, 3, { role: "hot", far: 3 }), L); links.push({ a: R, b: H }); }
+    }
+    return { rooms, links, entry: 0, variant: plan };
   } },
-  library: { name: "Library", sym: true, gen(rng) {
-    const R = Cn(odd(rng.int(5, 7)), 0, rng.int(3, 4), { role: "reading" }), St = Cn(odd(rng.int(7, 9)), R.y - 1, rng.int(6, 8), { role: "stacks" });
-    const rooms = [R, St], links = [{ a: 0, b: 1 }];
-    if (rng.chance(0.5)) { rooms.push(Cn(3, St.y - 1, rng.int(2, 3), { role: "study", far: 3 })); links.push({ a: 1, b: 2 }); }
-    return { rooms, links, entry: 0 };
+  library: { name: "Library", sym: true, gen(rng, sym) {
+    const plan = rng.pick(["classic", "wings", "scriptorium", "carrels"]);
+    const shelf = () => rng.pick(["rows", "aisles", "walls"]);
+    const rooms = [], links = [], add = (r, a, door) => { rooms.push(r); if (a !== undefined) links.push({ a, b: rooms.length - 1, door }); return rooms.length - 1; };
+    if (plan === "classic") { // a reading room in front of the stacks, a study behind
+      const R = add(Cn(odd(rng.int(5, 7)), 0, rng.int(3, 4), { role: "reading", far: 3 })), S = add(Cn(odd(rng.int(7, 9)), rooms[R].y - 1, rng.int(6, 8), { role: "stacks", far: 3, shelf: shelf() }), R);
+      if (rng.chance(0.5)) add(Cn(3, rooms[S].y - 1, rng.int(2, 3), { role: "study", far: 3 }), S);
+    } else if (plan === "wings") { // the reading room in the middle, a wing of stacks either side
+      const R = add(Cn(odd(rng.int(5, 7)), 0, rng.int(5, 7), { role: "reading", far: 3 })), r = rooms[R], sw = rng.int(4, 5), sh = shelf();
+      for (const s of sym || rng.chance(0.7) ? [-1, 1] : [rng.chance(0.5) ? -1 : 1]) add(Rm(s < 0 ? r.x - sw : r.x + r.w, r.y, sw, r.h, "stacks", { far: s < 0 ? 2 : 0, shelf: sh }), R);
+      if (rng.chance(0.5)) add(Cn(3, r.y - 1, 2, { role: "study", far: 3 }), R);
+    } else if (plan === "scriptorium") { // rows of writing desks, a locked archive behind
+      const C = add(Cn(odd(rng.int(5, 7)), 0, rng.int(5, 7), { role: "scriptorium", far: 3 }));
+      const A = add(Cn(odd(rng.int(3, 5)), rooms[C].y - 1, rng.int(3, 4), { role: "archive", far: 3 }), C, rng.pick(["locked", "door"]));
+      if (rng.chance(0.4)) add(Cn(odd(rng.int(5, 7)), rooms[A].y - 1, rng.int(4, 5), { role: "stacks", far: 3, shelf: shelf() }), A);
+    } else { // a long gallery lined with study carrels, the stacks at the end
+      const G = add(Cn(3, 0, rng.int(6, 9), { role: "reading", far: 3 })), g = rooms[G];
+      for (let y = g.y; y + 1 <= -1; y += 2) for (const s of sym || rng.chance(0.7) ? [-1, 1] : [1]) add(Rm(s < 0 ? -3 : 2, y, 2, 2, "study", { far: s < 0 ? 2 : 0 }), G);
+      add(Cn(odd(rng.int(5, 7)), g.y - 1, rng.int(4, 6), { role: "stacks", far: 3, shelf: shelf() }), G);
+    }
+    return { rooms, links, entry: 0, variant: plan };
   } },
   keep: { name: "Keep", sym: true, gen(rng, sym) {
-    const K = Cn(odd(rng.int(5, 7)), -1, rng.int(5, 7), { role: "keep" }), halls = [];
-    for (let y = K.y - 1; y <= K.y + K.h; y++) for (let x = K.x - 1; x <= K.x + K.w; x++)
-      if (x === K.x - 1 || x === K.x + K.w || y === K.y - 1 || y === K.y + K.h) halls.push([x, y]);
-    const rooms = [K], links = [{ a: 0, b: -1, edge: [[0, K.y], [0, K.y - 1]] }];
-    if (rng.chance(0.7)) { const cy = K.y + Math.floor(K.h / 2), tw = 3;
-      for (const side of sym || rng.chance(0.6) ? [-1, 1] : [1]) {
-        const x = side < 0 ? K.x - 1 - tw : K.x + K.w + 1;
-        rooms.push({ x, y: cy - 1, w: tw, h: 3, shape: { type: "rect" }, role: "tower" });
-        links.push({ a: rooms.length - 1, b: -1, edge: [[side < 0 ? K.x - 2 : K.x + K.w + 1, cy], [side < 0 ? K.x - 1 : K.x + K.w, cy]] }); } }
-    return { rooms, halls, links, entry: "hall" };
+    const plan = rng.pick(["ring", "ring", "hall", "bailey"]);
+    const Kw = odd(rng.int(5, 7)), Kh = rng.int(5, 7), core = { role: "great", far: 3, cols: rng.pick(["rows2", "none", "ring"]), altar: rng.chance(0.75) ? "throne" : undefined, daisEnd: rng.chance(0.5) };
+    if (plan === "ring") { // a walk all round the keep, towers on some sides or corners
+      const K = Cn(Kw, -1, Kh, core), halls = [];
+      for (let y = K.y - 1; y <= K.y + K.h; y++) for (let x = K.x - 1; x <= K.x + K.w; x++)
+        if (x === K.x - 1 || x === K.x + K.w || y === K.y - 1 || y === K.y + K.h) halls.push([x, y]);
+      // the keep's door: straight ahead, round the back (walk the ring to reach it), or to one side
+      const cy0 = K.y + Math.floor(K.h / 2), dk = K.altar ? (sym ? "front" : rng.pick(["front", "front", "side"])) : rng.pick(sym ? ["front", "back"] : ["front", "back", "side"]), ds = rng.chance(0.5) ? -1 : 1;
+      if (dk === "back") K.daisEnd = false;
+      const edge = dk === "front" ? [[0, K.y + K.h - 1], [0, K.y + K.h]] : dk === "back" ? [[0, K.y], [0, K.y - 1]] : [[ds < 0 ? K.x : K.x + K.w - 1, cy0], [ds < 0 ? K.x - 1 : K.x + K.w, cy0]];
+      if (dk === "side") K.far = ds < 0 ? 0 : 2;
+      const rooms = [K], links = [{ a: 0, b: -1, edge }];
+      const towers = rng.pick(["none", "sides", "sides", "corners", "back"]), tw = 3;
+      const T = (x, y, edge) => { rooms.push(Rm(x, y, tw, tw, "tower")); links.push({ a: rooms.length - 1, b: -1, edge }); };
+      if (towers === "sides") { const cy = K.y + Math.floor(K.h / 2); for (const s of sym || rng.chance(0.6) ? [-1, 1] : [1]) T(s < 0 ? K.x - 1 - tw : K.x + K.w + 1, cy - 1, [[s < 0 ? K.x - 2 : K.x + K.w + 1, cy], [s < 0 ? K.x - 1 : K.x + K.w, cy]]); }
+      if (towers === "corners") for (const s of [-1, 1]) { const hx = s < 0 ? K.x - 1 : K.x + K.w, x = s < 0 ? hx - tw : hx + 1, y = K.y - 1; T(x, y - 1, [[s < 0 ? hx - 1 : hx + 1, y], [hx, y]]); }
+      if (towers === "back") T(-1, K.y - 1 - tw, [[0, K.y - 2], [0, K.y - 1]]);
+      return { rooms, halls, links, entry: "hall", variant: plan };
+    }
+    const rooms = [], links = [], add = (r, a, door) => { rooms.push(r); if (a !== undefined) links.push({ a, b: rooms.length - 1, door }); return rooms.length - 1; };
+    if (plan === "hall") { // a hall keep: the great hall, the lord's rooms behind, a chapel off one side
+      const E = add(Cn(3, 0, 2, { role: "ante" })), K = add(Cn(Kw, -2, Kh, core), E, "door"), k = rooms[K];
+      // the lord's rooms behind the hall, at its back corners so the throne keeps the middle of the far wall
+      const bw = Kw >= 7 ? 3 : 2;
+      add(Rm(k.x, k.y - 3, bw, 3, "bedroom", { far: 3 }), K);
+      if (sym || rng.chance(0.6)) add(Rm(k.x + k.w - bw, k.y - 3, bw, 3, sym ? "bedroom" : rng.pick(["study", "closet", "bedroom"]), { far: 3 }), K);
+      if (sym) { const role = rng.pick(["chapel", "study", "armory"]); for (const s of [-1, 1]) add(Rm(s < 0 ? k.x - 3 : k.x + k.w, k.y + 1, 3, 3, role, { far: s < 0 ? 2 : 0 }), K); }
+      else if (rng.chance(0.7)) { const s = rng.chance(0.5) ? -1 : 1; add(Rm(s < 0 ? k.x - 3 : k.x + k.w, k.y + 1, 3, 3, "chapel", { far: s < 0 ? 2 : 0, altar: rng.pick(["altar", "statue"]) }), K); }
+    } else { // a tower keep in a walled bailey: a gate, the yard, the keep with towers at its shoulders
+      const G = add(Cn(3, 0, 2, { role: "gate" })), Y = add(Cn(odd(Kw + 2), -2, rng.int(3, 4), { role: "yard", far: 3, centre: rng.pick(["none", "well"]) }), G, "bars");
+      const K = add(Cn(Kw, rooms[Y].y - 1, Kh, core), Y, "door"), k = rooms[K];
+      for (const s of sym || rng.chance(0.6) ? [-1, 1] : [1]) add(Rm(s < 0 ? k.x - 3 : k.x + k.w, k.y, 3, 3, "tower"), K);
+    }
+    return { rooms, links, entry: 0, entryDoor: plan === "bailey" ? "bars" : undefined, variant: plan };
   } }
 };
 
@@ -1070,7 +1282,13 @@ function generate(o) {
     return out.filter(([x, y]) => { const ox = x + dx, oy = y + dy; return !niche(ox, oy) && !niche(ox - dy, oy + dx) && !niche(ox + dy, oy - dx); });
   }
   // Can room r be entered at cell (x,y) moving in direction d?
-  function entryOK(r, x, y, d) { return doorOK(r, x, y, (d + 2) % 4); }
+  // A door into r arriving in direction d at its cell (x, y), never squeezed in beside one of r's niches.
+  function entryOK(r, x, y, d) {
+    if (!doorOK(r, x, y, (d + 2) % 4)) return false;
+    const [dx, dy] = DIRS[(d + 2) % 4], ox = x + dx, oy = y + dy;
+    const niche = (nx, ny) => get(nx, ny) === r.id && !(nx >= r.x && nx < r.x + r.w && ny >= r.y && ny < r.y + r.h);
+    return !niche(ox - dy, oy + dx) && !niche(ox + dy, oy - dx);
+  }
   // Room whose near side contains (ex,ey), growing in direction d, placed so
   // the entrance lands on a usable stretch of its wall.
   function placeRoom(ex, ey, d, w, h, shape) {
@@ -1326,7 +1544,7 @@ function generate(o) {
         const [hb, vb] = A.w === r.w ? [A, B] : [B, A];
         r.shape = { type: "bars", hb: { y: hb.y - r.y, h: hb.h }, vb: { x: vb.x - r.x, w: vb.w } };
       }
-      for (const k of ["cols", "altar", "daisEnd"]) if (lr[k] !== undefined) r[k] = lr[k];
+      for (const k of PLAN_KEYS) if (lr[k] !== undefined) r[k] = lr[k];
       if (lr.far !== undefined) r.far = Dv(lr.far);
       if (lr.focus) r.focus = Pc(lr.focus[0], lr.focus[1]);
       r.poly = roomPoly(r);
@@ -1334,7 +1552,7 @@ function generate(o) {
     });
     const halls = (st.halls || []).map(([x, y]) => P(x, y));
     const links = st.links.map(l => ({ ...l, edge: l.edge && l.edge.map(([x, y]) => P(x, y)), cells: l.cells && l.cells.map(([x, y]) => P(x, y)) }));
-    return { type: st.type, rooms, halls, links, entry: st.entry, entryDoor: st.entryDoor };
+    return { type: st.type, variant: st.variant, rooms, halls, links, entry: st.entry, entryDoor: st.entryDoor };
   }
   const inRect = (r, x, y) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h && inRoom(r, x + 0.5, y + 0.5);
   // A door between two planned rooms: the middle one of the usable shared edges.
@@ -1396,7 +1614,7 @@ function generate(o) {
   function commitCluster(c, extTypes) {
     const { pl, doors, p } = c, base = rooms.length;
     for (const r of pl.rooms) { addRoom(r); r.cluster = clusterLog.length; }
-    clusterLog.push({ type: pl.type, rooms: pl.rooms.map(r => r.id) });
+    clusterLog.push({ type: pl.type, variant: pl.variant, rooms: pl.rooms.map(r => r.id) });
     for (const [x, y] of pl.halls) grid[I(x, y)] = -1;
     if (pl.halls.length) markHall(pl.halls, pl.rooms[0].id, pl.rooms[0].id);
     for (const [x, y] of c.conn) grid[I(x, y)] = -1;
@@ -1455,9 +1673,9 @@ function generate(o) {
   // Symmetric layouts: a symmetric group on the axis, or a mirrored pair of groups.
   function mirrorPlan(c) {
     const pl = c.pl;
-    const rooms = pl.rooms.map(r => { const m = { ...mirrorRoom(r), role: r.role, forceNiches: r.forceNiches, cols: r.cols, altar: r.altar, daisEnd: r.daisEnd };
+    const rooms = pl.rooms.map(r => { const m = { ...mirrorRoom(r), role: r.role, forceNiches: r.forceNiches }; for (const k of PLAN_KEYS) m[k] = r[k];
       if (r.far !== undefined) m.far = mDir(r.far); if (r.focus) m.focus = [2 * AX + 1 - r.focus[0], r.focus[1]]; return m; });
-    const mp = { type: pl.type, rooms, halls: pl.halls.map(([x, y]) => [mx(x), y]), links: pl.links, entry: pl.entry, entryDoor: pl.entryDoor };
+    const mp = { type: pl.type, variant: pl.variant, rooms, halls: pl.halls.map(([x, y]) => [mx(x), y]), links: pl.links, entry: pl.entry, entryDoor: pl.entryDoor };
     const doors = c.doors.map(dr => ({ ...dr, cells: [mx(dr.cells[0]), dr.cells[1], mx(dr.cells[2]), dr.cells[3]] }));
     const q = twinOf(c.p);
     return { pl: mp, doors, p: q, sx: mx(c.sx), sy: c.sy, ex: mx(c.ex), ey: c.ey, conn: c.conn.map(([x, y]) => [mx(x), y]), hall: c.hall, d: mDir(c.d), fd: mDir(c.fd) };
@@ -2116,13 +2334,13 @@ function generate(o) {
   const cells = new Int16Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) cells[y * W + x] = grid[I(x + ox, y + oy)];
   const outRooms = rooms.map(r => ({ id: r.id, num: r.num, depth: r.depth, x: r.x - ox, y: r.y - oy, w: r.w, h: r.h, shape: r.shape, axis: !!r.axis, twin: r.twin, primary: !!r.primary, mirror: !!r.mirror,
-    role: r.role, far: r.far, cols: r.cols, altar: r.altar, daisEnd: r.daisEnd, focus: r.focus && [r.focus[0] - ox, r.focus[1] - oy], forceNiches: r.forceNiches, cluster: r.cluster }));
+    role: r.role, far: r.far, ...Object.fromEntries(PLAN_KEYS.map(k => [k, r[k]])), focus: r.focus && [r.focus[0] - ox, r.focus[1] - oy], forceNiches: r.forceNiches, cluster: r.cluster }));
   const outDoors = [...doors.values()].map(d => ({ o: d.o, x: d.x - ox, y: d.y - oy, type: d.type }));
   const outNiches = niches.map(n => ({ ...n, x: n.x - ox, y: n.y - oy }));
   const tunnels = new Uint8Array(W * H);
   for (const gi of tunnelCells) if (!builtCells.has(gi)) { const x = gi % G - ox, y = Math.floor(gi / G) - oy; if (x >= 0 && y >= 0 && x < W && y < H && cells[y * W + x] === -1) tunnels[y * W + x] = 1; }
   const map = { W, H, cells, tunnels, rooms: outRooms, doors: outDoors, niches: outNiches, seed: o.seed };
-  map.clusters = clusterLog.map(c => ({ type: c.type, name: CLUSTERS[c.type].name, rooms: c.rooms }));
+  map.clusters = clusterLog.map(c => ({ type: c.type, variant: c.variant, name: CLUSTERS[c.type].name, rooms: c.rooms }));
   addEntrances(map, o, rooms[0] ? rooms[0].id : 1);
   addRiver(map, o, rooms[0] ? rooms[0].id : 1, SYM !== "none" ? AX - ox : null);
   buildGeometry(map);
@@ -2549,8 +2767,8 @@ function furnish(map, seed) {
     const sz = (a, b) => horiz ? [a, b] : [b, a]; // a along the room, b across
     const farU = L / 2;
     switch (r.role) {
-      case "great": case "nave": {
-        const plan = r.cols || "rows2", stop = r.daisEnd ? 2.6 : r.role === "great" ? 2.2 : 1.2, mids = doorMids(r);
+      case "great": case "nave": case "gallery": {
+        const plan = r.cols || (r.role === "gallery" ? "none" : "rows2"), stop = r.daisEnd ? 2.6 : r.role === "great" || r.altar ? 2.2 : 1.2, mids = doorMids(r);
         const ok = (px, py) => Math.hypot(px - r.lx, py - r.ly) > 0.8 && inRoom(r, px, py) && mids.every(([a, b]) => Math.hypot(a - px, b - py) > 1.1);
         const col = (u, v, type = "column") => { const [px, py] = at2(u, v); if (ok(px, py)) feats.push({ type, x: px, y: py }); };
         if (plan === "rows2" || plan === "rows4") {
@@ -2559,12 +2777,18 @@ function furnish(map, seed) {
         } else if (plan === "ring") {
           for (let u = -L / 2 + 1; u <= farU - 1; u += 2) for (const v of [-Wd / 2 + 1, Wd / 2 - 1]) col(u, v);
           for (let v = -Wd / 2 + 3; v <= Wd / 2 - 3; v += 2) for (const u of [-L / 2 + 1, farU - 1]) col(u, v);
+        } else if (plan === "pilasters") { // engaged columns down both long walls
+          for (let u = -L / 2 + 1.5; u <= farU - 1; u += 2) for (const v of [-Wd / 2 + 0.3, Wd / 2 - 0.3]) col(u, v);
         } else if (plan === "statues" || plan === "braziers") {
           for (let u = -L / 2 + 2; u <= farU - stop; u += 2.5) for (const v of [-Wd / 2 + 0.75, Wd / 2 - 0.75]) col(u, v, plan === "statues" ? "statue" : "brazier");
         }
         if (r.altar) { // a hall that ends in a dais: the altar stands on it
           const [px, py] = at2(farU - 0.8, 0);
-          if (r.altar === "statue") feats.push({ type: "statue", x: px, y: py }); else piece(r, "altar", px, py, ...sz(0.7, 1.6));
+          if (r.altar === "statue") feats.push({ type: "statue", x: px, y: py });
+          else if (r.altar === "throne") { for (const v of [0, -(Wd / 2 - 1.6), Wd / 2 - 1.6]) if (piece(r, "throne", ...at2(farU - 0.75, v), 0.9, 0.9, { head: far })) {
+            for (const s of [-1.3, 1.3]) { const [bx, by] = at2(farU - 0.7, v + s); if (inRoom(r, bx, by) && mids.every(([a, b]) => Math.hypot(a - bx, b - by) > 0.9)) feats.push({ type: "brazier", x: bx, y: by }); }
+            break; } }
+          else piece(r, "altar", px, py, ...sz(0.7, 1.6));
           if (r.altar === "braziers") for (const v of [-1.4, 1.4]) { const [bx, by] = at2(farU - 0.8, v); feats.push({ type: "brazier", x: bx, y: by }); }
         }
         return true;
@@ -2595,6 +2819,10 @@ function furnish(map, seed) {
         return true;
       }
       case "barracks": {
+        if (Wd < 5) { // a small bunkroom: beds end to end down both long walls
+          for (const v of [-(Wd / 2 - 0.45), Wd / 2 - 0.45]) for (let u = farU - 0.85; u >= -L / 2 + 0.75; u -= 1.6) piece(r, "bed", ...at2(u, v), ...sz(1.5, 0.75), { head: far });
+          return true;
+        }
         for (const side of [-1, 1]) for (let u = -L / 2 + 1.3; u <= farU - 0.7; u += 1.15)
           piece(r, "bed", ...at2(u, side * (Wd / 2 - 0.8)), ...sz(0.75, 1.5), { head: horiz ? (side < 0 ? 3 : 1) : (side < 0 ? 2 : 0) });
         return true;
@@ -2608,11 +2836,85 @@ function furnish(map, seed) {
         }
         return true;
       }
-      case "reading": case "guard": {
+      case "alcove": {
+        for (const u of [farU - 0.75, 0]) { const [px, py] = at2(u, 0); if (inRoom(r, px, py) && Math.hypot(px - r.lx, py - r.ly) > 0.7) { feats.push({ type: "statue", x: px, y: py }); break; } }
+        return true;
+      }
+      case "hub": case "court": case "yard": { // something at the heart of the room
+        const k = r.centre || "none", ccx = r.x + r.w / 2, ccy = r.y + r.h / 2, rad = Math.min(r.w, r.h) / 2;
+        if (r.shape.pool) { feats.push({ type: "pool", x: ccx, y: ccy, r: r.shape.pool }); placed.push([ccx - r.shape.pool, ccy - r.shape.pool, ccx + r.shape.pool, ccy + r.shape.pool]); }
+        if (k === "cloister") {
+          for (let x = r.x + 1; x <= r.x + r.w - 1; x += 2) for (const y of [r.y + 1, r.y + r.h - 1]) feats.push({ type: "column", x, y });
+          for (let y = r.y + 3; y <= r.y + r.h - 3; y += 2) for (const x of [r.x + 1, r.x + r.w - 1]) feats.push({ type: "column", x, y });
+        } else if (k === "pool" && !r.shape.pool) { const bw = Math.max(1.5, r.w - 4.4), bh = Math.max(1.5, r.h - 4.4); feats.push({ type: "basin", x: ccx, y: ccy, w: bw, h: bh }); placed.push([ccx - bw / 2, ccy - bh / 2, ccx + bw / 2, ccy + bh / 2]); }
+        else if (k === "statue" || k === "well") feats.push({ type: k, x: ccx, y: ccy });
+        else if (k === "font") piece(r, "font", ccx, ccy, 1.0, 1.0);
+        if (k === "braziers") for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; feats.push({ type: "brazier", x: ccx + Math.cos(a) * 1.3, y: ccy + Math.sin(a) * 1.3 }); }
+        if (k === "columns" || (r.shape.pool && rng.chance(0.5))) {
+          const n = rad >= 4.5 ? 8 : 6, R = r.shape.pool ? (rad + r.shape.pool) / 2 + 0.1 : rad - 1.1;
+          for (let i = 0; i < n; i++) { const a = Math.PI / n + i / n * Math.PI * 2; feats.push({ type: "column", x: ccx + Math.cos(a) * R, y: ccy + Math.sin(a) * R }); }
+        }
+        return true;
+      }
+      case "chamber": {
+        piece(r, "table", ...at2(1.0, 0), ...sz(0.9, 1.6)) || piece(r, "table", ...at2(-1.0, 0), ...sz(0.9, 1.6)) || piece(r, "table", ...at2(0, Wd / 2 - 1.3), ...sz(1.4, 0.8));
+        piece(r, "chest", ...at2(farU - 0.45, Wd / 2 - 0.8), ...sz(0.45, 0.75));
+        return true;
+      }
+      case "bedroom": {
+        piece(r, "bed", ...at2(farU - 0.85, 0), ...sz(1.5, 1.05), { head: far }) || piece(r, "bed", ...at2(farU - 0.85, Wd / 2 - 0.65), ...sz(1.5, 0.8), { head: far });
+        piece(r, "chest", ...at2(-L / 2 + 0.45, 0), ...sz(0.45, 0.8)) || piece(r, "chest", ...at2(0, -(Wd / 2 - 0.4)), ...sz(0.75, 0.45));
+        return true;
+      }
+      case "mess": { // long tables down the hall
+        const vs = Wd >= 5 ? [-1.25, 1.25] : [0], len = Math.max(1.2, L - 2.6);
+        for (const v of vs) piece(r, "table", ...at2(-0.1, v), ...sz(len, 0.75)) || piece(r, "table", ...at2(-0.1, v), ...sz(len - 1.2, 0.75));
+        return true;
+      }
+      case "scriptorium": { // rows of writing desks
+        for (let u = -L / 2 + 1.5; u <= farU - 1.1; u += 1.5) for (let v = -Wd / 2 + 1.25; v <= Wd / 2 - 1.2; v += 1.5) piece(r, "table", ...at2(u, v), ...sz(0.5, 0.85));
+        return true;
+      }
+      case "archive": case "stacks": {
+        const mode = r.role === "archive" ? "walls" : r.shelf || "rows", half = Wd / 2 - 0.65;
+        if (mode === "rows") for (let u = -L / 2 + 1.6; u <= farU - 1.0; u += 1.5) {
+          if (half < 0.8) break;
+          piece(r, "shelf", ...at2(u, -(0.5 + half) / 2 - 0.1), ...sz(0.35, half - 0.4));
+          piece(r, "shelf", ...at2(u, (0.5 + half) / 2 + 0.1), ...sz(0.35, half - 0.4));
+        } else if (mode === "aisles") { // long cases running toward the far wall
+          const len = L - 2.6;
+          for (let v = -Wd / 2 + 1.5; v <= Wd / 2 - 1.4; v += 1.5) piece(r, "shelf", ...at2(0.2, v), ...sz(len, 0.35));
+        } else { // cases lining the walls, a table in the middle
+          for (const v of [-Wd / 2 + 0.25, Wd / 2 - 0.25]) piece(r, "shelf", ...at2(0.2, v), ...sz(L - 2.2, 0.32));
+          piece(r, "shelf", ...at2(farU - 0.25, 0), ...sz(0.32, Wd - 1.8));
+          if (r.role === "archive") piece(r, "chest", ...at2(farU - 0.9, 0), ...sz(0.45, 0.75)); else piece(r, "table", ...at2(-0.3, 0), ...sz(0.8, 1.3));
+        }
+        return true;
+      }
+      case "tomb": { // one great sarcophagus, braziers at its head
+        const tries = L >= 5 ? [[0.3, 0, 2.0, 1.0], [0.9, 0, 1.6, 0.85]] : [[0.55, 0, 0.9, 1.8], [0.6, 1.3, 0.85, 1.5]]; // shallow tombs lay it across
+        for (const [u, v, a, b] of tries) if (piece(r, "sarcophagus", ...at2(u, v), ...sz(a, b))) {
+          for (const s of [-1, 1]) { const [bx, by] = L >= 5 ? at2(u + a / 2 + 0.35, s * 1.0) : at2(u, v + s * (b / 2 + 0.45)); if (inRoom(r, bx, by) && Math.hypot(bx - r.lx, by - r.ly) > 0.6) feats.push({ type: "brazier", x: bx, y: by }); }
+          break;
+        }
+        return true;
+      }
+      case "hot": { // a hot plunge and braziers
+        piece(r, "basin", ...at2(0.8, 0), 1.3, 1.3) || piece(r, "basin", ...at2(-0.8, 0), 1.3, 1.3) || piece(r, "basin", ...at2(0.6, 0), 0.9, 0.9);
+        for (const v of [-(Wd / 2 - 0.5), Wd / 2 - 0.5]) { const [bx, by] = at2(farU - 0.5, v); if (inRoom(r, bx, by)) feats.push({ type: "brazier", x: bx, y: by }); }
+        return true;
+      }
+      case "changing": { // lockers along the side walls
+        for (let u = -L / 2 + 0.8; u <= farU - 0.6; u += 1.0) for (const v of [-(Wd / 2 - 0.3), Wd / 2 - 0.3]) piece(r, "chest", ...at2(u, v), ...sz(0.7, 0.4));
+        return true;
+      }
+      case "reading": case "guard": case "guardpost": case "interrogation": {
         for (const [u, v] of [[farU - 1.2, -1.2], [farU - 1.2, 1.2], [0, -1.3], [0, 1.3], [farU - 1.1, 0], [-0.4, 0]]) if (piece(r, "table", ...at2(u, v), ...sz(0.8, 1.4))) break;
         return true;
       }
       case "bath": {
+        if (r.shape.pool) { feats.push({ type: "pool", x: cx, y: cy, r: r.shape.pool }); const n = r.w >= 9 ? 8 : 6, R = (r.w / 2 + r.shape.pool) / 2 + 0.1;
+          for (let i = 0; i < n; i++) { const a = Math.PI / n + i / n * Math.PI * 2; feats.push({ type: "column", x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R }); } return true; }
         const bw = Math.max(1.5, r.w - 3.2), bh = Math.max(1.5, r.h - 3.2);
         feats.push({ type: "basin", x: cx, y: cy, w: bw, h: bh }); placed.push([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2]);
         return true;
@@ -2634,11 +2936,6 @@ function furnish(map, seed) {
       case "closet": case "armory": case "study": {
         piece(r, "chest", ...at2(farU - 0.45, 0), ...sz(0.45, 0.75)) || piece(r, "chest", ...at2(0, Wd / 2 - 0.4), ...sz(0.75, 0.45));
         if (r.role === "study") piece(r, "table", ...at2(-0.3, 0), ...sz(0.7, 1.2));
-        return true;
-      }
-      case "court": {
-        for (let x = r.x + 1; x <= r.x + r.w - 1; x += 2) for (const y of [r.y + 1, r.y + r.h - 1]) feats.push({ type: "column", x, y });
-        for (let y = r.y + 3; y <= r.y + r.h - 3; y += 2) for (const x of [r.x + 1, r.x + r.w - 1]) feats.push({ type: "column", x, y });
         return true;
       }
     }
@@ -3732,6 +4029,16 @@ function renderMap(canvas, map, st, S) {
         ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.2, 0, Math.PI * 2);
         ctx.fillStyle = st.walls === "stone" ? pal.wallFill : pal.ink; ctx.fill();
         ctx.lineWidth = Math.max(1, S * 0.04); ctx.strokeStyle = pal.ink; ctx.stroke();
+      } else if (f.type === "throne") { // a seat with a high back toward the far wall and arms either side
+        const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, [hx, hy] = DIRS[f.head || 3], t = S * 0.22, a = S * 0.14;
+        ctx.lineWidth = Math.max(1, S * 0.035); ctx.strokeStyle = pal.ink; ctx.lineJoin = "miter";
+        ctx.fillStyle = pal.floorAlt; ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
+        ctx.fillStyle = st.walls === "stone" ? pal.wallFill : pal.ink;
+        const back = hx > 0 ? [x0 + w - t, y0, t, h] : hx < 0 ? [x0, y0, t, h] : hy > 0 ? [x0, y0 + h - t, w, t] : [x0, y0, w, t];
+        ctx.fillRect(...back); ctx.strokeRect(...back);
+        ctx.fillStyle = pal.floor; ctx.lineWidth = Math.max(0.8, S * 0.025);
+        const arms = hx ? [[x0, y0, w, a], [x0, y0 + h - a, w, a]] : [[x0, y0, a, h], [x0 + w - a, y0, a, h]];
+        for (const r2 of arms) { ctx.fillRect(...r2); ctx.strokeRect(...r2); }
       } else if (["altar", "sarcophagus", "bed", "shelf", "chest", "table", "basin"].includes(f.type)) {
         const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, lw = Math.max(1, S * 0.035);
         ctx.lineWidth = lw; ctx.strokeStyle = pal.ink; ctx.lineCap = "butt"; ctx.lineJoin = "miter";
@@ -3757,7 +4064,9 @@ function renderMap(canvas, map, st, S) {
             else { const py = hy > 0 ? y0 + h - p * S : y0; ctx.rect(x0 + S * 0.08, py + S * 0.05, w - S * 0.16, p * S - S * 0.1); const fy2 = hy > 0 ? y0 + h * 0.45 : y0 + h * 0.55; ctx.moveTo(x0, fy2); ctx.lineTo(x0 + w, fy2); }
           } else if (f.type === "table") { // chairs on the long sides
             ctx.stroke(); ctx.beginPath(); ctx.fillStyle = pal.floor; const c = S * 0.22;
-            const spots = long ? [[x0 + w * 0.3, y0 - c * 0.8], [x0 + w * 0.7, y0 - c * 0.8], [x0 + w * 0.3, y0 + h + c * 0.8], [x0 + w * 0.7, y0 + h + c * 0.8]] : [[x0 - c * 0.8, y0 + h * 0.3], [x0 - c * 0.8, y0 + h * 0.7], [x0 + w + c * 0.8, y0 + h * 0.3], [x0 + w + c * 0.8, y0 + h * 0.7]];
+            const ln = long ? w : h, nc = Math.max(1, Math.min(12, Math.round(ln / (S * 0.55)))), spots = [];
+            for (let k = 0; k < nc; k++) { const tt = nc === 1 ? 0.5 : nc === 2 ? 0.3 + 0.4 * k : (k + 0.5) / nc;
+              if (long) spots.push([x0 + w * tt, y0 - c * 0.8], [x0 + w * tt, y0 + h + c * 0.8]); else spots.push([x0 - c * 0.8, y0 + h * tt], [x0 + w + c * 0.8, y0 + h * tt]); }
             for (const [sx2, sy2] of spots) ctx.rect(sx2 - c / 2, sy2 - c / 2, c, c);
             ctx.fill();
           }
