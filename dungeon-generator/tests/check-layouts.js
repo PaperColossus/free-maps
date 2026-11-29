@@ -1,4 +1,5 @@
-// Every symmetry x paths x arrangement x shape combination: rooms reachable from the entrance, room count, floor symmetry score, time.
+// Every symmetry x paths x arrangement x shape combination: rooms reachable from the entrance, room count, floor symmetry score,
+// share of rooms that are mirrored or on the axis (core, with its range), time.
 // Run: node dungeon-generator/tests/check-layouts.js   (needs Playwright with Chromium)
 const { chromium } = require('playwright');
 (async () => {
@@ -27,13 +28,14 @@ const { chromium } = require('playwright');
     };
     const res = {};
     for (const symmetry of ['none', 'partial', 'full']) for (const paths of ['branch', 'mixed', 'loop']) {
-      const key = symmetry + '/' + paths; const r = res[key] = { maps: 0, unreach: 0, short: 0, sym: 0, cyc: 0, worst: 0 };
+      const key = symmetry + '/' + paths; const r = res[key] = { maps: 0, unreach: 0, short: 0, sym: 0, cyc: 0, worst: 0, core: 0, coreMin: 1, coreMax: 0 };
       for (const layout of ['shared', 'halls', 'mixed', 'scattered']) for (const shapes of ['rect', 'many', 'caves']) for (const rooms of [9, 24]) for (let i = 0; i < 2; i++) {
         const o = layoutOpts(); Object.assign(o, { layout, shapes, rooms, symmetry, paths, seed: `s-${key}-${layout}-${shapes}-${rooms}-${i}`, water: 0.3 });
         const t0 = performance.now(); const m = generate(o); r.worst = Math.max(r.worst, performance.now() - t0);
         r.maps++; r.unreach += reach(m); if (m.rooms.length < rooms * 0.75) r.short++; r.sym += symScore(m); if (m.cycle) r.cyc++;
+        const core = m.rooms.filter(q => q.axis || q.twin).length / m.rooms.length; r.core += core; r.coreMin = Math.min(r.coreMin, core); r.coreMax = Math.max(r.coreMax, core);
       }
-      r.sym = +(r.sym / r.maps).toFixed(3); r.worst = Math.round(r.worst);
+      r.sym = +(r.sym / r.maps).toFixed(3); r.core = +(r.core / r.maps).toFixed(2); r.coreMin = +r.coreMin.toFixed(2); r.coreMax = +r.coreMax.toFixed(2); r.worst = Math.round(r.worst);
     }
     return res;
   });

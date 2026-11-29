@@ -1403,7 +1403,7 @@ function generate(o) {
     if (!rectFree(r, hall ? 1 : 0, new Set(cells.map(c => I(c[0], c[1]))))) return null;
     return { r, cells, p, sx, sy, ex, ey, last, hall, fd, d };
   }
-  const centroid = () => { let cx = 0, cy = 0; for (const r of rooms) { const [a, b] = center(r); cx += a; cy += b; } return [cx / rooms.length, cy / rooms.length]; };
+  const centroid = (list = rooms) => { let cx = 0, cy = 0; for (const r of list) { const [a, b] = center(r); cx += a; cy += b; } return [cx / list.length, cy / list.length]; };
   const compact = c0 => c => (c.hall ? 0 : contact(c.r) * 0.6) - Math.hypot(center(c.r)[0] - c0[0], center(c.r)[1] - c0[1]) * 0.25;
   const toward = (P, wgt) => c => -Math.hypot(center(c.r)[0] - P[0], center(c.r)[1] - P[1]) * (wgt || 1.5);
   // Best of several proposals from parents drawn from `pool`.
@@ -1431,7 +1431,7 @@ function generate(o) {
 
   /* ---------- Symmetry: a centre axis, rooms on it, and mirrored wings ----------
      After Watabou's One Page Dungeon: rooms grow outward in mirrored pairs;
-     "partly symmetric" breaks some pairs so the plan doesn't look too perfect. */
+     "partly symmetric" mirrors a core of about half the rooms, then grows the rest freely. */
   const mx = x => 2 * AX - x;
   const mDir = d => d === 0 ? 2 : d === 2 ? 0 : d;
   const twinOf = r => r.axis ? r : r.twin ? rooms[r.twin - 1] : null;
@@ -1494,17 +1494,13 @@ function generate(o) {
     Object.assign(pr.c.r, { twin: pr.m.r.id, primary: true });
     Object.assign(pr.m.r, { twin: pr.c.r.id, mirror: true });
   }
-  function commitBroken(pr) { // one side only, or a different room on the other side
-    commit(pr.c); pr.c.r.solo = true;
-    if (rng.chance(0.5)) {
-      const alt = propose(pr.m.p, mDir(pr.d), pr.c.hall, null, [pr.m.sx, pr.m.sy]);
-      if (alt && alt.r.x + alt.r.w - 1 < AX && alt.cells.every(([x]) => x < AX)) { commit(alt); alt.r.solo = true; }
-    }
-  }
+  // Partly symmetric: a mirrored core of about half the rooms (40-60%), then the rest grows freely.
+  const symCore = SYM === "partial" ? Math.max(3, Math.round(o.rooms * rng.range(0.4, 0.6))) : Infinity;
   function growSymmetric(limit) {
     let guard = 0, misses = 0;
-    while (rooms.length < limit && guard++ < o.rooms * 40 && misses < 40) {
-      const left = limit - rooms.length, before = rooms.length;
+    const coreLimit = Math.min(limit, symCore);
+    while (rooms.length < coreLimit && guard++ < o.rooms * 40 && misses < 40) {
+      const left = coreLimit - rooms.length, before = rooms.length;
       if (o.clusters > 0 && left >= 2 && rng.chance(o.clusters * 0.5) && tryClusterSym(left)) { misses = 0; continue; }
       const hall = rng.chance(hallP), c0 = centroid(), roll = rng.f();
       if (left === 1 || roll < 0.22) {
@@ -1512,16 +1508,32 @@ function generate(o) {
         if (c) { commit(c); misses = 0; continue; }
         if (left === 1) { misses += 4; continue; } // only an axis room fits the count; don't search forever
       }
-      if (SYM === "partial" && roll > 0.9) { // the odd lone room
-        const c = bestProposal(rooms.filter(r => r.solo), compact(c0), p => propose(p, rng.int(0, 3), hall));
-        if (c) { commit(c); c.r.solo = true; continue; }
-      }
       const pr = bestProposal(rooms.filter(r => (r.axis || r.primary) && open(r)), x => compact(c0)(x.c), p => proposePair(p, p.axis ? 0 : rng.int(0, 3), hall));
-      if (pr) { if (SYM === "partial" && rng.chance(0.3)) commitBroken(pr); else commitPair(pr); }
+      if (pr) commitPair(pr);
       misses = rooms.length > before ? 0 : misses + 1;
     }
-    // partly symmetric plans may finish with freely placed rooms when the mirrored ones run out of space
-    if (SYM === "partial" && rooms.length < limit) grow(limit);
+    // partly symmetric plans grow the rest of their rooms freely, as a wing off one side or end of the core
+    if (SYM === "partial" && rooms.length < limit) growWing(limit);
+  }
+  function growWing(limit) {
+    const core = new Set(rooms.map(r => r.id));
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const r of rooms) { x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, dir = rng.int(0, 3), [dx, dy] = DIRS[dir], ext = dx ? (x1 - x0) / 2 : (y1 - y0) / 2;
+    const proj = r => (center(r)[0] - cx) * dx + (center(r)[1] - cy) * dy;
+    const T = [cx + dx * (ext + 4), cy + dy * (ext + 4)];
+    for (const edge of [ext * 0.3, 0]) { // core rooms on the wing's side may sprout it
+      const pool = () => rooms.filter(r => open(r) && (!core.has(r.id) || proj(r) >= edge));
+      let guard = 0;
+      while (rooms.length < limit && guard++ < o.rooms * 20) {
+        if (o.clusters > 0 && limit - rooms.length >= 2 && rng.chance(o.clusters * 0.5) && tryCluster(pool(), limit - rooms.length)) continue;
+        const wing = rooms.filter(r => !core.has(r.id)), c0 = wing.length ? centroid(wing) : T;
+        const hall = rng.chance(hallP), near = compact(c0), out = toward(T, 0.15);
+        const c = bestProposal(pool(), c => near(c) + out(c), p => propose(p, rng.int(0, 3), hall));
+        if (c) commit(c);
+      }
+    }
+    if (rooms.length < limit) grow(limit);
   }
 
   /* ---------- Planned groups: fit a stamp to a door and commit it ---------- */
@@ -1767,7 +1779,7 @@ function generate(o) {
   }
 
   function growLooping() {
-    const root = makeRoot(), sym = SYM !== "none", n = o.rooms;
+    const root = makeRoot(), sym = SYM !== "none", n = Math.min(o.rooms, symCore); // a partly symmetric loop is sized to the mirrored core
     const arcLen = MIXED ? Math.max(1, Math.min(3, Math.round((n - 2) * 0.12)))
       : Math.max(1, Math.min(6, Math.round((n - 2) * 0.22)));
     const ang = sym ? Math.PI / 2 : rng.range(0, Math.PI * 2);
@@ -1890,7 +1902,7 @@ function generate(o) {
       else { const c = bestProposal([X], away, p => propose(p, rng.int(0, 3), hall)); if (c) { commit(c); det = c.r; } }
       if (det) carveSym(det, Y, carveBox(8), detourLimit(det, Y));
     }
-    if (sym) growSymmetric(n); else grow(n);
+    if (sym) growSymmetric(o.rooms); else grow(o.rooms);
   }
   // Gate one arc of the main cycle: a locked door with its key on the other arc,
   // a secret door (a hidden route), or nothing (two open alternatives).
@@ -2135,7 +2147,8 @@ function generate(o) {
         let [w, h, shape] = queue.shift();
         const sym = SYM !== "none";
         const kind = !sym ? "free" : rooms.length === 0 ? "axis"
-          : queue.length && !(SYM === "partial" && rng.chance(0.3)) && !rng.chance(0.2) ? "pair" : rng.chance(0.5) ? "axis" : "free";
+          : rooms.length >= symCore ? "free"
+          : queue.length && !rng.chance(0.2) ? "pair" : rng.chance(0.5) ? "axis" : "free";
         if (kind === "axis") [w, h, shape] = axisShape(w, h, shape);
         let placed = false;
         for (let t = 0; t < 250 && !placed; t++) {

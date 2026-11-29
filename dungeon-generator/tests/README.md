@@ -4,7 +4,7 @@ These scripts load `../index.html` in headless Chromium through Playwright and g
 
 | Script | What it checks | Expect |
 | --- | --- | --- |
-| `node dungeon-generator/tests/check-layouts.js` | Every symmetry, paths (branching, mixed, looping), arrangement and shape combination. It checks that every room can be reached from the entrance, that the room count is met and how symmetric the floor is, and it times each map. | `unreach` and `short` are 0 |
+| `node dungeon-generator/tests/check-layouts.js` | Every symmetry, paths (branching, mixed, looping), arrangement and shape combination. It checks that every room can be reached from the entrance, that the room count is met, how symmetric the floor is and what share of rooms is mirrored or on the axis (`core`), and it times each map. | `unreach` and `short` are 0; `core` about 0.5 for partial and about 0.98 for full |
 | `node dungeon-generator/tests/check-wall-alignment.js [maps]` | Inner wall ends that don't line up with the wall they run straight into on the same grid line (another inner wall or a room's outer wall). All walls are centred on the grid, so every wall end should sit exactly on its line. | A handful out of about 2,000 ends. Short slivers where a curve meets a doorway are tucked in on purpose and count here. |
 | `node dungeon-generator/tests/check-dangling-walls.js` | Inner walls that stop in open floor instead of meeting another wall. | 0 or 1 (a straight wall ending against a curve that wraps past it is a known false positive) |
 | `node dungeon-generator/tests/check-rivers.js` | Rivers always on, across every arrangement and shape setting: every dry part of every room must be reachable from the entrance, crossing water only at bridges and fords. | `unreachable` is 0 |
