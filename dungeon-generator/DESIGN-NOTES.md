@@ -89,7 +89,11 @@ A **stamp** is a small group of rooms in local coordinates: the entry is at loca
 
 1. **Gallery:** a long hall with small side cells off both sides (or one), and an optional shrine at the end.
 2. **Cell block:** a one-square corridor spine with equal cells on both sides, each with one door onto the spine, and a warden's room at the end.
-3. **Processional:** an antechamber, then a great hall (column rows, a dais at the far end), then a sanctum (apse or round) through an archway, with an altar.
+3. **Temple (processional):** built from interchangeable parts so no two read alike.
+   - Approach: a plain antechamber, a short passage, an antechamber flanked by two vestries, two antechambers in a row, or a forecourt with statues or braziers.
+   - Great hall: rectangular, octagonal, cross-shaped or hewn, with two or four column rows, a ring of columns, lines of statues or braziers, or nothing.
+   - Holy end: a sanctum (round, apse, square, octagonal or four-lobed), a cross plan with transept chapels, three chapels side by side, a sealed reliquary behind the sanctum (secret or locked), or no sanctum at all, where the hall ends in a dais.
+   - Centrepiece: an altar, a statue, a font, or an altar flanked by braziers.
 4. **Hub and chapels:** a round, octagonal or quatrefoil hub with three chapels on short halls (left, ahead, right).
 5. **Courtyard:** a gate room, then an open court ringed by rooms on three sides, each opening onto the court.
 6. **Suite:** a chamber with one or two closets that only open into it.
@@ -97,7 +101,7 @@ A **stamp** is a small group of rooms in local coordinates: the entry is at loca
 8. **Crypt:** a stair room, then a long crypt with deep loculi down both walls, sarcophagi down the middle, and optional ossuaries.
 9. **Barracks:** a long dormitory with bunks along both walls, an officer's room at the end, and an armoury off the side.
 10. **Gatehouse:** a narrow passage with portcullises, guard rooms on both sides, opening into a yard.
-11. **Basilica:** a narthex, then a nave with two rows of columns (aisles), then an apse sanctuary through an archway, with optional side chapels.
+11. **Basilica:** a narthex, then a nave with two or four rows of columns, then an apse or square chancel. Optional transept arms, towers beside the narthex, and side chapels.
 12. **Bathhouse:** a vestibule, then a bath hall with a basin, with alcoves on the sides.
 13. **Library:** a reading room with tables, then the stacks (rows of shelves), and an optional study.
 14. **Keep:** a core room inside a ring corridor, entered from the far side, with towers off the ring.
