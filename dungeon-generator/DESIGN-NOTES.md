@@ -65,3 +65,50 @@ Built:
 - **Elevation within a level:** raised daises against a doorless, nicheless wall of built rooms (one or two squares deep, half the wall wide, with step lines along the front), or filling the curved end of an apse; ledges across larger caves (a firm line with tick marks on the low side and a flight of carved steps through it); and short flights of steps partway along straight halls, with an arrow pointing down. None change where you can walk. They stay clear of stairs, furnishings, water and room numbers, and are mirrored in symmetric maps. The Elevation setting (None, Some, Lots) defaults to Some.
 
 Not built: passages that run over or under each other (needs layout support for crossing halls that don't connect), and a side-view inset.
+
+## Planned groups (smart clusters)
+
+### Research
+
+| Source | What we take |
+| --- | --- |
+| [Brogue: Brian Walker's level-design talk (notes)](https://github.com/mebusy/notes/blob/master/dev_notes/pcg_brogue.md) | "Machines" are themed groups that claim an area with a **single chokepoint**; features inside are placed by relation (near, far, in the doorway, in the wall), not by coordinates. Reward rooms sit behind key-guarded doors. Specs stay minimal. |
+| [Edgar (Nepožitek): level graph plus room templates](https://ondrejnepozitek.github.io/Edgar-DotNet/docs/introduction) | A group is a **small graph of roles**; each role has its own pool of room shapes with fixed door positions; corridors are rooms with two doors. Keep groups small. |
+| Zoned floor-plan methods ([Cambridge 2025](https://www.cambridge.org/core/services/aop-cambridge-core/content/view/17830B95C3A0B8120CE87C6F8610AA66/S0890060425000022a.pdf/automated-generation-of-circulations-within-a-floorplan.pdf), [Lopes et al.](https://graphics.tudelft.nl/~rafa/myPapers/bidarra.GAMEON10.pdf), from search summaries; the papers would not load) | **Public rooms first, private rooms attached behind them**; private rooms are never a thoroughfare; circulation (halls) connects zones. |
+| Real architecture | Cloister and courtyard, basilica (narthex, nave, aisles, apse), cellblock, crypt with loculi, barracks, gatehouse, keep, temple with sanctum, bathhouse, library stacks, vault with antechamber. |
+
+### Model
+
+A **stamp** is a small group of rooms in local coordinates: the entry is at local (0, 0) and the group grows "up" (away from where it is entered). Each room has a **role**. Internal links are shared-wall doors, short halls or spine corridors, with a set door type (archway, locked, portcullis). Stamps are random within their rules (sizes, counts, optional parts, shape choices), and most have a symmetric version.
+
+**Placement** reuses the growth engine: pick a parent room and side (and a connecting hall in the hall arrangements), then rotate and mirror the stamp so its entry meets that door. The group is placed only if every room and hall fits; otherwise it tries again or falls back to a single room. The group is entered through **one door** (Brogue's chokepoint), and private roles (vault, closet, cell, sanctum) only open inward. In symmetric layouts, groups sit on the axis (symmetric stamps) or in mirrored pairs.
+
+**Roles drive furnishing:** altar, sarcophagus, bed, shelf, basin, chest, table, plus the existing columns, daises and niches. Rooms in a group skip random lakes and random clutter.
+
+### Types (14)
+
+1. **Gallery:** a long hall with small side cells off both sides (or one), and an optional shrine at the end.
+2. **Cell block:** a one-square corridor spine with equal cells on both sides, each with one door onto the spine, and a warden's room at the end.
+3. **Processional:** an antechamber, then a great hall (column rows, a dais at the far end), then a sanctum (apse or round) through an archway, with an altar.
+4. **Hub and chapels:** a round, octagonal or quatrefoil hub with three chapels on short halls (left, ahead, right).
+5. **Courtyard:** a gate room, then an open court ringed by rooms on three sides, each opening onto the court.
+6. **Suite:** a chamber with one or two closets that only open into it.
+7. **Vault:** an antechamber, then a vault behind a locked or secret door, sometimes a second inner vault, with chests.
+8. **Crypt:** a stair room, then a long crypt with deep loculi down both walls, sarcophagi down the middle, and optional ossuaries.
+9. **Barracks:** a long dormitory with bunks along both walls, an officer's room at the end, and an armoury off the side.
+10. **Gatehouse:** a narrow passage with portcullises, guard rooms on both sides, opening into a yard.
+11. **Basilica:** a narthex, then a nave with two rows of columns (aisles), then an apse sanctuary through an archway, with optional side chapels.
+12. **Bathhouse:** a vestibule, then a bath hall with a basin, with alcoves on the sides.
+13. **Library:** a reading room with tables, then the stacks (rows of shelves), and an optional study.
+14. **Keep:** a core room inside a ring corridor, entered from the far side, with towers off the ring.
+
+**Setting:** Planned groups (0–100%, default 35%) sets how often growth places a group instead of a single room. The line under the map counts groups.
+
+### Built (notes)
+
+- Stamps live in `CLUSTERS` (global); placement (`planCluster`, `resolvePlan`, `commitCluster`, `tryCluster`, `tryClusterSym`) sits next to the growth code. Groups are tried from ordinary growth at a rate set by the slider, in every arrangement except Scattered, and in branching, looping and mixed paths (after the loop is built).
+- Private roles (`PRIVATE_ROLES`) are never parents for further growth, extra links or extra entrances, so a vault, cell or sanctum only opens within its group. The checks confirm this on 72 maps.
+- Crypt loculi are carved when the crypt is placed, and the crypt keeps a square of clearance so they fit. Later doorways keep clear of existing niches.
+- Small group rooms get real doors, not archways, so two openings never sit side by side.
+- Rivers may not swallow a room: each room keeps at least 40% of its floor dry.
+- Room numbers in altar and treasure rooms sit toward the entrance, leaving the far end for the altar or chests.

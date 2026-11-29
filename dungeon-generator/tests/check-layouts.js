@@ -16,7 +16,7 @@ const { chromium } = require('playwright');
           const key = dx ? 'v' + Math.max(x, nx) + ',' + y : 'h' + x + ',' + Math.max(y, ny);
           const tunnel = (a === -1 && caves.has(bb) && m.tunnels[y * W + x]) || (bb === -1 && caves.has(a) && m.tunnels[ny * W + nx]);
           if (a !== bb && !doors.has(key) && !(caves.has(a) && caves.has(bb)) && !tunnel) continue; seen[ny * W + nx] = 1; q.push([nx, ny]); } }
-      return m.rooms.filter(r => !seen[Math.floor(r.ly) * W + Math.floor(r.lx)] && !seen[r.y * W + r.x]).length;
+      return m.rooms.filter(r => { for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (m.cells[y * W + x] === r.id && seen[y * W + x]) return false; return true; }).length; // a room counts if any of its floor is reached
     };
     const symScore = (m) => { // share of floor-mask pixels whose mirror is also floor, about the best vertical axis
       let best = 0; const { mw, mh, mask, R } = m;
