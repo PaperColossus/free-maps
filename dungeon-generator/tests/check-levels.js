@@ -1,7 +1,9 @@
-// Heights within a level: platforms, sunken floors, terraces, ledges, galleries, pits and chimneys.
+// Heights within a level: platforms, chasms, flooded halls, sunken floors, terraces, ledges, galleries, pits and chimneys.
 // Checks that every gallery has a flight up to it, that no height edge crosses a doorway, a room number or a
 // furnishing, that pits keep clear of doors, that symmetric maps get matching heights on both sides, and that
-// every map renders with height labels on.
+// every map renders with height labels on. Chasms and flooded halls: each room's dry floor (with its spans) stays
+// in one piece, every doorway opens onto dry floor, every chasm has a crossing, nothing stands in a void, and
+// symmetric maps keep their voids on the axis.
 // Run: node dungeon-generator/tests/check-levels.js   (needs Playwright with Chromium)
 const { chromium } = require('playwright');
 (async () => {
@@ -9,11 +11,11 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + require('path').resolve(__dirname, '..', 'index.html')); await p.waitForTimeout(800);
   const res = await p.evaluate(() => {
-    const out = { maps: 0, features: {}, galleryNoFlight: 0, edgeOnDoor: 0, edgeOnLabel: 0, edgeOnFurniture: 0, pitNearDoor: 0, asymmetric: 0, renderErrors: 0, examples: [] };
+    const out = { maps: 0, features: {}, galleryNoFlight: 0, edgeOnDoor: 0, edgeOnLabel: 0, edgeOnFurniture: 0, pitNearDoor: 0, asymmetric: 0, renderErrors: 0, voids: {}, voidSplit: 0, voidDoor: 0, chasmNoSpan: 0, inVoid: 0, voidAsym: 0, examples: [] };
     const note = (k, seed, at) => { out[k]++; if (out.examples.length < 8) out.examples.push(k + ' ' + seed + ' ' + JSON.stringify(at)); };
     for (let i = 0; i < 120; i++) {
       const o = layoutOpts();
-      Object.assign(o, { seed: 'lv-' + i, elevation: i % 3 ? 'lots' : 'some', rooms: [10, 16, 22][i % 3], layout: ['mixed', 'shared', 'halls', 'scattered'][i % 4], shapes: ['some', 'many', 'rect', 'caves'][i % 4], symmetry: i % 4 === 0 ? 'full' : 'none', clusters: 0.6, river: 'none' });
+      Object.assign(o, { seed: 'lv-' + i, elevation: i % 3 ? 'lots' : 'some', chasms: i % 2 ? 'always' : 'some', water: 0.5, rooms: [10, 16, 22][i % 3], layout: ['mixed', 'shared', 'halls', 'scattered'][i % 4], shapes: ['some', 'many', 'rect', 'caves'][i % 4], symmetry: i % 4 === 0 ? 'full' : 'none', clusters: 0.6, river: 'none' });
       const m = generate(o); out.maps++;
       try { const st = lookOpts(); st.heights = true; renderMap(document.createElement('canvas'), m, st, 16); } catch (e) { note('renderErrors', o.seed, e.message); }
       const doors = m.doors.map(d => d.o === 'v' ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]);
@@ -33,6 +35,18 @@ const { chromium } = require('playwright');
           if (r && pts.some(([x, y]) => Math.hypot(x - r.lx, y - r.ly) < 0.45)) note('edgeOnLabel', o.seed, [k, f.room]);
           if (pts.some(([x, y]) => pieces.some(q => Math.abs(x - q.x) < q.w / 2 && Math.abs(y - q.y) < q.h / 2))) note('edgeOnFurniture', o.seed, [k, f.room]);
         }
+      }
+      for (const v of m.voids || []) {
+        out.voids[v.kind] = (out.voids[v.kind] || 0) + 1;
+        if (v.kind === 'chasm' && !v.spans.length) note('chasmNoSpan', o.seed, v.room);
+        const r = m.rooms.find(q => q.id === v.room), W = m.W, dry = [];
+        for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) { const j = y * W + x; if (m.cells[j] === r.id && m.void[j] !== 1) dry.push(j); }
+        const seen = new Set([dry[0]]), q = [dry[0]];
+        while (q.length) { const j = q.pop(), x = j % W, y = (j - x) / W; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (y + dy) * W + x + dx; if (!seen.has(k) && m.cells[k] === r.id && m.void[k] !== 1) { seen.add(k); q.push(k); } } }
+        if (seen.size !== dry.length) note('voidSplit', o.seed, v.room);
+        for (const d of m.doors) { const [a, c] = d.o === 'v' ? [d.y * W + d.x - 1, d.y * W + d.x] : [(d.y - 1) * W + d.x, d.y * W + d.x]; if ([a, c].some(j => m.cells[j] === r.id && m.void[j] === 1)) note('voidDoor', o.seed, v.room); }
+        for (const f of m.features) if (f.type !== 'stairs' && m.voidAt && m.voidAt(f.x, f.y) && m.cells[Math.floor(f.y) * W + Math.floor(f.x)] === r.id) note('inVoid', o.seed, [f.type, v.room]);
+        if (o.symmetry === 'full' && !r.axis) note('voidAsym', o.seed, v.room);
       }
       if (o.symmetry === 'full') { // heights come in mirrored pairs or sit on the axis
         const ax = m.rooms.find(r => r.axis); if (!ax) continue;

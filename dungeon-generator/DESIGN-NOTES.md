@@ -150,7 +150,7 @@ Each type picks one of several plans, then varies sizes, shapes, door types and 
 - Rivers may not swallow a room: each room keeps at least 40% of its floor dry.
 - Room numbers in altar and treasure rooms sit toward the entrance, leaving the far end for the altar or chests.
 
-## Level changes within rooms (phases 1 and 2 built)
+## Level changes within rooms (phases 1 to 3 built)
 
 ### Research
 
@@ -213,4 +213,15 @@ Each type picks one of several plans, then varies sizes, shapes, door types and 
 - **Drawing order**: heights on the floor first (platforms, rises, pits, the gallery shade), then furnishings, then anything overhead (gallery edges and chimneys, dashed), then height labels.
 - **Height labels**: a Look checkbox (off by default) prints "+5 ft", "+10 ft", "+15 ft" or "−5 ft" on raised and sunken areas, terrace tiers and galleries, placed clear of edges, furnishings and room numbers.
 - **Checks**: `tests/check-levels.js` (120 maps): every gallery has a flight; no edge crosses a doorway, a room number or a furnishing; pits keep clear of doors; symmetric maps match side for side; every map renders with labels on.
+
+### Built (phase 3: chasms and flooded halls)
+
+- **`addVoids`** runs after the river and before furnishing, seeded separately. It marks `map.void` (1 impassable, 2 a span) and lists `map.voids` with each one's room, kind, drawn outline and spans. The placement helpers (`wetAt`, `wetNear`) count voids as water, so stairs, furnishings, lakes, heights and room numbers keep off them without further changes.
+- **Chasms**: a ragged band two or so squares wide crossing one plain room or cave the short way, at most 30% of its floor, never within reach of a doorway. One bridge crosses it near the middle (planked, with rails, in built rooms; a natural rock span in caves), on the axis in symmetric rooms. Drawn dark, with a firm ragged rim and short light strokes down the cliff. The Chasms setting (None, Sometimes, Always) defaults to Sometimes: about 40% of maps get one; Always gives one or two.
+- **Flooded halls**: a rectangular room under water with a walkway a square wide round its walls, often with a causeway across the long way (on the axis in symmetric rooms). Their number follows the Water slider.
+- **Rules every try must pass**: the room's dry floor and spans stay in one piece; every doorway opens onto dry floor; the first room, rooms with stairs off the level, group rooms and mirrored pairs are left alone; rooms the river already crosses are skipped. A try that fails is dropped.
+- **Drawing**: voids are clipped to their room's own outline, so walls trim them; spans share one drawing routine with river bridges and fords.
+- **Checks**: `check-levels.js` adds, for every void, that the dry floor is one piece, no doorway opens onto it, every chasm has a crossing, nothing stands in it, and symmetric maps keep voids on the axis; `check-layouts.js` and `check-rivers.js` treat void squares as impassable.
+
+Phase 4 (upper-level links) remains unbuilt.
 
