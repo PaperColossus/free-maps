@@ -2858,19 +2858,35 @@ function addVoids(map, o, firstId, axC) {
     return cs.every(([x, y]) => cells[y * W + x] !== r.id || mask[y * W + x] !== 1); });
   // can every dry square of every room still be reached from the first room, with these voids?
   const caveIds = new Set(rooms.filter(r => r.shape.type === "cave").map(r => r.id)), doorSet = new Set(map.doors.map(d => d.o + d.x + "," + d.y));
-  const allReached = mask => {
-    const walk = i => cells[i] !== 0 && cells[i] !== -2 && !(map.wet && map.wet[i] === 1) && mask[i] !== 1 && voidMask[i] !== 1;
-    const pass = (i, j, h, x, y) => { const a = cells[i], b = cells[j]; if (a === b || (caveIds.has(a) && caveIds.has(b))) return true;
-      if ((a === -1 && caveIds.has(b) && map.tunnels[i]) || (b === -1 && caveIds.has(a) && map.tunnels[j])) return true; return doorSet.has(h ? "h" + x + "," + y : "v" + x + "," + y); };
-    let s = -1; for (let i = 0; i < cells.length && s < 0; i++) if (cells[i] === firstId && walk(i)) s = i;
-    if (s < 0) return false;
-    const seen = new Uint8Array(W * H), q = [s]; seen[s] = 1;
-    while (q.length) { const i = q.pop(), x = i % W, y = (i - x) / W;
+  const walkable = (i, mask) => cells[i] !== 0 && cells[i] !== -2 && !(map.wet && map.wet[i] === 1) && mask[i] !== 1 && voidMask[i] !== 1;
+  const passOK = (i, j, h, x, y) => { const a = cells[i], b = cells[j]; if (a === b || (caveIds.has(a) && caveIds.has(b))) return true;
+    if ((a === -1 && caveIds.has(b) && map.tunnels[i]) || (b === -1 && caveIds.has(a) && map.tunnels[j])) return true; return doorSet.has(h ? "h" + x + "," + y : "v" + x + "," + y); };
+  // walking distance in squares from a set of starting squares (-1 where it cannot be reached)
+  const distFrom = (starts, mask) => {
+    const dist = new Int32Array(W * H).fill(-1), q = []; for (const s of starts) { dist[s] = 0; q.push(s); }
+    for (let qi = 0; qi < q.length; qi++) { const i = q[qi], x = i % W, y = (i - x) / W;
       for (const [dx, dy, j, h, ex, ey] of [[1, 0, i + 1, false, x + 1, y], [-1, 0, i - 1, false, x, y], [0, 1, i + W, true, x, y + 1], [0, -1, i - W, true, x, y]]) {
-        const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H || seen[j] || !walk(j) || !pass(i, j, h, ex, ey)) continue; seen[j] = 1; q.push(j); } }
-    for (let i = 0; i < cells.length; i++) if (cells[i] > 0 && walk(i) && !seen[i]) return false;
+        const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H || dist[j] >= 0 || !walkable(j, mask) || !passOK(i, j, h, ex, ey)) continue; dist[j] = dist[i] + 1; q.push(j); } }
+    return dist;
+  };
+  const firstCell = mask => { for (let i = 0; i < cells.length; i++) if (cells[i] === firstId && walkable(i, mask)) return i; return -1; };
+  const allReached = mask => {
+    const s = firstCell(mask); if (s < 0) return false;
+    const dist = distFrom([s], mask);
+    for (let i = 0; i < cells.length; i++) if (cells[i] > 0 && walkable(i, mask) && dist[i] < 0) return false;
     return true;
   };
+  // the dry parts of a room once a void cuts it (walking inside the room only)
+  const roomParts = (r, mask) => {
+    const left = new Set(roomCells(r).filter(i => walkable(i, mask))), parts = [];
+    while (left.size) { const s = left.values().next().value, part = [s], q = [s]; left.delete(s);
+      while (q.length) { const i = q.pop(), x = i % W, y = (i - x) / W; for (const [dx, dy] of DIRS) { const j = (y + dy) * W + x + dx; if (left.has(j)) { left.delete(j); part.push(j); q.push(j); } } }
+      parts.push(part); }
+    return parts;
+  };
+  // how far you must walk to get from one side of the gap to the other without crossing it
+  const detour = (r, mask) => { const parts = roomParts(r, mask); if (parts.length < 2) return 0; const d = distFrom(parts[0], mask); let best = Infinity;
+    for (const p of parts.slice(1)) for (const i of p) if (d[i] >= 0) best = Math.min(best, d[i]); return best; };
   // ---- chasms ----
   const want = o.chasms === "always" ? (rng.chance(0.4) ? 2 : 1) : o.chasms === "some" ? (rng.chance(0.4) ? 1 : 0) : 0;
   const cands = rng.shuffle(rooms.filter(r => okRoom(r) && Math.min(r.w, r.h) >= 5 && r.w * r.h >= 30));
@@ -2882,18 +2898,51 @@ function addVoids(map, o, firstId, axC) {
       const across = sym(r) ? "x" : r.w >= r.h ? (rng.chance(0.8) ? "y" : "x") : (rng.chance(0.8) ? "x" : "y"); // the band runs along this axis
       const runAlongX = across === "x";
       const L0 = runAlongX ? r.x : r.y, L1 = runAlongX ? r.x + r.w : r.y + r.h, M0 = runAlongX ? r.y : r.x, M1 = runAlongX ? r.y + r.h : r.x + r.w;
-      const base = (M0 + M1) / 2 + rng.range(-1, 1) * (M1 - M0) * 0.12, A = rng.range(0.3, cave ? 1.1 : 0.7), f = rng.range(0.5, 1.1), ph = rng.range(0, 6.3), hw0 = rng.range(0.65, cave ? 1.1 : 0.9);
+      const wantGap = rng.chance(0.5); // an open gap is wide enough to make crossing it a real risk: 10 to 15 ft
+      const base = (M0 + M1) / 2 + rng.range(-1, 1) * (M1 - M0) * 0.12, A = rng.range(0.3, cave ? 1.1 : 0.7), f = rng.range(0.5, 1.1), ph = rng.range(0, 6.3), hw0 = wantGap ? rng.range(1.05, 1.45) : rng.range(0.65, cave ? 1.1 : 0.9);
       const centre = u => sym(r) ? base + A * Math.cos((u - axC - 0.5) * f) : base + A * Math.sin(u * f + ph);
       const half = u => hw0 + 0.12 * Math.sin(u * 1.7 + ph);
       const mask = new Uint8Array(W * H);
       const rc = roomCells(r); let nVoid = 0;
       for (const i of rc) { const x = i % W, y = (i - x) / W, u = runAlongX ? x + 0.5 : y + 0.5, v = runAlongX ? y + 0.5 : x + 0.5; if (Math.abs(v - centre(u)) < half(u)) { mask[i] = 1; nVoid++; } }
-      if (nVoid < 3 || nVoid > rc.length * 0.3) continue;
+      if (nVoid < 3 || nVoid > rc.length * (wantGap ? 0.4 : 0.3)) continue;
       if (rc.some(i => mask[i] === 1 && nearDoor(i % W + 0.5, Math.floor(i / W) + 0.5, 1.3))) continue;
-      // no bridge where both sides already have their own way in (now and then); otherwise one straight across
-      // near the middle (on the axis in symmetric rooms)
-      const spans = [], order = [];
-      const bridgeless = rng.chance(0.65) && allReached(mask);
+      // An open gap, now and then: no bridge, so the party can try to cross it (a jump, a climb, a rope) or go the
+      // long way round. Only where going round is a real walk (10+ squares and four times the jump); if the far
+      // side has no way in of its own, a door is opened from it into a neighbouring room or hall to make one.
+      // Otherwise a bridge straight across near the middle (on the axis in symmetric rooms).
+      const spans = [], order = [], cross = Math.max(1, Math.round(hw0 * 2));
+      const longWay = d => d !== Infinity && d >= Math.max(10, 4 * cross);
+      let bridgeless = false, newDoor = null;
+      if (wantGap) {
+        if (allReached(mask) && longWay(detour(r, mask))) bridgeless = true;
+        else if (!sym(r)) { // open a way round from the cut-off side
+          const s = firstCell(mask), reach = s >= 0 ? distFrom([s], mask) : null;
+          const far = reach && roomParts(r, mask).find(p => p.every(i => reach[i] < 0));
+          if (far) {
+            const inRect = (q, x, y) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h;
+            r.poly = r.poly || roomPoly(r);
+            const opts = [];
+            for (const i of far) { const bx = i % W, by = (i - bx) / W;
+              if (!inRect(r, bx, by) || DIRS.some(([dx, dy]) => mask[(by + dy) * W + bx + dx] === 1)) continue;
+              DIRS.forEach(([dx, dy], d) => {
+                const jx = bx + dx, jy = by + dy, j = jy * W + jx; if (jx < 0 || jy < 0 || jx >= W || jy >= H || cells[j] === r.id || !walkable(j, mask) || reach[j] < 0) return;
+                const N = cells[j] > 0 ? rooms.find(q => q.id === cells[j]) : null;
+                if (N) { if (N.shape.type === "cave" || !inRect(N, jx, jy)) return; N.poly = N.poly || roomPoly(N); if (!doorOK(N, jx, jy, (d + 2) % 4)) return; }
+                if (!doorOK(r, bx, by, d)) return;
+                const door = dx ? { o: "v", x: dx > 0 ? bx + 1 : bx, y: by } : { o: "h", x: bx, y: dy > 0 ? by + 1 : by };
+                const mid = door.o === "v" ? [door.x, door.y + 0.5] : [door.x + 0.5, door.y];
+                if (doorMids.some(([a, b]) => Math.hypot(a - mid[0], b - mid[1]) < 1.6)) return;
+                opts.push({ door, mid });
+              }); }
+            for (const c of rng.shuffle(opts)) {
+              const key = c.door.o + c.door.x + "," + c.door.y; doorSet.add(key);
+              if (allReached(mask) && longWay(detour(r, mask))) { newDoor = c; bridgeless = true; break; }
+              doorSet.delete(key);
+            }
+          }
+        }
+      }
       for (let u = Math.floor(L0); u < L1; u++) order.push(u);
       const mid = sym(r) ? axC : Math.floor((L0 + L1) / 2);
       order.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
@@ -2910,12 +2959,24 @@ function addVoids(map, o, firstId, axC) {
         spans.push({ x0, y0, x1, y1, horiz: runAlongX, kind: cave ? "span" : rng.chance(0.5) ? "bridge" : "stone" });
         break;
       }
-      if (bridgeless ? !wholeDoors(r, mask) : (!spans.length || !whole(r, mask))) continue;
+      if (bridgeless ? !wholeDoors(r, mask) : (!spans.length || !whole(r, mask))) { if (newDoor) doorSet.delete(newDoor.door.o + newDoor.door.x + "," + newDoor.door.y); continue; }
+      let gap = null;
+      if (bridgeless) {
+        if (newDoor) { map.doors.push({ ...newDoor.door, type: rng.pick(["door", "door", "arch", "secret"]) }); doorMids.push(newDoor.mid); }
+        // the narrowest place to try a crossing, marked with its width
+        for (let u = Math.floor(L0); u < L1; u++) {
+          const run = []; for (let v = Math.floor(M0) - 1; v <= M1; v++) { const [x, y] = runAlongX ? [u, v] : [v, u]; if (x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x] === 1) run.push(v); }
+          if (!run.length || run[run.length - 1] - run[0] + 1 !== run.length) continue;
+          const [x0, y0] = runAlongX ? [u, run[0]] : [run[0], u], [x1, y1] = runAlongX ? [u + 1, run[run.length - 1] + 1] : [run[run.length - 1] + 1, u + 1];
+          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+          if (!gap || run.length < gap.n || (run.length === gap.n && Math.abs(u + 0.5 - (L0 + L1) / 2) < Math.abs(gap.u + 0.5 - (L0 + L1) / 2))) gap = { n: run.length, u, x: cx, y: cy, ft: run.length * 5 };
+        }
+      }
       // the drawn edge: the band, a little ragged, carried past the room so the walls trim it
       const left = [], right = [], rr = RNG(o.seed + "|chasm|" + r.id);
       for (let u = L0 - 1.5; u <= L1 + 1.5; u += 0.2) { const c = centre(u), h = half(u); left.push(runAlongX ? [u, c - h - rr.range(0, 0.12)] : [c - h - rr.range(0, 0.12), u]); right.push(runAlongX ? [u, c + h + rr.range(0, 0.12)] : [c + h + rr.range(0, 0.12), u]); }
       for (let i = 0; i < mask.length; i++) if (mask[i]) voidMask[i] = mask[i];
-      voids.push({ room: r.id, kind: "chasm", poly: orient(left.concat(right.reverse())), edges: [left, right], spans });
+      voids.push({ room: r.id, kind: "chasm", poly: orient(left.concat(right.reverse())), edges: [left, right], spans, gap });
       break;
     }
   }
@@ -4008,6 +4069,11 @@ function renderMap(canvas, map, st, S) {
     }
     ctx.restore();
     for (const c of v.spans) drawSpan(c, false);
+    if (v.gap) { // an open gap: its width at the narrowest place, for anyone thinking of jumping it
+      ctx.font = `italic 700 ${Math.max(9, S * 0.36)}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineJoin = "round"; ctx.lineWidth = S * 0.12; ctx.strokeStyle = pal.chasm || "#1d1a17"; ctx.strokeText(v.gap.ft + " ft", v.gap.x * S, v.gap.y * S);
+      ctx.fillStyle = pal.floor; ctx.fillText(v.gap.ft + " ft", v.gap.x * S, v.gap.y * S); ctx.lineJoin = "miter";
+    }
   }
   // lakes: shallow rim, deep water, ink shoreline, a few ripples
   if (map.lakes && map.lakes.length) {
