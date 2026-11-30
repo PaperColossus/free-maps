@@ -3334,7 +3334,7 @@ function addRuin(map, o, firstId) {
     const es = run.edges.slice(start, start + len);
     const mids = es.map(([x, y]) => run.o === "v" ? [x, y + 0.5] : [x + 0.5, y]);
     if (mids.some(([mx, my]) => nearDoor(mx, my, 1.6) || busy(mx, my, 0.45) || feats.some(q => q.type === "breach" && Math.hypot(q.x - mx, q.y - my) < 5))) continue;
-    if (mids.some(([mx, my]) => feats.some(q => q.type === "column" && (run.o === "h" ? Math.abs(q.x - mx) < 0.5 && Math.abs(q.y - my) < 2.3 : Math.abs(q.y - my) < 0.5 && Math.abs(q.x - mx) < 2.3)))) continue; // never onto a column
+    if (mids.some(([mx, my]) => feats.some(q => (q.type === "column" || (q.block && q.block.move)) && q.x !== undefined && (run.o === "h" ? Math.abs(q.x - mx) < (q.type === "column" ? 0.5 : 0.6 + (q.w || 0) / 2) && Math.abs(q.y - my) < (q.type === "column" ? 2.3 : 1.6 + (q.h || 0) / 2) : Math.abs(q.y - my) < (q.type === "column" ? 0.5 : 0.6 + (q.h || 0) / 2) && Math.abs(q.x - mx) < (q.type === "column" ? 2.3 : 1.6 + (q.w || 0) / 2))))) continue; // never onto a column or furniture
     pairsDone.add(run.pair);
     for (const [x, y] of es) map.doors.push({ o: run.o, x, y, type: "breach" });
     const [x0, y0] = es[0], horiz = run.o === "h";
@@ -4224,9 +4224,12 @@ function furnish(map, seed, o = {}) {
     const doorEdge = new Set(doors.map(d => d.o + d.x + "," + d.y)), edgeKey = (x, y, d) => { const [dx, dy] = DIRS[d]; return dx ? "v" + (dx > 0 ? x + 1 : x) + "," + y : "h" + x + "," + (dy > 0 ? y + 1 : y); };
     const wallsOf = (x, y) => [0, 1, 2, 3].filter(d => { const [dx, dy] = DIRS[d]; return at(x + dx, y + dy) !== r.id && !doorEdge.has(edgeKey(x, y, d)) && inside(r, x + 0.5 + dx * 0.4, y + 0.5 + dy * 0.4, 0.05); });
     // squares that must stay free and joined: inside each doorway, in front of stairs, under the room number
-    const must = new Set();
+    const must = new Set(); // a doorway keeps its square clear, and (in a room deep enough) the square before it
+    const dIn = []; // doorways into the room: middle, and the way in
     for (const d of doors) { const [a, b] = doorRooms(d); if (a !== r.id && b !== r.id) continue;
-      const c = d.o === "v" ? (a === r.id ? [d.x - 1, d.y] : [d.x, d.y]) : (a === r.id ? [d.x, d.y - 1] : [d.x, d.y]); if (inR.has(key(...c))) must.add(key(...c)); }
+      const c = d.o === "v" ? (a === r.id ? [d.x - 1, d.y] : [d.x, d.y]) : (a === r.id ? [d.x, d.y - 1] : [d.x, d.y]);
+      const [nx, ny] = d.o === "v" ? [a === r.id ? -1 : 1, 0] : [0, a === r.id ? -1 : 1]; dIn.push(d.o === "v" ? [d.x, d.y + 0.5, nx, ny] : [d.x + 0.5, d.y, nx, ny]);
+      if (inR.has(key(...c))) { must.add(key(...c)); if ((nx ? r.w : r.h) >= 3 && inR.has(key(c[0] + nx, c[1] + ny))) must.add(key(c[0] + nx, c[1] + ny)); } } // (two deep where the room runs 3+ squares in from the doorway)
     for (const f of stairF) { const [dx, dy] = DIRS[f.d], c = key(f.x - dx, f.y - dy); if (inR.has(c)) must.add(c); }
     const lab = key(Math.floor(r.lx), Math.floor(r.ly)); if (inR.has(lab)) must.add(lab);
     // every way in (a doorway, or where caves and tunnels run into the room) keeps its square clear; where that square
@@ -4254,7 +4257,9 @@ function furnish(map, seed, o = {}) {
       const cs = axisMid === null ? cs0 : [...new Map(cs0.concat(cs0.map(([x, y]) => [Math.round(2 * axisMid - x - 1), y])).map(c => [key(...c), c])).values()];
       if (!cs.every(([x, y]) => inR.has(key(x, y)) && !taken.has(key(x, y)) && !must.has(key(x, y)) && !onRail(x, y))) return false;
       if (cs.some(([x, y]) => Math.hypot(x + 0.5 - r.lx, y + 0.5 - r.ly) < 0.75)) return false;
-      cs.forEach(([x, y]) => taken.add(key(x, y))); if (joined()) return true; cs.forEach(([x, y]) => taken.delete(key(x, y))); return false; };
+      cs.forEach(([x, y]) => taken.add(key(x, y))); if (joined()) { spots.push([cs.reduce((s, c) => s + c[0] + 0.5, 0) / cs.length, cs.reduce((s, c) => s + c[1] + 0.5, 0) / cs.length, curKind]); return true; }
+      cs.forEach(([x, y]) => taken.delete(key(x, y))); return false; };
+    const spots = []; let curKind = null; // what has been placed (its middle, and what kind of piece), for spacing, balance and symmetry
     const blocks = (move, sight) => ({ block: { move, sight } });
     const far = farOf(r), [fx, fy] = DIRS[far], horiz = far % 2 === 0;
     // a piece against the wall in direction d of the squares cs (a straight run): depth D squares deep from the wall face
@@ -4268,10 +4273,49 @@ function furnish(map, seed, o = {}) {
     const anyWall = n => prng.shuffle([0, 1, 2, 3].flatMap(d => wallRuns(d, n).map(cs => [cs, d])));
     const centreCells = () => cellsR.filter(([x, y]) => !wallsOf(x, y).length);
     const rcx = r.x + r.w / 2, rcy = r.y + r.h / 2, runMid = cs => Math.hypot(cs.reduce((s, c) => s + c[0] + 0.5, 0) / cs.length - rcx, cs.reduce((s, c) => s + c[1] + 0.5, 0) / cs.length - rcy);
-    // place on a wall run; a set piece on a named wall takes the middle of it first
-    const put = (n, d, fn, mid = d !== undefined) => { let opts = d === undefined ? anyWall(n) : wallRuns(d, n).map(cs => [cs, d]);
-      if (mid) opts = opts.sort((a, b) => runMid(a[0]) - runMid(b[0]));
-      for (const [cs, dd] of opts) if (claim(cs)) { fn(cs, dd); return true; } return false; };
+    /* Place a piece on a wall run, choosing the run by score (after Merrell et al. 2011 and Yu et al. 2011, "interior
+       design guidelines" as costs) rather than the first that fits:
+         centring  - a set piece (on a named wall) in the middle of its straight run of wall; clutter only a little
+         doorways  - the nearer a doorway, the worse (the doorway's own squares are already kept clear)
+         spacing   - not crowded against the pieces already placed
+         balance   - the room's furniture weighted toward its middle, not piled on one side
+         symmetry  - a piece like one already placed, mirrored across the room's middle, is preferred
+       with a little seeded jitter so rooms differ. */
+    const segOf = (cs, d) => { const [sx, sy] = d % 2 ? [1, 0] : [0, 1], along = ([x, y]) => x * sx + y * sy, on = (x, y) => at(x, y) === r.id && wallsOf(x, y).includes(d); // the whole wall, whatever stands against it
+      let [x, y] = cs[0], lo = along(cs[0]); while (on(x - sx, y - sy)) { x -= sx; y -= sy; lo--; }
+      [x, y] = cs[cs.length - 1]; let hi = along(cs[cs.length - 1]) + 1; while (on(x + sx, y + sy)) { x += sx; y += sy; hi++; }
+      return [(lo + hi) / 2, (along(cs[0]) + along(cs[cs.length - 1]) + 1) / 2]; };
+    const mirrorOf = (px, py) => [[2 * rcx - px, py], [px, 2 * rcy - py]];
+    const scoreAt = (px, py, kind) => { let s = 0;
+      for (const [mx, my] of dIn) { const dist = Math.hypot(px - mx, py - my); if (dist < 2.4) s += (2.4 - dist) * 1.6; }
+      if (spots.length) { const m = Math.min(...spots.map(q => Math.hypot(q[0] - px, q[1] - py))); if (m < 2) s += (2 - m) * 0.7;
+        const n = spots.length + 1, gx = (spots.reduce((a, q) => a + q[0], 0) + px) / n, gy = (spots.reduce((a, q) => a + q[1], 0) + py) / n; s += Math.hypot((gx - rcx) / r.w, (gy - rcy) / r.h) * 3; }
+      if (kind && spots.some(q => q[2] === kind && mirrorOf(px, py).some(([mx, my]) => Math.abs(q[0] - mx) < 0.3 && Math.abs(q[1] - my) < 0.3))) s -= 1.2;
+      return s; };
+    const scoreRun = (cs, d, focal, kind) => { const [segMid, runMid] = segOf(cs, d), px = cs.reduce((a, c) => a + c[0] + 0.5, 0) / cs.length, py = cs.reduce((a, c) => a + c[1] + 0.5, 0) / cs.length;
+      return Math.abs(runMid - segMid) * (focal ? 3 : 0.35) + scoreAt(px, py, kind) + prng.f() * 0.4; };
+    let lastPut = null; // the run and wall the last piece went on (for pieces set in front of it)
+    const put = (n, d, fn, mid = d !== undefined) => { const opts = d === undefined ? anyWall(n) : wallRuns(d, n).map(cs => [cs, d]), kind = "w" + n + fn.toString().slice(0, 60);
+      const scored = opts.map(([cs, dd]) => [scoreRun(cs, dd, mid, kind), cs, dd]).sort((a, b) => a[0] - b[0]);
+      curKind = kind; for (const [, cs, dd] of scored) if (claim(cs)) { curKind = null; lastPut = { cs, d: dd }; fn(cs, dd); return true; } curKind = null; return false; };
+    // the squares a piece w by h (in squares) centred at (px, py) stands on
+    const rectCells = (px, py, w, h) => { const out = []; for (let y = Math.floor(py - h / 2 + 0.06); y <= Math.floor(py + h / 2 - 0.06); y++) for (let x = Math.floor(px - w / 2 + 0.06); x <= Math.floor(px + w / 2 - 0.06); x++) out.push([x, y]); return out; };
+    const sz2 = (a, b) => horiz ? [a, b] : [b, a]; // a along the room (toward its far wall), b across
+    const at3 = (u, v) => [rcx + fx * u + (horiz ? 0 : v), rcy + fy * u + (horiz ? v : 0)];
+    // pieces at the given (u along the axis, v across) spots, all or none; make(px, py) draws each
+    const placeAll = (pts, w, h, make, kind) => { const cells = pts.flatMap(([px, py]) => rectCells(px, py, w, h)); const uniq = [...new Map(cells.map(c => [key(...c), c])).values()];
+      if (uniq.length !== cells.length) return false; curKind = kind || null; const ok = claim(uniq); curKind = null; if (ok) { for (const [px, py] of pts) make(px, py); } return ok; };
+    // a piece on the room's axis (centred across it), at the first of the along-offsets us that is free
+    const onAxis = (wA, wB, make, us = [0, 1.5, -1.5, 1, -1, 2.5, -2.5, 2, -2, 3.5, -3.5]) => { const [w, h] = sz2(wA, wB);
+      for (const u of us) if (placeAll([at3(u, 0)], w, h, make)) return true; return false; };
+    // n pieces in a row down the axis, evenly spaced and centred (fewer if the room won't take them all); lateral pairs when v is given
+    const axisRow = (n, wA, wB, step, make, v = 0) => { const [w, h] = sz2(wA, wB);
+      for (let k = n; k >= 1; k--) for (const u0 of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) { const pts = []; for (let i = 0; i < k; i++) { const u = u0 + (i - (k - 1) / 2) * step; if (v) pts.push(at3(u, -v), at3(u, v)); else pts.push(at3(u, 0)); }
+        if (placeAll(pts, w, h, make)) return k; } return 0; };
+    // a piece in front of the last wall piece placed, dist squares out from the wall
+    const inFrontOfLast = (dist, wA, wB, make) => { if (!lastPut) return false; const { cs, d } = lastPut, [dx, dy] = DIRS[d], hz = d % 2 === 0;
+      const px = cs.reduce((a, c) => a + c[0] + 0.5, 0) / cs.length - dx * dist, py = cs.reduce((a, c) => a + c[1] + 0.5, 0) / cs.length - dy * dist;
+      const [w, h] = hz ? [wB, wA] : [wA, wB]; return placeAll([[px, py]], w, h, make); };
     const many = (k, fn) => { let c = 0; for (let i = 0; i < k * 3 && c < k; i++) if (fn()) c++; return c; };
     const stack = (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d], cx = x + 0.5 + dx * 0.12, cy = y + 0.5 + dy * 0.12, k = prng.int(0, 5);
       if (k <= 1) feats.push({ type: "crate", x: cx, y: cy, w: 0.66, h: 0.66, ...blocks(true, false) });
@@ -4331,46 +4375,55 @@ function furnish(map, seed, o = {}) {
         if (level === "full" && centreCells().length >= 4) many(2, () => { const c = prng.pick(centreCells()); return claim([c]) && (stack([c], far), true); });
         break; }
       case "kitchen": {
-        put(2, far, (cs, d) => wallPiece("hearth", cs, d, 0.5, blocks(true, false))) || put(1, undefined, (cs, d) => wallPiece("hearth", cs, d, 0.5, blocks(true, false)));
+        // the hearth centred on the far wall, the cauldron before it, the work table down the middle of the room
+        const cauldron = (px, py) => feats.push({ type: "cauldron", x: px, y: py, r: 0.3, ...blocks(true, false) });
+        if (put(2, far, (cs, d) => wallPiece("hearth", cs, d, 0.5, blocks(true, false))) || put(1, undefined, (cs, d) => wallPiece("hearth", cs, d, 0.5, blocks(true, false)))) inFrontOfLast(1.5, 0.6, 0.6, cauldron) || inFrontOfLast(2, 0.6, 0.6, cauldron) || onAxis(0.6, 0.6, cauldron);
+        onAxis(1.6, 0.7, (px, py) => { const [w, h] = sz2(1.6, 0.7); feats.push({ type: "bench", x: px, y: py, w, h, ...blocks(true, false) }); }, [0, -1.5, 1.5, -1, 1, -2.5, 2.5]);
         put(1, undefined, (cs, d) => wallPiece("oven", cs, d, 0.7, blocks(true, true)));
-        { const cc = centreCells(); for (const c of prng.shuffle(cc)) { const c2 = [c[0] + (horiz ? 1 : 0), c[1] + (horiz ? 0 : 1)]; if (claim([c, c2])) { feats.push({ type: "bench", x: (c[0] + c2[0]) / 2 + 0.5, y: (c[1] + c2[1]) / 2 + 0.5, w: horiz ? 1.6 : 0.7, h: horiz ? 0.7 : 1.6, ...blocks(true, false) }); break; } } }
-        { const cc = centreCells(); for (const c of prng.shuffle(cc)) if (claim([c])) { feats.push({ type: "cauldron", x: c[0] + 0.5, y: c[1] + 0.5, r: 0.3, ...blocks(true, false) }); break; } }
         many(Math.round(2 * density), () => put(1, undefined, stack));
         break; }
       case "dining": {
-        const style = prng.pick(["long", "long", "benches", "round", "square"]);
-        if (style === "round" || style === "square") { // tables dotted through the hall, every other square
-          for (const c of centreCells()) { if ((c[0] + c[1]) % 2 || (c[0] % 2)) continue; if (!claim([c])) continue;
-            feats.push(style === "round" ? { type: "roundtable", x: c[0] + 0.5, y: c[1] + 0.5, r: 0.26, chairs: prng.pick([3, 4, 5]), ...blocks(true, false) } : { type: "squaretable", x: c[0] + 0.5, y: c[1] + 0.5, w: 0.44, ...blocks(true, false) }); }
+        const style = prng.pick(["long", "long", "benches", "round", "square"]), L = horiz ? r.w : r.h, Wd = horiz ? r.h : r.w;
+        if (style === "round" || style === "square") { // tables on a grid centred on the room (on square centres), each mirrored set placed together
+          const table = (px, py) => feats.push(style === "round" ? { type: "roundtable", x: px, y: py, r: 0.26, chairs: prng.pick([3, 4, 5]), ...blocks(true, false) } : { type: "squaretable", x: px, y: py, w: 0.44, ...blocks(true, false) });
+          const offs = (half, odd) => { const out = []; if (odd) for (let q = 0; q <= half + 1e-9; q += 2) out.push(q); else for (let q = 1.5; q <= half + 1e-9; q += 3) out.push(q); return out; };
+          const us = offs(L / 2 - 1.5, L % 2 === 1), vs = offs(Wd / 2 - 1.5, Wd % 2 === 1);
+          const sets = []; for (const u of us) for (const v of vs) sets.push([...new Map([[u, v], [-u, v], [u, -v], [-u, -v]].map(q => [q.join(), q])).values()]);
+          sets.sort((a, b) => Math.hypot(...a[0]) - Math.hypot(...b[0]));
+          for (const set of sets) placeAll(set.map(([u, v]) => at3(u, v)), 0.6, 0.6, table);
           put(2, far, (cs, d) => wallPiece("hearth", cs, d, 0.5, blocks(true, false))); chandelier(); break; }
-        const cc = centreCells(), rows = new Map(); for (const [x, y] of cc) { const k = horiz ? y : x; if (!rows.has(k)) rows.set(k, []); rows.get(k).push([x, y]); }
-        let tabs = 0;
-        for (const [k, row] of [...rows].sort((a, b) => a[0] - b[0])) { if (tabs >= 2) break; row.sort((a, b) => horiz ? a[0] - b[0] : a[1] - b[1]); const run = row.slice(0, Math.min(row.length, 5)); if (run.length < 2) continue;
-          if (!claim(run)) continue; const xs = run.map(c => c[0]), ys = run.map(c => c[1]); feats.push({ type: "table", x: (Math.min(...xs) + Math.max(...xs) + 1) / 2, y: (Math.min(...ys) + Math.max(...ys) + 1) / 2, w: horiz ? run.length - 0.4 : 0.75, h: horiz ? 0.75 : run.length - 0.4, benches: style === "benches", ...blocks(true, false) }); tabs++;
-          rows.delete(k + 1); rows.delete(k - 1); }
+        // long tables down the hall, centred along it: a pair either side of the middle, or one down the middle
+        let T = Math.min(6, L - 3); if ((L - T) % 2) T--;
+        const longTable = (px, py) => { const [w, h] = sz2(T - 0.4, 0.75); feats.push({ type: "table", x: px, y: py, w, h, benches: style === "benches", ...blocks(true, false) }); };
+        if (T >= 2) { const v2 = Wd % 2 ? 2 : 1.5;
+          if (!(Wd >= 7 && axisRow(1, T - 0.4, 0.75, 0, longTable, v2))) {
+            if (!onAxis(T - 0.4, 0.75, longTable, [0, 0.5, -0.5])) { // one table down the middle: the room number moves toward the way in
+              const [lx, ly] = at3(-(L / 2 - 0.9), 0), keep = [r.lx, r.ly]; if (inRoom(r, lx, ly)) { [r.lx, r.ly] = [lx, ly]; if (!onAxis(T - 0.4, 0.75, longTable, [0, 0.5, -0.5])) [r.lx, r.ly] = keep; } } } }
         put(2, far, (cs, d) => wallPiece("hearth", cs, d, 0.5, blocks(true, false)));
         chandelier();
         break; }
       case "guardroom": {
-        { const cc = centreCells(); for (const c of prng.shuffle(cc)) if (claim([c])) { feats.push({ type: "squaretable", x: c[0] + 0.5, y: c[1] + 0.5, w: 0.48, ...blocks(true, false) }); break; } }
+        onAxis(0.6, 0.6, (px, py) => feats.push({ type: "squaretable", x: px, y: py, w: 0.48, ...blocks(true, false) })); // the table in the middle, on the room's axis
         if (prng.chance(0.6)) lantern();
         put(2, undefined, (cs, d) => wallPiece("weaponrack", cs, d, 0.2, blocks(true, false))) || put(1, undefined, (cs, d) => wallPiece("weaponrack", cs, d, 0.2, blocks(true, false)));
         if (density >= 1) many(Math.round(density), () => put(1, undefined, stack));
         break; }
       case "armoury": {
         many(Math.round(3 * density), () => put(2, undefined, (cs, d) => wallPiece("weaponrack", cs, d, 0.2, blocks(true, false))));
-        for (const c of prng.shuffle(centreCells()).slice(0, Math.round(3 * density))) if (claim([c])) feats.push({ type: "armourstand", x: c[0] + 0.5, y: c[1] + 0.5, r: 0.22, ...blocks(true, false) });
+        { const stand = (px, py) => feats.push({ type: "armourstand", x: px, y: py, r: 0.22, ...blocks(true, false) }), n = Math.max(1, Math.round(3 * density)); // stands in a row down the room, or in pairs either side of it
+          (Math.min(r.w, r.h) >= 6 && axisRow(Math.ceil(n / 2), 0.5, 0.5, 2, stand, 1.5)) || axisRow(n, 0.5, 0.5, 2, stand); }
         put(1, far, (cs, d) => wallPiece("chest", cs, d, 0.45, blocks(false, false)));
         break; }
       case "forge": {
-        put(2, far, (cs, d) => wallPiece("forge", cs, d, 0.8, blocks(true, true))) || put(2, undefined, (cs, d) => wallPiece("forge", cs, d, 0.8, blocks(true, true)));
-        { const cc = centreCells(); for (const c of prng.shuffle(cc)) if (claim([c])) { feats.push({ type: "anvil", x: c[0] + 0.5, y: c[1] + 0.5, w: horiz ? 0.6 : 0.34, h: horiz ? 0.34 : 0.6, horiz: !horiz, ...blocks(true, false) }); break; } }
+        { const anvil = hz => (px, py) => feats.push({ type: "anvil", x: px, y: py, w: hz ? 0.6 : 0.34, h: hz ? 0.34 : 0.6, horiz: hz, ...blocks(true, false) });
+          if (put(2, far, (cs, d) => wallPiece("forge", cs, d, 0.8, blocks(true, true))) || put(2, undefined, (cs, d) => wallPiece("forge", cs, d, 0.8, blocks(true, true)))) {
+            const hz = lastPut.d % 2 === 1; inFrontOfLast(1.6, 0.34, 0.6, anvil(hz)) || inFrontOfLast(2.1, 0.34, 0.6, anvil(hz)) || onAxis(0.6, 0.34, anvil(!horiz)); } } // the anvil before the forge
         put(2, undefined, (cs, d) => wallPiece("trough", cs, d, 0.38, blocks(true, false)));
         put(1, undefined, (cs, d) => wallPiece("weaponrack", cs, d, 0.2, blocks(true, false)));
         break; }
       case "workshop": case "laboratory": {
         many(Math.round(2 * density), () => put(2, undefined, (cs, d) => wallPiece("bench", cs, d, 0.62, { flasks: P === "laboratory", ...blocks(true, false) })));
-        if (P === "laboratory") { const cc = centreCells(); for (const c of prng.shuffle(cc)) if (claim([c])) { feats.push({ type: "cauldron", x: c[0] + 0.5, y: c[1] + 0.5, r: 0.32, ...blocks(true, false) }); break; }
+        if (P === "laboratory") { onAxis(0.7, 0.7, (px, py) => feats.push({ type: "cauldron", x: px, y: py, r: 0.32, ...blocks(true, false) }));
           put(2, undefined, (cs, d) => wallPiece("shelf", cs, d, 0.32, blocks(true, true))); }
         else many(Math.round(2 * density), () => put(1, undefined, stack));
         break; }
@@ -4389,7 +4442,7 @@ function furnish(map, seed, o = {}) {
         break; }
       case "trophy": {
         many(Math.round(4 * density), () => put(1, undefined, (cs, d) => wallPiece("trophy", cs, d, 0.24, blocks(false, false))));
-        for (const c of prng.shuffle(centreCells()).slice(0, 1)) if (claim([c])) feats.push({ type: "statue", x: c[0] + 0.5, y: c[1] + 0.5 });
+        onAxis(0.6, 0.6, (px, py) => feats.push({ type: "statue", x: px, y: py }), [1.5, 0, 2.5, 1, 2]);
         break; }
       case "audience": {
         for (const d of [(far + 1) % 4, (far + 3) % 4]) put(2, d, (cs, dd) => wallPiece("tapestry", cs, dd, 0.2, blocks(false, false)));
@@ -4405,23 +4458,23 @@ function furnish(map, seed, o = {}) {
         const d = horiz ? (prng.chance(0.5) ? 1 : 3) : (prng.chance(0.5) ? 0 : 2), runs = wallRuns(d, 2);
         let n = 0; for (const cs of runs) { if (n >= Math.round(3 * density)) break; if (!claim(cs)) continue; n++;
           wallPiece("trough", cs, d, 0.3, blocks(true, false)); const [dx, dy] = DIRS[d], [x, y] = cs[cs.length - 1], [sx, sy] = d % 2 ? [1, 0] : [0, 1];
-          feats.push({ type: "partition", x: x + 0.5 + sx * 0.5 + dx * 0.5 - dx * 0.85, y: y + 0.5 + sy * 0.5 + dy * 0.5 - dy * 0.85, w: dx ? 1.7 : 0.08, h: dx ? 0.08 : 1.7, ...blocks(true, true) }); }
+          if (!must.has(key(x + sx, y + sy))) feats.push({ type: "partition", x: x + 0.5 + sx * 0.5 + dx * 0.5 - dx * 0.85, y: y + 0.5 + sy * 0.5 + dy * 0.5 - dy * 0.85, w: dx ? 1.7 : 0.08, h: dx ? 0.08 : 1.7, ...blocks(true, true) }); }
         break; }
       case "burial": case "falsetomb": { // a sarcophagus in the middle, on its long axis; the true tomb has its grave goods and lights
         const cc = centreCells(), cx0 = r.x + r.w / 2, cy0 = r.y + r.h / 2;
         const pairs = cc.map(c => [c, [c[0] + (horiz ? 1 : 0), c[1] + (horiz ? 0 : 1)]]).sort((a, b) => Math.hypot(a[0][0] + (horiz ? 1 : 0.5) - cx0, a[0][1] + (horiz ? 0.5 : 1) - cy0) - Math.hypot(b[0][0] + (horiz ? 1 : 0.5) - cx0, b[0][1] + (horiz ? 0.5 : 1) - cy0));
         for (const [c, c2] of pairs) if (claim([c, c2])) { feats.push({ type: "sarcophagus", x: (c[0] + c2[0]) / 2 + 0.5, y: (c[1] + c2[1]) / 2 + 0.5, w: horiz ? 1.7 : 0.85, h: horiz ? 0.85 : 1.7, ...blocks(true, false) }); break; }
         if (P === "burial") { many(Math.round(3 * density), () => put(1, far, (cs, d) => wallPiece("chest", cs, d, 0.45, blocks(false, false)), false));
-          for (const c of prng.shuffle(centreCells()).slice(0, 2)) if (claim([c])) feats.push({ type: "brazier", x: c[0] + 0.5, y: c[1] + 0.5 }); }
+          axisRow(1, 0.5, 0.5, 0, (px, py) => feats.push({ type: "brazier", x: px, y: py }), 1.5); } // braziers either side of the sarcophagus
         break; }
       case "offering": { // an altar on the far wall between braziers, a statue of the honoured dead
         put(1, far, (cs, d) => { wallPiece("altar", cs, d, 0.7, blocks(true, false)); const [x, y] = cs[0], [dx, dy] = DIRS[d];
           for (const s of [-1, 1]) { const c = [x + (dx ? 0 : s), y + (dx ? s : 0)]; if (inR.has(key(...c)) && claim([c])) feats.push({ type: "brazier", x: c[0] + 0.5 + dx * 0.15, y: c[1] + 0.5 + dy * 0.15 }); } });
-        for (const c of prng.shuffle(centreCells()).slice(0, 1)) if (claim([c])) feats.push({ type: "statue", x: c[0] + 0.5, y: c[1] + 0.5 });
+        onAxis(0.6, 0.6, (px, py) => feats.push({ type: "statue", x: px, y: py }), [0, -1.5, -1, -2.5, 1.5]); // facing the altar down the room's axis
         break; }
       case "embalming": { // stone slabs in the middle, jars along the walls, a basin of natron
-        let n = 0; for (const c of prng.shuffle(centreCells())) { if (n >= Math.round(2 * density)) break; const c2 = [c[0] + (horiz ? 1 : 0), c[1] + (horiz ? 0 : 1)];
-          if (claim([c, c2])) { n++; feats.push({ type: "slab", x: (c[0] + c2[0]) / 2 + 0.5, y: (c[1] + c2[1]) / 2 + 0.5, w: horiz ? 1.6 : 0.7, h: horiz ? 0.7 : 1.6, ...blocks(true, false) }); } }
+        { const slab = (px, py) => { const [w, h] = sz2(1.6, 0.7); feats.push({ type: "slab", x: px, y: py, w, h, ...blocks(true, false) }); }, n = Math.max(1, Math.round(2 * density)); // slabs in a row, or a pair either side of the axis
+          (Math.min(r.w, r.h) >= 6 && axisRow(1, 1.6, 0.7, 0, slab, 1.5)) || axisRow(n, 1.6, 0.7, 2.6, slab); }
         put(2, undefined, (cs, d) => wallPiece("trough", cs, d, 0.38, blocks(true, false)));
         many(Math.round(2 * density), () => put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; for (const s of [-0.2, 0.2]) feats.push({ type: "barrel", x: x + 0.5 + dx * 0.15 + (dx ? 0 : s), y: y + 0.5 + dy * 0.15 + (dx ? s : 0), r: 0.17, ...blocks(true, false) }); }));
         break; }
@@ -4430,13 +4483,15 @@ function furnish(map, seed, o = {}) {
         for (const d of dirs) { let k = 0; for (const cs of wallRuns(d, 1).sort((a, b) => horiz ? a[0][0] - b[0][0] : a[0][1] - b[0][1])) { if (k++ % 2) continue; if (claim(cs)) feats.push({ type: "statue", x: cs[0][0] + 0.5 + DIRS[d][0] * 0.1, y: cs[0][1] + 0.5 + DIRS[d][1] * 0.1, ...blocks(true, false) }); } }
         break; }
       case "forgehall": { // a hall of forges: two hearths, anvils before them, a quenching trough
-        let f2 = 0; for (const d of prng.shuffle([0, 1, 2, 3])) { if (f2 >= 2) break; if (put(2, d, (cs, dd) => wallPiece("forge", cs, dd, 0.8, blocks(true, true)))) f2++; }
-        for (const c of prng.shuffle(centreCells()).slice(0, 2 + (density > 1 ? 1 : 0))) if (claim([c])) feats.push({ type: "anvil", x: c[0] + 0.5, y: c[1] + 0.5, w: horiz ? 0.6 : 0.34, h: horiz ? 0.34 : 0.6, horiz: !horiz, ...blocks(true, false) });
+        // forges facing each other across the hall (or on the far wall), each with its anvil before it
+        let f2 = 0; for (const d of [(far + 1) % 4, (far + 3) % 4, far, (far + 2) % 4]) { if (f2 >= 2) break; if (put(2, d, (cs, dd) => wallPiece("forge", cs, dd, 0.8, blocks(true, true)))) { f2++;
+          const hz = lastPut.d % 2 === 1, anv = (px, py) => feats.push({ type: "anvil", x: px, y: py, w: hz ? 0.6 : 0.34, h: hz ? 0.34 : 0.6, horiz: hz, ...blocks(true, false) }); inFrontOfLast(1.6, 0.34, 0.6, anv) || inFrontOfLast(2.1, 0.34, 0.6, anv); } }
         put(2, undefined, (cs, d) => wallPiece("trough", cs, d, 0.38, blocks(true, false)));
         many(Math.round(density), () => put(1, undefined, (cs, d) => wallPiece("weaponrack", cs, d, 0.2, blocks(true, false))));
         break; }
       case "brewery": { // brewing vats in the middle, casks along the walls
-        for (const c of prng.shuffle(centreCells()).slice(0, Math.round(3 * density))) if (claim([c])) feats.push({ type: "vat", x: c[0] + 0.5, y: c[1] + 0.5, r: 0.42, ...blocks(true, true) });
+        { const vat = (px, py) => feats.push({ type: "vat", x: px, y: py, r: 0.42, ...blocks(true, true) }), n = Math.max(1, Math.round(3 * density)); // vats in a row down the middle, or in pairs
+          (Math.min(r.w, r.h) >= 7 && axisRow(Math.ceil(n / 2), 0.9, 0.9, 2, vat, 1.5)) || axisRow(n, 0.9, 0.9, 2, vat); }
         many(Math.round(4 * density), () => put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "barrel", x: x + 0.5 + dx * 0.1, y: y + 0.5 + dy * 0.1, r: 0.3, ...blocks(true, false) }); }));
         break; }
       case "mushroom": { // raised beds of mushrooms in rows, walkways between
@@ -4447,7 +4502,7 @@ function furnish(map, seed, o = {}) {
         break; }
       case "records": { // a hall of records: cases along the walls, a reading table
         many(Math.round(3 * density), () => put(2, undefined, (cs, d) => wallPiece("shelf", cs, d, 0.32, blocks(true, true))));
-        for (const c of prng.shuffle(centreCells())) { const c2 = [c[0] + (horiz ? 1 : 0), c[1] + (horiz ? 0 : 1)]; if (claim([c, c2])) { feats.push({ type: "table", x: (c[0] + c2[0]) / 2 + 0.5, y: (c[1] + c2[1]) / 2 + 0.5, w: horiz ? 1.5 : 0.75, h: horiz ? 0.75 : 1.5, ...blocks(true, false) }); break; } }
+        onAxis(1.5, 0.75, (px, py) => { const [w, h] = sz2(1.5, 0.75); feats.push({ type: "table", x: px, y: py, w, h, ...blocks(true, false) }); }, [0, 1.5, -1.5, 1, -1]);
         put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0.45, blocks(false, false)));
         break; }
       case "foreman": { // the mine office: a desk, a strongbox, a lantern, the maps on the wall
