@@ -431,3 +431,37 @@ Built.
   columns, 28 rows had uneven bays, 81 pieces blocked doorways and 50 of 202 focal pieces were off the middle of their
   wall; now 0, 0, 0, 0 and 4 (stairs or a doorway in the middle of the wall).
 
+## Props: statues, plinths, gargoyles, coffins, pots, crates and chests
+
+Drawn in the same ink as the rest, from above:
+- **Plinth**: a square block with a bevelled top (corner lines to an inner square). Empty, or bearing an urn, a bust,
+  a crystal orb or a casket (a small coffer).
+- **Statue**: always on its plinth now; a figure seen from above (shoulders, hands, head) that faces a way (`d`): into
+  the room, toward the hall's middle line, toward the altar, or watching a doorway.
+- **Gargoyle**: crouched with wings swept back and scalloped, a hunched body, a horned head and a tail; on a plinth or
+  on the floor.
+- **Coffin**: the six-sided shape, wide at the shoulders; closed with an inner panel and a cross on the lid, or open
+  (dark inside, the lid pushed half off to one side).
+- **Pots**: jars, urns and amphorae (with two handles) in sizes from a hand-jar to a great storage pot; dark mouth, or
+  a lid with a knob (tombs and temples). Broken pottery (shards) for lairs and middens.
+- **Crates**: small (in pairs), medium, a big planked crate filling its square, a small crate stacked on a big one,
+  and long crates two squares long against a wall.
+- **Chests** (`kind`): plain, iron-bound (banded, riveted, darker), open (coins heaped inside, the lid up at the
+  back), coffer (small, domed) and trunk (strapped, with handles).
+All have key entries and cast shadows (statues, gargoyles, plinths and big pots tall; coffins, chests, small pots low).
+
+Where they go: storeroom clutter now draws from crates of every size, stacked crates, barrels, sacks and pots (pots more
+often in tombs and temples), with a long crate now and then; kitchens keep jars; treasuries hold iron-bound and open
+chests and a casket, urn or orb on a plinth; quarters, dormitories, vestries and records keep trunks; a mine foreman's
+office an iron strongbox. Tombs: burial chambers have the sarcophagus on the axis with braziers at its flanks, chests
+and urns of grave goods; false tombs sometimes hold plain coffins (open now and then) instead; offering rooms have the
+statue on its plinth facing the altar and urns on plinths either side; guardian halls set two ranks of statues on
+plinths facing each other in matching places, gargoyles at the ends; a new purpose, the catacomb, lays coffins side by
+side along both long walls, heads to the wall. Temples: saints on plinths flank the altar of a wide chapel, reliquaries
+keep relics on plinths and an iron-bound chest, and gargoyles on plinths watch some doorways (tombs' door guardians are
+gargoyles now and then too). Audience chambers may have statues of forebears flanking the throne; trophy rooms a statue
+or gargoyle with busts or orbs on plinths either side; statues in great halls and naves face the hall's middle line.
+Lairs: broken pottery among the stolen stores and refuse, a chest broken open by the hoard. Smugglers keep an
+iron-bound chest, trunk or open chest among their crates. A breach from ruin may now fall where only loose clutter
+stood (crates, barrels, sacks, pots, chests), burying it; never onto a column, a statue or a set piece.
+
