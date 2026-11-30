@@ -3856,6 +3856,194 @@ function renderMap(canvas, map, st, S) {
     ctx.restore();
   }
 
+  // ---- furnishings ----
+  // drawn before the walls, so a piece standing against a wall tucks under it instead of covering its inner edge
+  {
+    // keep furnishings off outer wall stretches that were moved onto the floor
+    ctx.save();
+    if (shifts.length) {
+      const keep = new Path2D(); keep.rect(-S, -S, (W + 2) * S, (H + 2) * S);
+      const wq = wallW / S;
+      for (const sh of shifts) {
+        const a0 = Math.min(sh.from, sh.to) - wq, a1 = Math.max(sh.from, sh.to) + wq, c0 = Math.min(sh.pos, sh.pos + sh.side * wq), c1 = Math.max(sh.pos, sh.pos + sh.side * wq);
+        if (sh.o === "h") keep.rect(a0 * S, c0 * S, (a1 - a0) * S, (c1 - c0) * S); else keep.rect(c0 * S, a0 * S, (c1 - c0) * S, (a1 - a0) * S);
+      }
+      ctx.clip(keep, "evenodd");
+    }
+    for (const f of map.features) {
+      if (!st.decor && !["key", "dais", "ledge", "steps"].includes(f.type)) continue; // elevation is part of the layout
+      if (f.type === "column") {
+        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.2, 0, Math.PI * 2);
+        ctx.fillStyle = st.walls === "stone" ? pal.wallFill : pal.ink; ctx.fill();
+        ctx.lineWidth = Math.max(1, S * 0.04); ctx.strokeStyle = pal.ink; ctx.stroke();
+      } else if (f.type === "throne") { // a seat with a high back toward the far wall and arms either side
+        const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, [hx, hy] = DIRS[f.head || 3], t = S * 0.22, a = S * 0.14;
+        ctx.lineWidth = Math.max(1, S * 0.035); ctx.strokeStyle = pal.ink; ctx.lineJoin = "miter";
+        ctx.fillStyle = pal.floorAlt; ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
+        ctx.fillStyle = st.walls === "stone" ? pal.wallFill : pal.ink;
+        const back = hx > 0 ? [x0 + w - t, y0, t, h] : hx < 0 ? [x0, y0, t, h] : hy > 0 ? [x0, y0 + h - t, w, t] : [x0, y0, w, t];
+        ctx.fillRect(...back); ctx.strokeRect(...back);
+        ctx.fillStyle = pal.floor; ctx.lineWidth = Math.max(0.8, S * 0.025);
+        const arms = hx ? [[x0, y0, w, a], [x0, y0 + h - a, w, a]] : [[x0, y0, a, h], [x0 + w - a, y0, a, h]];
+        for (const r2 of arms) { ctx.fillRect(...r2); ctx.strokeRect(...r2); }
+      } else if (["altar", "sarcophagus", "bed", "shelf", "chest", "table", "basin"].includes(f.type)) {
+        const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, lw = Math.max(1, S * 0.035);
+        ctx.lineWidth = lw; ctx.strokeStyle = pal.ink; ctx.lineCap = "butt"; ctx.lineJoin = "miter";
+        const long = w >= h;
+        if (f.type === "basin") {
+          ctx.fillStyle = pal.water; ctx.fillRect(x0, y0, w, h);
+          ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(1, S * 0.022); ctx.beginPath();
+          for (let yy = y0 + S * 0.3, row = 0; yy < y0 + h - S * 0.1; yy += S * 0.32, row++) for (let xx = x0 + S * 0.15 + (row % 2) * S * 0.3; xx < x0 + w - S * 0.3; xx += S * 0.7) { ctx.moveTo(xx, yy); ctx.quadraticCurveTo(xx + S * 0.12, yy - S * 0.07, xx + S * 0.24, yy); }
+          ctx.stroke(); ctx.strokeStyle = pal.ink;
+          ctx.lineWidth = Math.max(1.2, S * 0.06); ctx.strokeRect(x0, y0, w, h);
+          ctx.lineWidth = Math.max(1, S * 0.025); ctx.strokeRect(x0 - S * 0.14, y0 - S * 0.14, w + S * 0.28, h + S * 0.28);
+        } else {
+          ctx.fillStyle = f.type === "shelf" ? pal.wallFill : f.type === "bed" ? pal.floor : pal.floorAlt;
+          ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
+          ctx.beginPath(); ctx.lineWidth = Math.max(0.8, S * 0.022);
+          if (f.type === "sarcophagus") { const i = S * 0.12; ctx.rect(x0 + i, y0 + i, w - 2 * i, h - 2 * i); if (long) { ctx.moveTo(x0 + w * 0.3, y0 + i); ctx.lineTo(x0 + w * 0.3, y0 + h - i); } else { ctx.moveTo(x0 + i, y0 + h * 0.3); ctx.lineTo(x0 + w - i, y0 + h * 0.3); } }
+          else if (f.type === "altar") { if (long) { ctx.moveTo(x0, y0 + h / 2); ctx.lineTo(x0 + w, y0 + h / 2); } else { ctx.moveTo(x0 + w / 2, y0); ctx.lineTo(x0 + w / 2, y0 + h); } }
+          else if (f.type === "shelf") { const n = Math.max(2, Math.round((long ? w : h) / (S * 0.22))); for (let k = 1; k < n; k++) { const t = k / n; if (long) { ctx.moveTo(x0 + w * t, y0); ctx.lineTo(x0 + w * t, y0 + h); } else { ctx.moveTo(x0, y0 + h * t); ctx.lineTo(x0 + w, y0 + h * t); } } }
+          else if (f.type === "chest") { if (long) { ctx.moveTo(x0, y0 + h * 0.35); ctx.lineTo(x0 + w, y0 + h * 0.35); } else { ctx.moveTo(x0 + w * 0.35, y0); ctx.lineTo(x0 + w * 0.35, y0 + h); } }
+          else if (f.type === "bed") { // pillow at the head end, a fold across the blanket
+            const [hx, hy] = DIRS[f.head || 3], p = 0.26;
+            if (hx) { const px = hx > 0 ? x0 + w - p * S : x0; ctx.rect(px + S * 0.05, y0 + S * 0.08, p * S - S * 0.1, h - S * 0.16); const fx2 = hx > 0 ? x0 + w * 0.45 : x0 + w * 0.55; ctx.moveTo(fx2, y0); ctx.lineTo(fx2, y0 + h); }
+            else { const py = hy > 0 ? y0 + h - p * S : y0; ctx.rect(x0 + S * 0.08, py + S * 0.05, w - S * 0.16, p * S - S * 0.1); const fy2 = hy > 0 ? y0 + h * 0.45 : y0 + h * 0.55; ctx.moveTo(x0, fy2); ctx.lineTo(x0 + w, fy2); }
+          } else if (f.type === "table") { // chairs on the long sides
+            ctx.stroke(); ctx.beginPath(); ctx.fillStyle = pal.floor; const c = S * 0.22;
+            const ln = long ? w : h, nc = Math.max(1, Math.min(12, Math.round(ln / (S * 0.55)))), spots = [];
+            for (let k = 0; k < nc; k++) { const tt = nc === 1 ? 0.5 : nc === 2 ? 0.3 + 0.4 * k : (k + 0.5) / nc;
+              if (long) spots.push([x0 + w * tt, y0 - c * 0.8], [x0 + w * tt, y0 + h + c * 0.8]); else spots.push([x0 - c * 0.8, y0 + h * tt], [x0 + w + c * 0.8, y0 + h * tt]); }
+            for (const [sx2, sy2] of spots) ctx.rect(sx2 - c / 2, sy2 - c / 2, c, c);
+            ctx.fill();
+          }
+          ctx.stroke();
+          if (f.type === "chest") { ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(x0 + w / 2, y0 + h / 2, S * 0.045, 0, Math.PI * 2); ctx.fill(); }
+          if (f.type === "altar") { ctx.fillStyle = pal.ink; for (const t of [0.2, 0.8]) { ctx.beginPath(); ctx.arc(long ? x0 + w * t : x0 + w / 2, long ? y0 + h / 2 : y0 + h * t, S * 0.045, 0, Math.PI * 2); ctx.fill(); } }
+        }
+      } else if (f.type === "dais") {
+        const pp = new Path2D(); tracePoly(pp, f.pts, S);
+        ctx.fillStyle = pal.floorAlt; ctx.fill(pp);
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.lineJoin = "miter"; ctx.stroke(pp);
+        ctx.lineWidth = Math.max(1, S * 0.025); ctx.beginPath();
+        for (const [x0, y0, x1, y1] of f.front) { ctx.moveTo(x0 * S, y0 * S); ctx.lineTo(x1 * S, y1 * S); }
+        ctx.stroke();
+      } else if (f.type === "ledge") {
+        // the rise: a firm line, ticks on the low side, carved steps through the gap
+        const pts = f.pts, [g0, g1] = f.gap;
+        ctx.strokeStyle = pal.ink; ctx.lineCap = "round"; ctx.lineJoin = "round";
+        ctx.lineWidth = Math.max(1.2, S * 0.045); ctx.beginPath();
+        for (const [a, b] of [[0, g0], [g1, pts.length - 1]]) { ctx.moveTo(pts[a][0] * S, pts[a][1] * S); for (let k = a + 1; k <= b; k++) ctx.lineTo(pts[k][0] * S, pts[k][1] * S); }
+        ctx.stroke();
+        ctx.lineWidth = Math.max(1, S * 0.022); ctx.beginPath();
+        for (let k = 1; k < pts.length - 1; k++) {
+          const [x0, y0] = pts[k - 1], [x1, y1] = pts[k + 1], l = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / l * f.low, ny = (x1 - x0) / l * f.low;
+          if (k > g0 && k < g1) continue; // no ticks where the steps are
+          if (k % 2) continue;
+          const [px, py] = pts[k], len = k % 4 === 0 ? 0.22 : 0.14;
+          ctx.moveTo(px * S, py * S); ctx.lineTo((px + nx * len) * S, (py + ny * len) * S);
+        }
+        ctx.stroke();
+        { // the flight of steps in the gap
+          const [ax, ay] = pts[g0], [bx, by] = pts[g1], l = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / l, uy = (by - ay) / l, nx = -uy * f.low, ny = ux * f.low;
+          ctx.lineWidth = Math.max(1, S * 0.03); ctx.beginPath();
+          for (let k = 0; k <= 3; k++) { const o2 = -0.15 + k * 0.15; ctx.moveTo((ax + nx * o2) * S, (ay + ny * o2) * S); ctx.lineTo((bx + nx * o2) * S, (by + ny * o2) * S); }
+          ctx.stroke();
+        }
+      } else if (f.type === "steps") {
+        const x = f.x * S, y = f.y * S, [dx, dy] = DIRS[f.d];
+        ctx.fillStyle = pal.floor; ctx.fillRect(x + S * 0.12, y + S * 0.12, S * 0.76, S * 0.76);
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03); ctx.lineCap = "butt"; ctx.beginPath();
+        for (let k = 0; k < 5; k++) { // treads across the hall
+          const t = 0.18 + k * 0.16;
+          if (dx) { ctx.moveTo(x + S * t, y + S * 0.14); ctx.lineTo(x + S * t, y + S * 0.86); } else { ctx.moveTo(x + S * 0.14, y + S * t); ctx.lineTo(x + S * 0.86, y + S * t); }
+        }
+        ctx.stroke();
+        // arrow pointing down the flight
+        const cx = x + S * 0.5, cy = y + S * 0.5, a = S * 0.18;
+        ctx.lineWidth = Math.max(1, S * 0.035); ctx.lineCap = "round"; ctx.beginPath();
+        ctx.moveTo(cx - dx * a * 1.4, cy - dy * a * 1.4); ctx.lineTo(cx + dx * a * 1.4, cy + dy * a * 1.4);
+        ctx.moveTo(cx + dx * a * 1.4 - (dx * a + dy * a), cy + dy * a * 1.4 - (dy * a - dx * a)); ctx.lineTo(cx + dx * a * 1.4, cy + dy * a * 1.4);
+        ctx.lineTo(cx + dx * a * 1.4 - (dx * a - dy * a), cy + dy * a * 1.4 - (dy * a + dx * a));
+        ctx.fillStyle = pal.floor; ctx.stroke();
+      } else if (f.type === "stairs") {
+        // kept clear of the walls: they are centred on the grid lines, so half their thickness lies inside this square
+        const e = Math.max(0.04, wallW / S / 2 + 0.05), sp = 1 - 2 * e, x = f.x * S, y = f.y * S;
+        ctx.fillStyle = pal.floor; ctx.fillRect(x + S * e, y + S * e, S * sp, S * sp);
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035);
+        ctx.beginPath();
+        const steps = 6; const [dx, dy] = DIRS[f.d];
+        for (let i = 0; i <= steps; i++) {
+          // i = 0 at the wall, stepping away from it
+          const t = i / steps;
+          const pinch = e + (f.down ? 0.3 * (1 - t) * sp : 0.04); // descending stairs narrow toward the wall
+          if (dx !== 0) { const lx = dx > 0 ? x + S * (1 - e - t * sp) : x + S * (e + t * sp); ctx.moveTo(lx, y + S * pinch); ctx.lineTo(lx, y + S * (1 - pinch)); }
+          else { const ly = dy > 0 ? y + S * (1 - e - t * sp) : y + S * (e + t * sp); ctx.moveTo(x + S * pinch, ly); ctx.lineTo(x + S * (1 - pinch), ly); }
+        }
+        ctx.stroke();
+      } else if (f.type === "rubble") {
+        const n = 2 + Math.floor(f.s * 3);
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.025); ctx.fillStyle = pal.floorAlt;
+        for (let i = 0; i < n; i++) {
+          const cx = f.x * S + j(0.18), cy = f.y * S + j(0.18), r = S * rr.range(0.04, 0.09);
+          ctx.beginPath();
+          for (let a = 0; a < 5; a++) { const ang = a / 5 * Math.PI * 2 + rr.f(); const rad = r * rr.range(0.7, 1.2); const px = cx + Math.cos(ang) * rad, py = cy + Math.sin(ang) * rad; a ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+        }
+      } else if (f.type === "key") {
+        const x = f.x * S, y = f.y * S, u = S * 0.1;
+        ctx.save(); ctx.strokeStyle = pal.floor; ctx.lineWidth = S * 0.16; ctx.lineCap = "round"; ctx.lineJoin = "round";
+        for (const [c2, lw] of [[pal.floor, S * 0.16], [pal.ink, Math.max(1.2, S * 0.05)]]) {
+          ctx.strokeStyle = c2; ctx.lineWidth = lw;
+          ctx.beginPath(); ctx.arc(x - u * 1.7, y, u * 0.95, 0, Math.PI * 2);
+          ctx.moveTo(x - u * 0.75, y); ctx.lineTo(x + u * 2.3, y);
+          ctx.moveTo(x + u * 1.5, y); ctx.lineTo(x + u * 1.5, y + u); ctx.moveTo(x + u * 2.3, y); ctx.lineTo(x + u * 2.3, y + u);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (f.type === "pool") {
+        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2);
+        ctx.fillStyle = pal.floorAlt; ctx.fill();
+        ctx.save(); ctx.clip();
+        ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(1, S * 0.025); ctx.beginPath();
+        for (let yy = -f.r + 0.2; yy < f.r; yy += 0.28) { // ripples
+          const xo = (Math.round(yy / 0.28) % 2) * 0.25;
+          for (let xx = -f.r + xo; xx < f.r; xx += 0.7) { ctx.moveTo((f.x + xx) * S, (f.y + yy) * S); ctx.quadraticCurveTo((f.x + xx + 0.12) * S, (f.y + yy - 0.07) * S, (f.x + xx + 0.24) * S, (f.y + yy) * S); }
+        }
+        ctx.stroke(); ctx.restore();
+        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2);
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.06); ctx.stroke();
+        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, (f.r + 0.14) * S, 0, Math.PI * 2);
+        ctx.lineWidth = Math.max(1, S * 0.025); ctx.stroke();
+      } else if (f.type === "bust") {
+        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.15, 0, Math.PI * 2);
+        ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.lineWidth = Math.max(1, S * 0.035); ctx.strokeStyle = pal.ink; ctx.stroke();
+        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.07, 0, Math.PI * 2); ctx.fillStyle = pal.ink; ctx.fill();
+      } else if (f.type === "brazier") {
+        const x = f.x * S, y = f.y * S;
+        ctx.beginPath(); ctx.arc(x, y, S * 0.2, 0, Math.PI * 2); ctx.fillStyle = pal.floorAlt; ctx.fill();
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04); ctx.stroke();
+        ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; ctx.moveTo(x + Math.cos(a) * S * 0.05, y + Math.sin(a) * S * 0.05); ctx.lineTo(x + Math.cos(a) * S * 0.14, y + Math.sin(a) * S * 0.14); }
+        ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.stroke();
+      } else if (f.type === "font") {
+        const x = f.x * S, y = f.y * S;
+        ctx.beginPath(); ctx.arc(x, y, S * 0.45, 0, Math.PI * 2); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, S * 0.3, 0, Math.PI * 2); ctx.fillStyle = pal.water; ctx.fill(); ctx.lineWidth = Math.max(1, S * 0.03); ctx.stroke();
+      } else if (f.type === "statue") {
+        const x = f.x * S, y = f.y * S;
+        ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04);
+        ctx.fillRect(x - S * 0.3, y - S * 0.3, S * 0.6, S * 0.6); ctx.strokeRect(x - S * 0.3, y - S * 0.3, S * 0.6, S * 0.6);
+        ctx.beginPath(); ctx.arc(x, y, S * 0.16, 0, Math.PI * 2); ctx.fillStyle = pal.ink; ctx.fill();
+      } else if (f.type === "well") {
+        const x = f.x * S, y = f.y * S;
+        ctx.beginPath(); ctx.arc(x, y, S * 0.36, 0, Math.PI * 2); ctx.fillStyle = pal.floorAlt; ctx.fill();
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, S * 0.22, 0, Math.PI * 2); ctx.fillStyle = pal.ink; ctx.globalAlpha = 0.75; ctx.fill(); ctx.globalAlpha = 1;
+      }
+    }
+    ctx.restore();
+  }
+
   // ---- walls ----
   // Every wall (the band just outside the floor, and the inner walls between
   // rooms and halls) is drawn onto one layer as a single shape. Outlined and
@@ -4041,192 +4229,6 @@ function renderMap(canvas, map, st, S) {
         ctx.arc(v ? cx : (d.x + t) * S, v ? (d.y + t) * S : cy, S * 0.055, 0, Math.PI * 2); ctx.fill();
       }
     }
-  }
-
-  // ---- furnishings ----
-  {
-    // keep furnishings off outer wall stretches that were moved onto the floor
-    ctx.save();
-    if (shifts.length) {
-      const keep = new Path2D(); keep.rect(-S, -S, (W + 2) * S, (H + 2) * S);
-      const wq = wallW / S;
-      for (const sh of shifts) {
-        const a0 = Math.min(sh.from, sh.to) - wq, a1 = Math.max(sh.from, sh.to) + wq, c0 = Math.min(sh.pos, sh.pos + sh.side * wq), c1 = Math.max(sh.pos, sh.pos + sh.side * wq);
-        if (sh.o === "h") keep.rect(a0 * S, c0 * S, (a1 - a0) * S, (c1 - c0) * S); else keep.rect(c0 * S, a0 * S, (c1 - c0) * S, (a1 - a0) * S);
-      }
-      ctx.clip(keep, "evenodd");
-    }
-    for (const f of map.features) {
-      if (!st.decor && !["key", "dais", "ledge", "steps"].includes(f.type)) continue; // elevation is part of the layout
-      if (f.type === "column") {
-        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.2, 0, Math.PI * 2);
-        ctx.fillStyle = st.walls === "stone" ? pal.wallFill : pal.ink; ctx.fill();
-        ctx.lineWidth = Math.max(1, S * 0.04); ctx.strokeStyle = pal.ink; ctx.stroke();
-      } else if (f.type === "throne") { // a seat with a high back toward the far wall and arms either side
-        const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, [hx, hy] = DIRS[f.head || 3], t = S * 0.22, a = S * 0.14;
-        ctx.lineWidth = Math.max(1, S * 0.035); ctx.strokeStyle = pal.ink; ctx.lineJoin = "miter";
-        ctx.fillStyle = pal.floorAlt; ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
-        ctx.fillStyle = st.walls === "stone" ? pal.wallFill : pal.ink;
-        const back = hx > 0 ? [x0 + w - t, y0, t, h] : hx < 0 ? [x0, y0, t, h] : hy > 0 ? [x0, y0 + h - t, w, t] : [x0, y0, w, t];
-        ctx.fillRect(...back); ctx.strokeRect(...back);
-        ctx.fillStyle = pal.floor; ctx.lineWidth = Math.max(0.8, S * 0.025);
-        const arms = hx ? [[x0, y0, w, a], [x0, y0 + h - a, w, a]] : [[x0, y0, a, h], [x0 + w - a, y0, a, h]];
-        for (const r2 of arms) { ctx.fillRect(...r2); ctx.strokeRect(...r2); }
-      } else if (["altar", "sarcophagus", "bed", "shelf", "chest", "table", "basin"].includes(f.type)) {
-        const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, lw = Math.max(1, S * 0.035);
-        ctx.lineWidth = lw; ctx.strokeStyle = pal.ink; ctx.lineCap = "butt"; ctx.lineJoin = "miter";
-        const long = w >= h;
-        if (f.type === "basin") {
-          ctx.fillStyle = pal.water; ctx.fillRect(x0, y0, w, h);
-          ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(1, S * 0.022); ctx.beginPath();
-          for (let yy = y0 + S * 0.3, row = 0; yy < y0 + h - S * 0.1; yy += S * 0.32, row++) for (let xx = x0 + S * 0.15 + (row % 2) * S * 0.3; xx < x0 + w - S * 0.3; xx += S * 0.7) { ctx.moveTo(xx, yy); ctx.quadraticCurveTo(xx + S * 0.12, yy - S * 0.07, xx + S * 0.24, yy); }
-          ctx.stroke(); ctx.strokeStyle = pal.ink;
-          ctx.lineWidth = Math.max(1.2, S * 0.06); ctx.strokeRect(x0, y0, w, h);
-          ctx.lineWidth = Math.max(1, S * 0.025); ctx.strokeRect(x0 - S * 0.14, y0 - S * 0.14, w + S * 0.28, h + S * 0.28);
-        } else {
-          ctx.fillStyle = f.type === "shelf" ? pal.wallFill : f.type === "bed" ? pal.floor : pal.floorAlt;
-          ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
-          ctx.beginPath(); ctx.lineWidth = Math.max(0.8, S * 0.022);
-          if (f.type === "sarcophagus") { const i = S * 0.12; ctx.rect(x0 + i, y0 + i, w - 2 * i, h - 2 * i); if (long) { ctx.moveTo(x0 + w * 0.3, y0 + i); ctx.lineTo(x0 + w * 0.3, y0 + h - i); } else { ctx.moveTo(x0 + i, y0 + h * 0.3); ctx.lineTo(x0 + w - i, y0 + h * 0.3); } }
-          else if (f.type === "altar") { if (long) { ctx.moveTo(x0, y0 + h / 2); ctx.lineTo(x0 + w, y0 + h / 2); } else { ctx.moveTo(x0 + w / 2, y0); ctx.lineTo(x0 + w / 2, y0 + h); } }
-          else if (f.type === "shelf") { const n = Math.max(2, Math.round((long ? w : h) / (S * 0.22))); for (let k = 1; k < n; k++) { const t = k / n; if (long) { ctx.moveTo(x0 + w * t, y0); ctx.lineTo(x0 + w * t, y0 + h); } else { ctx.moveTo(x0, y0 + h * t); ctx.lineTo(x0 + w, y0 + h * t); } } }
-          else if (f.type === "chest") { if (long) { ctx.moveTo(x0, y0 + h * 0.35); ctx.lineTo(x0 + w, y0 + h * 0.35); } else { ctx.moveTo(x0 + w * 0.35, y0); ctx.lineTo(x0 + w * 0.35, y0 + h); } }
-          else if (f.type === "bed") { // pillow at the head end, a fold across the blanket
-            const [hx, hy] = DIRS[f.head || 3], p = 0.26;
-            if (hx) { const px = hx > 0 ? x0 + w - p * S : x0; ctx.rect(px + S * 0.05, y0 + S * 0.08, p * S - S * 0.1, h - S * 0.16); const fx2 = hx > 0 ? x0 + w * 0.45 : x0 + w * 0.55; ctx.moveTo(fx2, y0); ctx.lineTo(fx2, y0 + h); }
-            else { const py = hy > 0 ? y0 + h - p * S : y0; ctx.rect(x0 + S * 0.08, py + S * 0.05, w - S * 0.16, p * S - S * 0.1); const fy2 = hy > 0 ? y0 + h * 0.45 : y0 + h * 0.55; ctx.moveTo(x0, fy2); ctx.lineTo(x0 + w, fy2); }
-          } else if (f.type === "table") { // chairs on the long sides
-            ctx.stroke(); ctx.beginPath(); ctx.fillStyle = pal.floor; const c = S * 0.22;
-            const ln = long ? w : h, nc = Math.max(1, Math.min(12, Math.round(ln / (S * 0.55)))), spots = [];
-            for (let k = 0; k < nc; k++) { const tt = nc === 1 ? 0.5 : nc === 2 ? 0.3 + 0.4 * k : (k + 0.5) / nc;
-              if (long) spots.push([x0 + w * tt, y0 - c * 0.8], [x0 + w * tt, y0 + h + c * 0.8]); else spots.push([x0 - c * 0.8, y0 + h * tt], [x0 + w + c * 0.8, y0 + h * tt]); }
-            for (const [sx2, sy2] of spots) ctx.rect(sx2 - c / 2, sy2 - c / 2, c, c);
-            ctx.fill();
-          }
-          ctx.stroke();
-          if (f.type === "chest") { ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(x0 + w / 2, y0 + h / 2, S * 0.045, 0, Math.PI * 2); ctx.fill(); }
-          if (f.type === "altar") { ctx.fillStyle = pal.ink; for (const t of [0.2, 0.8]) { ctx.beginPath(); ctx.arc(long ? x0 + w * t : x0 + w / 2, long ? y0 + h / 2 : y0 + h * t, S * 0.045, 0, Math.PI * 2); ctx.fill(); } }
-        }
-      } else if (f.type === "dais") {
-        const pp = new Path2D(); tracePoly(pp, f.pts, S);
-        ctx.fillStyle = pal.floorAlt; ctx.fill(pp);
-        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.lineJoin = "miter"; ctx.stroke(pp);
-        ctx.lineWidth = Math.max(1, S * 0.025); ctx.beginPath();
-        for (const [x0, y0, x1, y1] of f.front) { ctx.moveTo(x0 * S, y0 * S); ctx.lineTo(x1 * S, y1 * S); }
-        ctx.stroke();
-      } else if (f.type === "ledge") {
-        // the rise: a firm line, ticks on the low side, carved steps through the gap
-        const pts = f.pts, [g0, g1] = f.gap;
-        ctx.strokeStyle = pal.ink; ctx.lineCap = "round"; ctx.lineJoin = "round";
-        ctx.lineWidth = Math.max(1.2, S * 0.045); ctx.beginPath();
-        for (const [a, b] of [[0, g0], [g1, pts.length - 1]]) { ctx.moveTo(pts[a][0] * S, pts[a][1] * S); for (let k = a + 1; k <= b; k++) ctx.lineTo(pts[k][0] * S, pts[k][1] * S); }
-        ctx.stroke();
-        ctx.lineWidth = Math.max(1, S * 0.022); ctx.beginPath();
-        for (let k = 1; k < pts.length - 1; k++) {
-          const [x0, y0] = pts[k - 1], [x1, y1] = pts[k + 1], l = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / l * f.low, ny = (x1 - x0) / l * f.low;
-          if (k > g0 && k < g1) continue; // no ticks where the steps are
-          if (k % 2) continue;
-          const [px, py] = pts[k], len = k % 4 === 0 ? 0.22 : 0.14;
-          ctx.moveTo(px * S, py * S); ctx.lineTo((px + nx * len) * S, (py + ny * len) * S);
-        }
-        ctx.stroke();
-        { // the flight of steps in the gap
-          const [ax, ay] = pts[g0], [bx, by] = pts[g1], l = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / l, uy = (by - ay) / l, nx = -uy * f.low, ny = ux * f.low;
-          ctx.lineWidth = Math.max(1, S * 0.03); ctx.beginPath();
-          for (let k = 0; k <= 3; k++) { const o2 = -0.15 + k * 0.15; ctx.moveTo((ax + nx * o2) * S, (ay + ny * o2) * S); ctx.lineTo((bx + nx * o2) * S, (by + ny * o2) * S); }
-          ctx.stroke();
-        }
-      } else if (f.type === "steps") {
-        const x = f.x * S, y = f.y * S, [dx, dy] = DIRS[f.d];
-        ctx.fillStyle = pal.floor; ctx.fillRect(x + S * 0.12, y + S * 0.12, S * 0.76, S * 0.76);
-        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03); ctx.lineCap = "butt"; ctx.beginPath();
-        for (let k = 0; k < 5; k++) { // treads across the hall
-          const t = 0.18 + k * 0.16;
-          if (dx) { ctx.moveTo(x + S * t, y + S * 0.14); ctx.lineTo(x + S * t, y + S * 0.86); } else { ctx.moveTo(x + S * 0.14, y + S * t); ctx.lineTo(x + S * 0.86, y + S * t); }
-        }
-        ctx.stroke();
-        // arrow pointing down the flight
-        const cx = x + S * 0.5, cy = y + S * 0.5, a = S * 0.18;
-        ctx.lineWidth = Math.max(1, S * 0.035); ctx.lineCap = "round"; ctx.beginPath();
-        ctx.moveTo(cx - dx * a * 1.4, cy - dy * a * 1.4); ctx.lineTo(cx + dx * a * 1.4, cy + dy * a * 1.4);
-        ctx.moveTo(cx + dx * a * 1.4 - (dx * a + dy * a), cy + dy * a * 1.4 - (dy * a - dx * a)); ctx.lineTo(cx + dx * a * 1.4, cy + dy * a * 1.4);
-        ctx.lineTo(cx + dx * a * 1.4 - (dx * a - dy * a), cy + dy * a * 1.4 - (dy * a + dx * a));
-        ctx.fillStyle = pal.floor; ctx.stroke();
-      } else if (f.type === "stairs") {
-        const x = f.x * S, y = f.y * S;
-        ctx.fillStyle = pal.floor; ctx.fillRect(x + S * 0.04, y + S * 0.04, S * 0.92, S * 0.92);
-        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035);
-        ctx.beginPath();
-        const steps = 6; const [dx, dy] = DIRS[f.d];
-        for (let i = 0; i <= steps; i++) {
-          // i = 0 at the wall, stepping away from it
-          const t = i / steps;
-          const pinch = f.down ? 0.08 + 0.3 * (1 - t) : 0.08; // descending stairs narrow toward the wall
-          if (dx !== 0) { const lx = dx > 0 ? x + S * (1 - t * 0.92 - 0.04) : x + S * (t * 0.92 + 0.04); ctx.moveTo(lx, y + S * pinch); ctx.lineTo(lx, y + S * (1 - pinch)); }
-          else { const ly = dy > 0 ? y + S * (1 - t * 0.92 - 0.04) : y + S * (t * 0.92 + 0.04); ctx.moveTo(x + S * pinch, ly); ctx.lineTo(x + S * (1 - pinch), ly); }
-        }
-        ctx.stroke();
-      } else if (f.type === "rubble") {
-        const n = 2 + Math.floor(f.s * 3);
-        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.025); ctx.fillStyle = pal.floorAlt;
-        for (let i = 0; i < n; i++) {
-          const cx = f.x * S + j(0.18), cy = f.y * S + j(0.18), r = S * rr.range(0.04, 0.09);
-          ctx.beginPath();
-          for (let a = 0; a < 5; a++) { const ang = a / 5 * Math.PI * 2 + rr.f(); const rad = r * rr.range(0.7, 1.2); const px = cx + Math.cos(ang) * rad, py = cy + Math.sin(ang) * rad; a ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
-          ctx.closePath(); ctx.fill(); ctx.stroke();
-        }
-      } else if (f.type === "key") {
-        const x = f.x * S, y = f.y * S, u = S * 0.1;
-        ctx.save(); ctx.strokeStyle = pal.floor; ctx.lineWidth = S * 0.16; ctx.lineCap = "round"; ctx.lineJoin = "round";
-        for (const [c2, lw] of [[pal.floor, S * 0.16], [pal.ink, Math.max(1.2, S * 0.05)]]) {
-          ctx.strokeStyle = c2; ctx.lineWidth = lw;
-          ctx.beginPath(); ctx.arc(x - u * 1.7, y, u * 0.95, 0, Math.PI * 2);
-          ctx.moveTo(x - u * 0.75, y); ctx.lineTo(x + u * 2.3, y);
-          ctx.moveTo(x + u * 1.5, y); ctx.lineTo(x + u * 1.5, y + u); ctx.moveTo(x + u * 2.3, y); ctx.lineTo(x + u * 2.3, y + u);
-          ctx.stroke();
-        }
-        ctx.restore();
-      } else if (f.type === "pool") {
-        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2);
-        ctx.fillStyle = pal.floorAlt; ctx.fill();
-        ctx.save(); ctx.clip();
-        ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(1, S * 0.025); ctx.beginPath();
-        for (let yy = -f.r + 0.2; yy < f.r; yy += 0.28) { // ripples
-          const xo = (Math.round(yy / 0.28) % 2) * 0.25;
-          for (let xx = -f.r + xo; xx < f.r; xx += 0.7) { ctx.moveTo((f.x + xx) * S, (f.y + yy) * S); ctx.quadraticCurveTo((f.x + xx + 0.12) * S, (f.y + yy - 0.07) * S, (f.x + xx + 0.24) * S, (f.y + yy) * S); }
-        }
-        ctx.stroke(); ctx.restore();
-        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2);
-        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.06); ctx.stroke();
-        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, (f.r + 0.14) * S, 0, Math.PI * 2);
-        ctx.lineWidth = Math.max(1, S * 0.025); ctx.stroke();
-      } else if (f.type === "bust") {
-        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.15, 0, Math.PI * 2);
-        ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.lineWidth = Math.max(1, S * 0.035); ctx.strokeStyle = pal.ink; ctx.stroke();
-        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.07, 0, Math.PI * 2); ctx.fillStyle = pal.ink; ctx.fill();
-      } else if (f.type === "brazier") {
-        const x = f.x * S, y = f.y * S;
-        ctx.beginPath(); ctx.arc(x, y, S * 0.2, 0, Math.PI * 2); ctx.fillStyle = pal.floorAlt; ctx.fill();
-        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04); ctx.stroke();
-        ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; ctx.moveTo(x + Math.cos(a) * S * 0.05, y + Math.sin(a) * S * 0.05); ctx.lineTo(x + Math.cos(a) * S * 0.14, y + Math.sin(a) * S * 0.14); }
-        ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.stroke();
-      } else if (f.type === "font") {
-        const x = f.x * S, y = f.y * S;
-        ctx.beginPath(); ctx.arc(x, y, S * 0.45, 0, Math.PI * 2); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.stroke();
-        ctx.beginPath(); ctx.arc(x, y, S * 0.3, 0, Math.PI * 2); ctx.fillStyle = pal.water; ctx.fill(); ctx.lineWidth = Math.max(1, S * 0.03); ctx.stroke();
-      } else if (f.type === "statue") {
-        const x = f.x * S, y = f.y * S;
-        ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04);
-        ctx.fillRect(x - S * 0.3, y - S * 0.3, S * 0.6, S * 0.6); ctx.strokeRect(x - S * 0.3, y - S * 0.3, S * 0.6, S * 0.6);
-        ctx.beginPath(); ctx.arc(x, y, S * 0.16, 0, Math.PI * 2); ctx.fillStyle = pal.ink; ctx.fill();
-      } else if (f.type === "well") {
-        const x = f.x * S, y = f.y * S;
-        ctx.beginPath(); ctx.arc(x, y, S * 0.36, 0, Math.PI * 2); ctx.fillStyle = pal.floorAlt; ctx.fill();
-        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.stroke();
-        ctx.beginPath(); ctx.arc(x, y, S * 0.22, 0, Math.PI * 2); ctx.fillStyle = pal.ink; ctx.globalAlpha = 0.75; ctx.fill(); ctx.globalAlpha = 1;
-      }
-    }
-    ctx.restore();
   }
 
   // ---- entrances off the map: an arrow pointing out ----
