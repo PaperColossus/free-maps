@@ -3298,7 +3298,7 @@ function addZones(map, o) {
     const rs = map.rooms.filter(r => zoneOf.get(r.id) === z); if (!rs.length) continue;
     const PURPOSE_NOUN = { storeroom: "Storerooms", kitchen: "Kitchens", dining: "Halls", guardroom: "Guardrooms", armoury: "Armouries", forge: "Forges", workshop: "Workshops",
       laboratory: "Laboratories", dormitory: "Dormitories", prison: "Cells", torture: "Cells", treasury: "Treasury", stable: "Stables", audience: "Court", trophy: "Halls",
-      burial: "Tombs", offering: "Chapels", embalming: "Embalming Halls", guardians: "Guardian Halls", falsetomb: "Tombs", forgehall: "Forges", brewery: "Brewhouses", mushroom: "Gardens", records: "Archives" };
+      chapel: "Chapels", quarters: "Quarters", study: "Studies", burial: "Tombs", offering: "Chapels", embalming: "Embalming Halls", guardians: "Guardian Halls", falsetomb: "Tombs", forgehall: "Forges", brewery: "Brewhouses", mushroom: "Gardens", records: "Archives" };
     const tally = {}; for (const r of rs) { const k = ROLE_NOUN[r.role] || PURPOSE_NOUN[r.purpose]; if (k) tally[k] = (tally[k] || 0) + r.w * r.h * (ROLE_NOUN[r.role] ? 1 : 0.6); }
     const caves = rs.filter(r => r.shape.type === "cave").length, wet = rs.some(r => (map.voids || []).some(v => v.room === r.id && v.kind === "flood")) || (map.river && rs.some(r => { for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (map.wet && map.wet[y * map.W + x]) return true; return false; }));
     const rift = rs.some(r => (map.voids || []).some(v => v.room === r.id && v.kind === "chasm"));
@@ -3728,6 +3728,18 @@ function furnish(map, seed, o = {}) {
           else piece(r, "altar", px, py, ...sz(0.7, 1.6));
           if (r.altar === "braziers") for (const v of [-1.4, 1.4]) { const [bx, by] = at2(farU - 0.8, v); feats.push({ type: "brazier", x: bx, y: by }); }
         }
+        // hangings: banners flanking the far end, tapestries down the long walls of a keep's hall
+        const vPos = horiz ? 1 : 0, vNeg = horiz ? 3 : 2;
+        const clearOfColumns = (px, py, rad) => !feats.some(f => (f.type === "column" || f.type === "statue" || f.type === "brazier") && Math.hypot(f.x - px, f.y - py) < rad);
+        if (r.role !== "gallery" && Wd >= 5) for (const s of [-1, 1]) { const v = s * Math.min(Wd / 2 - 0.6, 1.9), [bx, by] = at2(farU - 0.22, v); if (clearOfColumns(bx, by, 0.6)) piece(r, "banner", bx, by, ...sz(0.42, 0.4), { d: far }); }
+        if (r.role === "great" && r.altar === "throne") for (const s of [-1, 1]) for (let u = -L / 2 + 2; u <= farU - 2.5; u += 3) { const [tx, ty] = at2(u, s * (Wd / 2 - 0.11)); if (clearOfColumns(tx, ty, 0.7)) piece(r, "tapestry", tx, ty, ...sz(1.4, 0.2), { d: s > 0 ? vPos : vNeg }); }
+        // pews between the aisle and the columns, in a temple's hall or a nave
+        if ((r.role === "nave" || (r.role === "great" && r.altar && r.altar !== "throne")) && plan !== "ring" && rng.chance(0.7)) {
+          const edge = plan === "rows4" && Wd >= 9 ? Wd / 2 - 3 : Wd / 2 - (Wd >= 7 ? 2 : 1), span = edge - 0.85;
+          if (span >= 0.9) for (let u = -L / 2 + 1.7; u <= farU - stop - 0.6; u += 1.0) for (const s of [-1, 1]) {
+            const v = s * (0.75 + span / 2), [px, py] = at2(u, v); if (clearOfColumns(px, py, 0.45)) piece(r, "pew", px, py, ...sz(0.42, span), { face: far }); }
+        }
+        if (r.role !== "gallery" && Math.min(r.w, r.h) >= 5 && rng.chance(0.6)) { let [hx, hy] = at2(0, 0); if (Math.hypot(hx - r.lx, hy - r.ly) < 1.2) [hx, hy] = at2(-1.6, 0); feats.push({ type: "chandelier", x: hx, y: hy, r: 0.5 }); }
         return true;
       }
       case "forecourt": {
@@ -3745,6 +3757,7 @@ function furnish(map, seed, o = {}) {
         if (kind === "statue") { for (const [px, py] of spots) if (inRoom(r, px, py) && Math.hypot(px - r.lx, py - r.ly) > 1) { feats.push({ type: "statue", x: px, y: py }); break; } }
         else if (kind === "font") { for (const [px, py] of spots) if (piece(r, "font", px, py, 1.0, 1.0)) break; }
         else for (const [i, [px, py]] of spots.entries()) if (piece(r, "altar", px, py, ...sz(0.7, i < 3 ? big : 1.0))) {
+          if (kind === "altar" && Wd >= 3 && rng.chance(0.5)) for (const v of [-1, 1]) { const [bx, by] = at2(farU - 0.55, v * Math.min(1.1, Wd / 2 - 0.4)); if (inRoom(r, bx, by)) piece(r, "candelabra", bx, by, 0.3, 0.3); }
           if (kind === "braziers") for (const v of [-(Wd / 2 - 0.7), Wd / 2 - 0.7]) { const [bx, by] = at2(farU - 1.0, v); if (inRoom(r, bx, by) && Math.abs(v) > 1.1) feats.push({ type: "brazier", x: bx, y: by }); }
           break;
         }
@@ -3799,6 +3812,8 @@ function furnish(map, seed, o = {}) {
         return true;
       }
       case "bedroom": {
+        { const side = rng.chance(0.5) ? 1 : -1, wd = horiz ? (side > 0 ? 1 : 3) : (side > 0 ? 0 : 2); piece(r, "wardrobe", ...at2(-0.3, side * (Wd / 2 - 0.27)), ...sz(0.9, 0.5), { d: wd }); }
+        if (r.w >= 3 && r.h >= 3) feats.push({ type: "rug", x: cx, y: cy, w: horiz ? 1.5 : 1.0, h: horiz ? 1.0 : 1.5 });
         piece(r, "bed", ...at2(farU - 0.85, 0), ...sz(1.5, 1.05), { head: far }) || piece(r, "bed", ...at2(farU - 0.85, Wd / 2 - 0.65), ...sz(1.5, 0.8), { head: far });
         piece(r, "chest", ...at2(-L / 2 + 0.45, 0), ...sz(0.45, 0.8)) || piece(r, "chest", ...at2(0, -(Wd / 2 - 0.4)), ...sz(0.75, 0.45));
         return true;
@@ -3872,7 +3887,7 @@ function furnish(map, seed, o = {}) {
       }
       case "closet": case "armory": case "study": {
         piece(r, "chest", ...at2(farU - 0.45, 0), ...sz(0.45, 0.75)) || piece(r, "chest", ...at2(0, Wd / 2 - 0.4), ...sz(0.75, 0.45));
-        if (r.role === "study") piece(r, "table", ...at2(-0.3, 0), ...sz(0.7, 1.2));
+        if (r.role === "study") { const wd = horiz ? 1 : 0; piece(r, "desk", ...at2(0, Wd / 2 - 0.3), ...sz(0.9, 0.5), { d: wd }) || piece(r, "table", ...at2(-0.3, 0), ...sz(0.7, 1.2)); }
         return true;
       }
     }
@@ -3914,6 +3929,9 @@ function furnish(map, seed, o = {}) {
       ["trophy", r => area(r) >= 12 && plain.length >= 11 ? 1 + prng.f() : null],
       ["privy", r => area(r) <= 6 && plain.length >= 8 ? 1 + prng.f() : null],
       ["wellroom", r => area(r) >= 9 && area(r) <= 25 && plain.length >= 8 ? 1 + prng.f() : null],
+      ["chapel", r => area(r) >= 20 && Math.min(r.w, r.h) >= 4 ? 2 + prng.f() : null],
+      ["quarters", r => area(r) >= 9 && area(r) <= 30 && deepness(r) >= 0.3 ? 2 + deepness(r) + prng.f() : null],
+      ["study", r => area(r) >= 9 && area(r) <= 25 ? (neighbours(r).some(n => n && (n.purpose === "quarters" || n.role === "bedroom" || n.role === "chamber")) ? 6 : 1) + prng.f() : null],
       // tombs
       ["burial", r => area(r) >= 12 ? deepness(r) * 6 + area(r) * 0.05 + prng.f() : null],
       ["offering", r => area(r) >= 9 ? 2 + prng.f() : null],
@@ -3926,7 +3944,7 @@ function furnish(map, seed, o = {}) {
       ["mushroom", r => area(r) >= 12 ? 2 + prng.f() : null],
       ["records", r => area(r) >= 9 ? deepness(r) * 2 + prng.f() : null],
     ]);
-    const plan = (THEME.purposes || ["guardroom", "dining", "kitchen", "storeroom", "armoury", "forge", "dormitory", "prison", "torture", "laboratory", "treasury", "workshop", "stable", "audience", "trophy", "privy", "wellroom"]).map(p => [p, RULES[p]]);
+    const plan = (THEME.purposes || ["guardroom", "dining", "kitchen", "storeroom", "armoury", "quarters", "study", "chapel", "forge", "dormitory", "prison", "torture", "laboratory", "treasury", "workshop", "stable", "audience", "trophy", "privy", "wellroom"]).map(p => [p, RULES[p]]);
     const nEmpty = Math.round(plain.length * Math.min(0.85, emptyShare + (THEME.emptyBoost || 0)));
     const sure = new Set(["guardroom", "storeroom", "kitchen", "burial", "offering", "forgehall", "brewery"]);
     for (const [p, score] of plan) { if (free.size <= nEmpty) break; if (prng.chance(sure.has(p) ? 0.9 : 0.6)) { const r = best(score); if (r) take(r, p); } }
@@ -4000,10 +4018,54 @@ function furnish(map, seed, o = {}) {
       else { const n = prng.int(1, 3), pos = n === 1 ? [[0, 0]] : n === 2 ? [[-0.2, 0], [0.2, 0]] : [[-0.21, 0.12], [0.21, 0.12], [0, -0.2]];
         for (const [a, b] of pos) feats.push({ type: "barrel", x: cx + (dx ? b : a), y: cy + (dx ? a : b), r: n === 1 ? 0.27 : 0.2, ...blocks(true, false) }); } };
     const W2 = cellsR.length;
+    let far2 = far; // a chapel may turn to whichever wall holds its altar
+    const distFar = ([x, y]) => { const far = far2; return far === 3 ? y - r.y : far === 1 ? r.y + r.h - 1 - y : far === 2 ? x - r.x : r.x + r.w - 1 - x; };
+    const across = ([x, y]) => far2 % 2 === 0 ? y : x, acrossMidF = () => far2 % 2 === 0 ? r.y + r.h / 2 : r.x + r.w / 2;
+    const cornerCell = () => cellsR.filter(c => wallsOf(...c).length >= 2);
+    const lantern = () => { for (const c of prng.shuffle(cornerCell())) if (claim([c])) { const ws = wallsOf(...c), [dx, dy] = ws.reduce(([a, b], d) => [a + DIRS[d][0], b + DIRS[d][1]], [0, 0]); feats.push({ type: "lantern", x: c[0] + 0.5 + dx * 0.22, y: c[1] + 0.5 + dy * 0.22, ...blocks(true, false) }); return true; } return false; };
+    const rug = (w, h) => { if (r.w < 3 || r.h < 3) return; const W3 = horiz ? w : h, H3 = horiz ? h : w; // clear of the room number
+      for (const t of [0, 1.3, -1.3, 2.2, -2.2]) { const cx = r.x + r.w / 2 + fx * t, cy = r.y + r.h / 2 + fy * t;
+        if (Math.abs(r.lx - cx) < W3 / 2 + 0.35 && Math.abs(r.ly - cy) < H3 / 2 + 0.3) continue;
+        if (!inside(r, cx - W3 / 2, cy - H3 / 2, 0) || !inside(r, cx + W3 / 2, cy + H3 / 2, 0)) continue;
+        feats.push({ type: "rug", x: cx, y: cy, w: W3, h: H3 }); return; } };
+    const chandelier = () => { if (Math.min(r.w, r.h) < 5) return; let cx = r.x + r.w / 2, cy = r.y + r.h / 2; if (Math.hypot(cx - r.lx, cy - r.ly) < 1.2) { cx -= fx * 1.5; cy -= fy * 1.5; } if (inRoom(r, cx, cy)) feats.push({ type: "chandelier", x: cx, y: cy, r: 0.45 }); };
+    const pews = (maxRows) => { // rows of pews facing the far wall, an aisle down the middle
+      const rows = new Map(); for (const c of cellsR) { const dd = distFar(c); if (dd < 2) continue; if (!rows.has(dd)) rows.set(dd, []); rows.get(dd).push(c); }
+      let n = 0;
+      for (const [dd, row] of [...rows].sort((a, b) => a[0] - b[0])) { if (n >= maxRows) break; row.sort((a, b) => across(a) - across(b));
+        const sides = [row.filter(c => across(c) + 0.5 < acrossMidF() - 0.6), row.filter(c => across(c) + 0.5 > acrossMidF() + 0.6)]; let made = false;
+        for (const cs of sides) { const run = []; for (const c of (cs === sides[0] ? cs.slice().reverse() : cs)) { if (run.length && Math.abs(across(c) - across(run[run.length - 1])) !== 1) break; run.push(c); if (run.length >= 4) break; }
+          if (!run.length || !claim(run)) continue; made = true;
+          const xs = run.map(c => c[0]), ys = run.map(c => c[1]), L2 = run.length - 0.2;
+          const hz = far2 % 2 === 0; feats.push({ type: "pew", x: (Math.min(...xs) + Math.max(...xs) + 1) / 2, y: (Math.min(...ys) + Math.max(...ys) + 1) / 2, w: hz ? 0.42 : L2, h: hz ? L2 : 0.42, face: far2, ...blocks(true, false) }); }
+        if (made) n++; } return n; };
     switch (P) {
+      case "chapel": { // an altar on the far wall (or the best wall that will take it), candles either side, a lectern, pews facing it
+        const altarAt = (cs, d) => { wallPiece("altar", cs, d, 0.7, blocks(true, false)); const [x, y] = cs[0], [dx, dy] = DIRS[d];
+          for (const s of [-1, 1]) { const c = [x + (dx ? 0 : s), y + (dx ? s : 0)]; if (inR.has(key(...c)) && claim([c])) feats.push({ type: "candelabra", x: c[0] + 0.5 + dx * 0.15, y: c[1] + 0.5 + dy * 0.15, ...blocks(true, false) }); } far2 = d; };
+        if (!put(1, far, altarAt) && !put(1, (far + 2) % 4, altarAt) && !put(1, undefined, altarAt)) break;
+        { const c1 = cellsR.filter(c => distFar(c) === 1 && Math.abs(across(c) + 0.5 - acrossMidF()) > 0.6 && Math.abs(across(c) + 0.5 - acrossMidF()) < 2); for (const c of prng.shuffle(c1)) if (claim([c])) { feats.push({ type: "lectern", x: c[0] + 0.5, y: c[1] + 0.5, d: far2, ...blocks(true, false) }); break; } }
+        pews(Math.round(6 * density));
+        if (prng.chance(0.6)) put(2, (far + 1) % 4, (cs, d) => wallPiece("candlerack", cs, d, 0.22, blocks(false, false)));
+        break; }
+      case "quarters": { // a private room: a bed, a wardrobe, a washstand, a rug, a chest
+        for (const d of prng.shuffle([far, (far + 1) % 4, (far + 3) % 4])) { let done = false; for (const cs of wallRuns(d, 1)) { const [x, y] = cs[0], [dx, dy] = DIRS[d], c2 = [x - dx, y - dy];
+          if (claim([cs[0], c2])) { feats.push({ type: "bed", x: x + 0.5 - dx * 0.4, y: y + 0.5 - dy * 0.4, w: dx ? 1.5 : 0.9, h: dx ? 0.9 : 1.5, head: d, ...blocks(true, false) }); done = true; break; } } if (done) break; }
+        put(1, undefined, (cs, d) => wallPiece("wardrobe", cs, d, 0.5, blocks(true, true)));
+        put(1, undefined, (cs, d) => wallPiece("washstand", cs, d, 0.42, blocks(true, false)));
+        put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0.45, blocks(false, false)));
+        rug(1.6, 1.1);
+        break; }
+      case "study": { // a desk against a wall, cases of books, a rug, a candelabra
+        put(1, far, (cs, d) => wallPiece("desk", cs, d, 0.5, blocks(true, false))) || put(1, undefined, (cs, d) => wallPiece("desk", cs, d, 0.5, blocks(true, false)));
+        many(Math.round(2 * density), () => put(2, undefined, (cs, d) => wallPiece("shelf", cs, d, 0.32, blocks(true, true))));
+        for (const c of prng.shuffle(cornerCell())) if (claim([c])) { feats.push({ type: "candelabra", x: c[0] + 0.5, y: c[1] + 0.5, ...blocks(true, false) }); break; }
+        rug(1.4, 1.0);
+        break; }
       case "storeroom": case "treasury": {
         if (P === "treasury") { many(Math.max(2, Math.round(W2 / 5)), () => put(1, far, (cs, d) => wallPiece("chest", cs, d, 0.45, blocks(false, false)))); many(2, () => put(1, undefined, stack)); break; }
         many(Math.round(W2 * 0.32 * density), () => put(1, undefined, stack));
+        if (prng.chance(0.3)) lantern();
         if (level === "full" && centreCells().length >= 4) many(2, () => { const c = prng.pick(centreCells()); return claim([c]) && (stack([c], far), true); });
         break; }
       case "kitchen": {
@@ -4014,15 +4076,22 @@ function furnish(map, seed, o = {}) {
         many(Math.round(2 * density), () => put(1, undefined, stack));
         break; }
       case "dining": {
+        const style = prng.pick(["long", "long", "benches", "round", "square"]);
+        if (style === "round" || style === "square") { // tables dotted through the hall, every other square
+          for (const c of centreCells()) { if ((c[0] + c[1]) % 2 || (c[0] % 2)) continue; if (!claim([c])) continue;
+            feats.push(style === "round" ? { type: "roundtable", x: c[0] + 0.5, y: c[1] + 0.5, r: 0.26, chairs: prng.pick([3, 4, 5]), ...blocks(true, false) } : { type: "squaretable", x: c[0] + 0.5, y: c[1] + 0.5, w: 0.44, ...blocks(true, false) }); }
+          put(2, far, (cs, d) => wallPiece("hearth", cs, d, 0.5, blocks(true, false))); chandelier(); break; }
         const cc = centreCells(), rows = new Map(); for (const [x, y] of cc) { const k = horiz ? y : x; if (!rows.has(k)) rows.set(k, []); rows.get(k).push([x, y]); }
         let tabs = 0;
         for (const [k, row] of [...rows].sort((a, b) => a[0] - b[0])) { if (tabs >= 2) break; row.sort((a, b) => horiz ? a[0] - b[0] : a[1] - b[1]); const run = row.slice(0, Math.min(row.length, 5)); if (run.length < 2) continue;
-          if (!claim(run)) continue; const xs = run.map(c => c[0]), ys = run.map(c => c[1]); feats.push({ type: "table", x: (Math.min(...xs) + Math.max(...xs) + 1) / 2, y: (Math.min(...ys) + Math.max(...ys) + 1) / 2, w: horiz ? run.length - 0.4 : 0.75, h: horiz ? 0.75 : run.length - 0.4, ...blocks(true, false) }); tabs++;
+          if (!claim(run)) continue; const xs = run.map(c => c[0]), ys = run.map(c => c[1]); feats.push({ type: "table", x: (Math.min(...xs) + Math.max(...xs) + 1) / 2, y: (Math.min(...ys) + Math.max(...ys) + 1) / 2, w: horiz ? run.length - 0.4 : 0.75, h: horiz ? 0.75 : run.length - 0.4, benches: style === "benches", ...blocks(true, false) }); tabs++;
           rows.delete(k + 1); rows.delete(k - 1); }
         put(2, far, (cs, d) => wallPiece("hearth", cs, d, 0.5, blocks(true, false)));
+        chandelier();
         break; }
       case "guardroom": {
-        { const cc = centreCells(); for (const c of prng.shuffle(cc)) if (claim([c])) { feats.push({ type: "table", x: c[0] + 0.5, y: c[1] + 0.5, w: 0.8, h: 0.8, ...blocks(true, false) }); break; } }
+        { const cc = centreCells(); for (const c of prng.shuffle(cc)) if (claim([c])) { feats.push({ type: "squaretable", x: c[0] + 0.5, y: c[1] + 0.5, w: 0.48, ...blocks(true, false) }); break; } }
+        if (prng.chance(0.6)) lantern();
         put(2, undefined, (cs, d) => wallPiece("weaponrack", cs, d, 0.2, blocks(true, false))) || put(1, undefined, (cs, d) => wallPiece("weaponrack", cs, d, 0.2, blocks(true, false)));
         if (density >= 1) many(Math.round(density), () => put(1, undefined, stack));
         break; }
@@ -4048,6 +4117,8 @@ function furnish(map, seed, o = {}) {
         many(Math.round(W2 * 0.18 * density), () => { for (const d of prng.shuffle(bedDirs)) for (const [cs] of wallRuns(d, 1).map(cs => [cs])) { const [x, y] = cs[0], [dx, dy] = DIRS[d], c2 = [x - dx, y - dy];
           if (claim([cs[0], c2])) { feats.push({ type: "bed", x: x + 0.5 - dx * 0.4, y: y + 0.5 - dy * 0.4, w: dx ? 1.5 : 0.75, h: dx ? 0.75 : 1.5, head: d, ...blocks(true, false) }); return true; } } return false; });
         put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0.45, blocks(false, false)));
+        if (prng.chance(0.5)) put(1, undefined, (cs, d) => wallPiece("washstand", cs, d, 0.42, blocks(true, false)));
+        if (prng.chance(0.4)) lantern();
         break; }
       case "prison": case "torture": {
         many(Math.round((P === "prison" ? 4 : 2) * density), () => put(1, undefined, (cs, d) => wallPiece("manacles", cs, d, 0.22, blocks(false, false))));
@@ -4059,6 +4130,8 @@ function furnish(map, seed, o = {}) {
         for (const c of prng.shuffle(centreCells()).slice(0, 1)) if (claim([c])) feats.push({ type: "statue", x: c[0] + 0.5, y: c[1] + 0.5 });
         break; }
       case "audience": {
+        for (const d of [(far + 1) % 4, (far + 3) % 4]) put(2, d, (cs, dd) => wallPiece("tapestry", cs, dd, 0.2, blocks(false, false)));
+        chandelier();
         put(1, far, (cs, d) => { const [x, y] = cs[0]; feats.push({ type: "throne", x: x + 0.5 + DIRS[d][0] * 0.12, y: y + 0.5 + DIRS[d][1] * 0.12, w: 0.9, h: 0.9, head: d, ...blocks(true, false) });
           // a runner from the throne toward the far side of the room
           const [dx, dy] = DIRS[d]; let n = 1; while (inR.has(key(x - dx * n, y - dy * n)) && n < 12) n++;
@@ -4478,7 +4551,10 @@ function shadowLayer(map, st, runs, wallSq, k, pal) {
       else if (f.type === "bust") disc(tall, f, 0.15);
       else if (f.type === "brazier") disc(tall, f, 0.2);
       else if (f.type === "statue") tall.rect((f.x - 0.3) * R, (f.y - 0.3) * R, 0.6 * R, 0.6 * R);
-      else if (["shelf", "throne", "crate", "forge", "oven", "hearth", "weaponrack", "partition"].includes(f.type)) box(tall, f);
+      else if (["shelf", "throne", "crate", "forge", "oven", "hearth", "weaponrack", "partition", "wardrobe"].includes(f.type)) box(tall, f);
+      else if (["bench", "pew", "desk", "dresser", "washstand", "squaretable"].includes(f.type)) box(low, f);
+      else if (f.type === "roundtable") disc(low, f, f.r);
+      else if (f.type === "lantern" || f.type === "candelabra") disc(tall, f, 0.13);
       else if (["table", "bed", "chest", "altar", "sarcophagus", "bench", "trough", "rack", "anvil", "privy", "slab", "mushrooms"].includes(f.type)) box(low, f);
       else if (f.type === "vat") disc(tall, f, f.r);
       else if (f.type === "armourstand") disc(tall, f, f.r);
@@ -4548,7 +4624,8 @@ function legendFor(map, st) {
   if ((map.voids || []).some(v => v.kind === "chasm")) add("chasm", "Chasm");
   if (map.river || (map.lakes || []).length || (map.voids || []).some(v => v.kind === "flood")) add("water", "Water");
   if ((map.crossings || []).length || (map.voids || []).some(v => v.spans.length)) add("bridge", "Bridge");
-  if (st.decor) for (const [t, label] of [["crate", "Crates"], ["barrel", "Barrels"], ["sack", "Sacks"], ["hearth", "Hearth"], ["oven", "Oven"], ["cauldron", "Cauldron"], ["bench", "Workbench"], ["forge", "Forge"], ["anvil", "Anvil"], ["trough", "Trough"], ["weaponrack", "Weapon rack"], ["armourstand", "Armour stand"], ["manacles", "Manacles"], ["rack", "Rack"], ["trophy", "Trophy"], ["privy", "Privy"], ["vat", "Brewing vat"], ["mushrooms", "Mushroom bed"], ["slab", "Embalming slab"]]) if (has(t)) add("f:" + t, label);
+  if (st.decor) for (const [t, label] of [["crate", "Crates"], ["barrel", "Barrels"], ["sack", "Sacks"], ["hearth", "Hearth"], ["oven", "Oven"], ["cauldron", "Cauldron"], ["bench", "Workbench"], ["forge", "Forge"], ["anvil", "Anvil"], ["trough", "Trough"], ["weaponrack", "Weapon rack"], ["armourstand", "Armour stand"], ["manacles", "Manacles"], ["rack", "Rack"], ["trophy", "Trophy"], ["privy", "Privy"], ["vat", "Brewing vat"], ["mushrooms", "Mushroom bed"], ["slab", "Embalming slab"], ["pew", "Pews"], ["roundtable", "Round table"], ["squaretable", "Square table"],
+    ["desk", "Desk"], ["wardrobe", "Wardrobe"], ["washstand", "Washstand"], ["tapestry", "Tapestry"], ["banner", "Banner"], ["rug", "Rug"], ["lantern", "Lantern"], ["candelabra", "Candelabra"], ["chandelier", "Chandelier (overhead)"], ["lectern", "Lectern"], ["firepit", "Fire pit"]]) if (has(t)) add("f:" + t, label);
   if (st.decor && has("sconce")) add("sconce", "Torch sconce");
   if (st.decor && has("brazier")) add("brazier", "Brazier");
   if (has("breach")) add("breach", "Collapsed wall (a way through)");
@@ -5230,7 +5307,7 @@ function renderMap(canvas, map, st, S) {
     // Three passes: heights on the floor (platforms, rises, pits, the shade under galleries), then furnishings,
     // then whatever is overhead (gallery edges, chimneys) and the height labels.
     const LAYOUT = new Set(["key", "dais", "ledge", "steps", "ramp", "flight", "pit", "chimney", "gallery", "catwalk", "upper", "cavein", "drop"]); // part of the layout: drawn even without furnishings
-    const FLOOR = new Set(["dais", "ledge", "steps", "ramp", "flight", "pit", "drop", "carpet"]);
+    const FLOOR = new Set(["dais", "ledge", "steps", "ramp", "flight", "pit", "drop", "carpet", "rug"]);
     const drawFeature = f => {
       if (f.type === "column") {
         ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.2, 0, Math.PI * 2);
@@ -5269,6 +5346,10 @@ function renderMap(canvas, map, st, S) {
             const [hx, hy] = DIRS[f.head || 3], p = 0.26;
             if (hx) { const px = hx > 0 ? x0 + w - p * S : x0; ctx.rect(px + S * 0.05, y0 + S * 0.08, p * S - S * 0.1, h - S * 0.16); const fx2 = hx > 0 ? x0 + w * 0.45 : x0 + w * 0.55; ctx.moveTo(fx2, y0); ctx.lineTo(fx2, y0 + h); }
             else { const py = hy > 0 ? y0 + h - p * S : y0; ctx.rect(x0 + S * 0.08, py + S * 0.05, w - S * 0.16, p * S - S * 0.1); const fy2 = hy > 0 ? y0 + h * 0.45 : y0 + h * 0.55; ctx.moveTo(x0, fy2); ctx.lineTo(x0 + w, fy2); }
+          } else if (f.type === "table" && f.benches) { // a bench down each long side
+            ctx.stroke(); ctx.beginPath(); ctx.fillStyle = pal.floor; const bt = S * 0.2, gp = S * 0.08;
+            if (long) { ctx.rect(x0 + S * 0.05, y0 - gp - bt, w - S * 0.1, bt); ctx.rect(x0 + S * 0.05, y0 + h + gp, w - S * 0.1, bt); } else { ctx.rect(x0 - gp - bt, y0 + S * 0.05, bt, h - S * 0.1); ctx.rect(x0 + w + gp, y0 + S * 0.05, bt, h - S * 0.1); }
+            ctx.fill();
           } else if (f.type === "table") { // chairs on the long sides
             ctx.stroke(); ctx.beginPath(); ctx.fillStyle = pal.floor; const c = S * 0.22;
             const ln = long ? w : h, nc = Math.max(1, Math.min(12, Math.round(ln / (S * 0.55)))), spots = [];
@@ -5327,7 +5408,7 @@ function renderMap(canvas, map, st, S) {
         const jr = RNG(map.seed + "|sack|" + f.x + "," + f.y); ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03);
         ctx.beginPath(); ctx.ellipse(f.x * S, f.y * S, f.r * S, f.r * S * 0.82, jr.range(0, Math.PI), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.beginPath(); ctx.arc(f.x * S, (f.y - f.r * 0.6) * S, f.r * S * 0.22, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      } else if (["hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "bench", "anvil", "rack", "partition", "carpet"].includes(f.type)) {
+      } else if (["hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "bench", "anvil", "rack", "partition", "carpet", "tapestry", "banner", "wardrobe", "dresser", "washstand", "candlerack"].includes(f.type) && !(f.type === "bench" && f.d === undefined)) {
         const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, lw = Math.max(1, S * 0.035), thin = Math.max(0.7, S * 0.02);
         const [dx, dy] = f.d !== undefined ? DIRS[f.d] : [0, -1], along = dx ? h : w, deep = dx ? w : h;
         // local frame: u along the wall, v away from it (v = 0 at the wall face)
@@ -5374,6 +5455,75 @@ function renderMap(canvas, map, st, S) {
           ctx.fillStyle = pal.floorAlt; ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h); ctx.lineWidth = thin; const long = w >= h;
           ctx.beginPath(); for (const t of [0.12, 0.88]) { if (long) { ctx.moveTo(x0 + w * t, y0 - S * 0.06); ctx.lineTo(x0 + w * t, y0 + h + S * 0.06); } else { ctx.moveTo(x0 - S * 0.06, y0 + h * t); ctx.lineTo(x0 + w + S * 0.06, y0 + h * t); } } ctx.stroke(); }
         else if (f.type === "partition") { ctx.fillStyle = pal.ink; ctx.fillRect(x0, y0, Math.max(w, 1.5), Math.max(h, 1.5)); }
+        else if (f.type === "tapestry" || f.type === "banner") { // cloth hung on the wall: a woven band with a pattern, its lower edge fringed or cut in a swallowtail
+          const fill = f.type === "banner" ? mixHex(pal.wallFill, pal.ink, 0.35) : mixHex(pal.floorAlt, pal.wallFill, 0.55);
+          if (f.type === "banner") poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(0, deep * 0.62), L(-along / 2, deep)]); else poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]);
+          ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.stroke();
+          ctx.lineWidth = thin; ctx.beginPath();
+          if (f.type === "tapestry") { for (let u = -along / 2 + S * 0.18; u < along / 2 - S * 0.1; u += S * 0.22) { ctx.moveTo(...L(u, deep * 0.2)); ctx.lineTo(...L(u + S * 0.09, deep * 0.6)); ctx.lineTo(...L(u + S * 0.18, deep * 0.2)); }
+            for (let u = -along / 2 + S * 0.05; u < along / 2; u += S * 0.08) { ctx.moveTo(...L(u, deep)); ctx.lineTo(...L(u, deep + S * 0.06)); } }
+          else { ctx.moveTo(...L(-along * 0.2, deep * 0.15)); ctx.lineTo(...L(along * 0.2, deep * 0.15)); }
+          ctx.stroke(); }
+        else if (f.type === "wardrobe") { poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.stroke();
+          ctx.lineWidth = thin; ctx.beginPath(); ctx.moveTo(...L(0, deep * 0.15)); ctx.lineTo(...L(0, deep)); ctx.stroke(); ctx.fillStyle = pal.ink; for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(...L(s * S * 0.07, deep * 0.8), Math.max(0.8, S * 0.025), 0, Math.PI * 2); ctx.fill(); } }
+        else if (f.type === "dresser") { poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.stroke();
+          ctx.lineWidth = thin; ctx.beginPath(); ctx.moveTo(...L(-along / 2, deep * 0.72)); ctx.lineTo(...L(along / 2, deep * 0.72)); ctx.stroke(); }
+        else if (f.type === "washstand") { poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.stroke();
+          ctx.fillStyle = pal.water; ctx.lineWidth = thin; ctx.beginPath(); ctx.arc(...L(0, deep * 0.5), Math.min(along, deep) * 0.32, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        else if (f.type === "candlerack") { poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.lineWidth = thin; ctx.stroke();
+          ctx.fillStyle = pal.ink; for (let u = -along / 2 + S * 0.1; u < along / 2 - S * 0.05; u += S * 0.12) { ctx.beginPath(); ctx.arc(...L(u, deep / 2), Math.max(0.8, S * 0.025), 0, Math.PI * 2); ctx.fill(); } }
+      } else if (f.type === "roundtable") { // a round table, chairs set round it
+        ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035);
+        const n = f.chairs || 4, c = S * 0.17;
+        ctx.fillStyle = pal.floor; for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + Math.PI / n, cx = (f.x + Math.cos(a) * (f.r + 0.15)) * S, cy = (f.y + Math.sin(a) * (f.r + 0.15)) * S;
+          ctx.save(); ctx.translate(cx, cy); ctx.rotate(a); ctx.fillRect(-c / 2, -c / 2, c, c); ctx.lineWidth = Math.max(0.7, S * 0.022); ctx.strokeRect(-c / 2, -c / 2, c, c); ctx.restore(); }
+        ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S * 0.7, 0, Math.PI * 2); ctx.stroke();
+      } else if (f.type === "squaretable") { // a square table, a chair on each side
+        const h2 = f.w / 2, c = 0.17; ctx.strokeStyle = pal.ink; ctx.fillStyle = pal.floor; ctx.lineWidth = Math.max(0.7, S * 0.022);
+        for (const [dx, dy] of DIRS) { const cx = f.x + dx * (h2 + 0.14), cy = f.y + dy * (h2 + 0.14); ctx.fillRect((cx - c / 2) * S, (cy - c / 2) * S, c * S, c * S); ctx.strokeRect((cx - c / 2) * S, (cy - c / 2) * S, c * S, c * S); }
+        ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(1, S * 0.035); ctx.fillRect((f.x - h2) * S, (f.y - h2) * S, f.w * S, f.w * S); ctx.strokeRect((f.x - h2) * S, (f.y - h2) * S, f.w * S, f.w * S);
+      } else if (f.type === "bench" || f.type === "pew") { // a bench; a pew has its back on the side away from what it faces
+        const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S;
+        ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.032); ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
+        if (f.type === "pew" && f.face !== undefined) { const [dx, dy] = DIRS[f.face], t = Math.min(w, h) * 0.3; ctx.fillStyle = pal.wallFill;
+          const bx = dx > 0 ? x0 : dx < 0 ? x0 + w - t : x0, by = dy > 0 ? y0 : dy < 0 ? y0 + h - t : y0; ctx.fillRect(bx, by, dx ? t : w, dx ? h : t); ctx.strokeRect(bx, by, dx ? t : w, dx ? h : t); }
+        else { ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.beginPath(); if (w >= h) { ctx.moveTo(x0 + S * 0.08, y0 + h / 2); ctx.lineTo(x0 + w - S * 0.08, y0 + h / 2); } else { ctx.moveTo(x0 + w / 2, y0 + S * 0.08); ctx.lineTo(x0 + w / 2, y0 + h - S * 0.08); } ctx.stroke(); }
+      } else if (f.type === "stool") { ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      } else if (f.type === "desk") { // a writing desk against the wall: a sheet and an inkwell on it, the chair before it
+        const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, [dx, dy] = DIRS[f.d], c = S * 0.2;
+        const chx = f.x - dx * (Math.abs(dx) * f.w / 2 + 0.2), chy = f.y - dy * (Math.abs(dy) * f.h / 2 + 0.2);
+        ctx.fillStyle = pal.floor; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.7, S * 0.022); ctx.fillRect(chx * S - c / 2, chy * S - c / 2, c, c); ctx.strokeRect(chx * S - c / 2, chy * S - c / 2, c, c);
+        ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(1, S * 0.035); ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
+        ctx.fillStyle = pal.floor; ctx.lineWidth = Math.max(0.6, S * 0.015); ctx.fillRect(f.x * S - S * 0.14, f.y * S - S * 0.1, S * 0.2, S * 0.2); ctx.strokeRect(f.x * S - S * 0.14, f.y * S - S * 0.1, S * 0.2, S * 0.2);
+        ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(f.x * S + S * 0.17, f.y * S - S * 0.04, Math.max(1, S * 0.035), 0, Math.PI * 2); ctx.fill();
+      } else if (f.type === "lantern") { // a standing lantern: its frame, the flame inside
+        const s2 = S * 0.13; ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.028);
+        ctx.fillRect(f.x * S - s2, f.y * S - s2, s2 * 2, s2 * 2); ctx.strokeRect(f.x * S - s2, f.y * S - s2, s2 * 2, s2 * 2);
+        ctx.beginPath(); ctx.moveTo(f.x * S - s2, f.y * S - s2); ctx.lineTo(f.x * S + s2, f.y * S + s2); ctx.moveTo(f.x * S + s2, f.y * S - s2); ctx.lineTo(f.x * S - s2, f.y * S + s2); ctx.stroke();
+        ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, s2 * 0.45, 0, Math.PI * 2); ctx.fill();
+      } else if (f.type === "candelabra") { // a branched candlestick: a base and its candles
+        ctx.strokeStyle = pal.ink; ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(0.7, S * 0.022);
+        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = pal.ink; for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2 - Math.PI / 2, rr2 = k ? S * 0.1 : 0; ctx.beginPath(); ctx.arc(f.x * S + Math.cos(a) * rr2 * (k ? 1 : 0), f.y * S + Math.sin(a) * rr2 * (k ? 1 : 0), Math.max(0.8, S * 0.03), 0, Math.PI * 2); ctx.fill(); }
+      } else if (f.type === "firepit") { // a ring of stones, embers, a flame
+        const jr = RNG(map.seed + "|fire|" + f.x + "," + f.y); ctx.fillStyle = pal.chasm || pal.ink; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.3, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.7, S * 0.02); for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2; ctx.fillStyle = pal.floorAlt; ctx.beginPath(); ctx.ellipse((f.x + Math.cos(a) * 0.34) * S, (f.y + Math.sin(a) * 0.34) * S, S * jr.range(0.07, 0.1), S * 0.065, a, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        ctx.strokeStyle = pal.floor; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.beginPath(); for (let k = -1; k <= 1; k++) { ctx.moveTo((f.x + k * 0.08) * S, (f.y + 0.12) * S); ctx.quadraticCurveTo((f.x + k * 0.08 - 0.08) * S, f.y * S, (f.x + k * 0.05) * S, (f.y - 0.14) * S); } ctx.stroke();
+      } else if (f.type === "rug") { // a rug: a border, a pattern, fringes at the ends
+        const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, long = w >= h;
+        ctx.fillStyle = mixHex(pal.floorAlt, pal.wallFill, 0.35); ctx.fillRect(x0, y0, w, h);
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.strokeRect(x0, y0, w, h); const i = S * 0.12; ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.strokeRect(x0 + i, y0 + i, w - 2 * i, h - 2 * i);
+        ctx.beginPath(); const cx = x0 + w / 2, cy = y0 + h / 2, a2 = Math.min(w, h) * 0.28; ctx.moveTo(cx - a2, cy); ctx.lineTo(cx, cy - a2); ctx.lineTo(cx + a2, cy); ctx.lineTo(cx, cy + a2); ctx.closePath(); ctx.stroke();
+        ctx.beginPath(); for (let t = 0.1; t < 0.95; t += 0.1) { if (long) { for (const xx of [x0, x0 + w]) { ctx.moveTo(xx, y0 + h * t); ctx.lineTo(xx + (xx === x0 ? -1 : 1) * S * 0.08, y0 + h * t); } } else { for (const yy of [y0, y0 + h]) { ctx.moveTo(x0 + w * t, yy); ctx.lineTo(x0 + w * t, yy + (yy === y0 ? -1 : 1) * S * 0.08); } } } ctx.stroke();
+      } else if (f.type === "chandelier") { // hung overhead: a dashed ring, its arms, a candle at the end of each
+        ctx.strokeStyle = pal.ink; ctx.setLineDash([S * 0.12, S * 0.08]); ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; ctx.moveTo(f.x * S, f.y * S); ctx.lineTo((f.x + Math.cos(a) * f.r) * S, (f.y + Math.sin(a) * f.r) * S); } ctx.stroke();
+        ctx.fillStyle = pal.ink; for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; ctx.beginPath(); ctx.arc((f.x + Math.cos(a) * f.r) * S, (f.y + Math.sin(a) * f.r) * S, Math.max(0.8, S * 0.035), 0, Math.PI * 2); ctx.fill(); }
+      } else if (f.type === "lectern") { // a reading stand: a slanted top on a post
+        ctx.save(); ctx.translate(f.x * S, f.y * S); ctx.rotate([0, Math.PI / 2, Math.PI, -Math.PI / 2][f.d || 0]);
+        ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.fillRect(-S * 0.12, -S * 0.2, S * 0.24, S * 0.4); ctx.strokeRect(-S * 0.12, -S * 0.2, S * 0.24, S * 0.4);
+        ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.beginPath(); ctx.moveTo(-S * 0.04, -S * 0.2); ctx.lineTo(-S * 0.04, S * 0.2); ctx.stroke(); ctx.restore();
       } else if (f.type === "vat") { // a brewing vat: a great tub bound with hoops, its staves showing
         ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.045); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.lineWidth = Math.max(0.7, S * 0.02); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S * 0.82, 0, Math.PI * 2); ctx.stroke();
@@ -5557,11 +5707,13 @@ function renderMap(canvas, map, st, S) {
     const OVER = new Set(["gallery", "catwalk"]);
     for (const f of map.features) if (FLOOR.has(f.type) || OVER.has(f.type)) { if (shown(f)) drawFeature(f); }
     for (const f of map.features) if (f.type === "cavein") drawFeature(f);
-    for (const f of map.features) if (!FLOOR.has(f.type) && !OVER.has(f.type) && f.type !== "chimney" && f.type !== "upper" && f.type !== "cavein" && shown(f)) drawFeature(f);
+    for (const f of map.features) if (!FLOOR.has(f.type) && !OVER.has(f.type) && f.type !== "chimney" && f.type !== "chandelier" && f.type !== "upper" && f.type !== "cavein" && shown(f)) drawFeature(f);
     // overhead: drawn dashed, as plans show anything above the floor you stand on
     ctx.strokeStyle = pal.ink; ctx.lineCap = "butt"; ctx.setLineDash([S * 0.22, S * 0.14]);
     for (const f of map.features) {
+      if (f.type === "chandelier" && !st.decor) continue;
       if (f.type === "gallery" || f.type === "catwalk") { ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); for (const [x0, y0, x1, y1] of f.edges) { ctx.moveTo(x0 * S, y0 * S); ctx.lineTo(x1 * S, y1 * S); } ctx.stroke(); }
+      else if (f.type === "chandelier") { drawFeature(f); ctx.strokeStyle = pal.ink; ctx.setLineDash([S * 0.22, S * 0.14]); }
       else if (f.type === "chimney") { ctx.lineWidth = Math.max(1, S * 0.04); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]); ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.beginPath(); const q = f.r * 0.45; ctx.moveTo((f.x - q) * S, (f.y - q) * S); ctx.lineTo((f.x + q) * S, (f.y + q) * S); ctx.moveTo((f.x + q) * S, (f.y - q) * S); ctx.lineTo((f.x - q) * S, (f.y + q) * S); ctx.stroke(); ctx.setLineDash([S * 0.22, S * 0.14]); }
     }
@@ -5993,15 +6145,20 @@ function renderMap(canvas, map, st, S) {
       if (kind === "bridge") { ctx.fillStyle = pal.floor; ctx.fillRect(S * 0.3, 0, S * 0.4, S); ctx.lineWidth = Math.max(1, S * 0.02); ctx.beginPath(); for (let t = 0.15; t < 1; t += 0.17) { ctx.moveTo(S * 0.3, S * t); ctx.lineTo(S * 0.7, S * t); } ctx.stroke(); ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); ctx.moveTo(S * 0.3, 0); ctx.lineTo(S * 0.3, S); ctx.moveTo(S * 0.7, 0); ctx.lineTo(S * 0.7, S); ctx.stroke(); } }
     else if (kind === "cavein") keyFeature && keyFeature({ type: "cavein", x: 0, y: 0 });
     else if (kind.startsWith("f:") && keyFeature) { // a piece of furniture, against a wall at the top of the square where it hangs on one
-      const t = kind.slice(2), wallT = ["hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy"].includes(t);
+      const t = kind.slice(2), wallT = ["hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "tapestry", "banner", "wardrobe", "washstand", "desk"].includes(t);
       if (wallT) { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, 0); ctx.stroke(); }
-      const D = { hearth: 0.5, oven: 0.6, forge: 0.7, trough: 0.36, weaponrack: 0.2, manacles: 0.3, trophy: 0.3, privy: 0.55 }[t];
+      const D = { hearth: 0.5, oven: 0.6, forge: 0.7, trough: 0.36, weaponrack: 0.2, manacles: 0.3, trophy: 0.3, privy: 0.55, tapestry: 0.2, banner: 0.4, wardrobe: 0.45, washstand: 0.4, desk: 0.45 }[t];
       if (wallT) keyFeature({ type: t, x: 0.5, y: D / 2 + 0.06, w: 0.84, h: D, d: 3 });
       else if (t === "crate") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.6, h: 0.6 });
       else if (t === "bench") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.84, h: 0.45 });
       else if (t === "rack") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.84, h: 0.4 });
       else if (t === "anvil") keyFeature({ type: t, x: 0.45, y: 0.5, w: 0.6, h: 0.3, horiz: true });
-      else if (t === "mushrooms" || t === "slab") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.84, h: 0.5 });
+      else if (t === "mushrooms" || t === "slab" || t === "rug") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.84, h: 0.5 });
+      else if (t === "pew") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.84, h: 0.4, face: 3 });
+      else if (t === "roundtable") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.2, chairs: 4 });
+      else if (t === "squaretable") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.4 });
+      else if (t === "chandelier") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.3 });
+      else if (t === "lectern") keyFeature({ type: t, x: 0.5, y: 0.5, d: 0 });
       else if (t === "vat") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.38 });
       else keyFeature({ type: t, x: 0.5, y: 0.5, r: t === "armourstand" ? 0.2 : 0.28 });
     }
