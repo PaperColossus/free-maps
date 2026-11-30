@@ -4437,8 +4437,8 @@ function furnish(map, seed, o = {}) {
         break; }
       case "prison": case "torture": {
         many(Math.round((P === "prison" ? 4 : 2) * density), () => put(1, undefined, (cs, d) => wallPiece("manacles", cs, d, 0.22, blocks(false, false))));
-        if (P === "torture") { const cc = centreCells(); for (const c of prng.shuffle(cc)) { const c2 = [c[0] + (horiz ? 1 : 0), c[1] + (horiz ? 0 : 1)]; if (claim([c, c2])) { feats.push({ type: "rack", x: (c[0] + c2[0]) / 2 + 0.5, y: (c[1] + c2[1]) / 2 + 0.5, w: horiz ? 1.7 : 0.75, h: horiz ? 0.75 : 1.7, horiz, ...blocks(true, false) }); break; } }
-          for (const c of prng.shuffle(centreCells())) if (claim([c])) { feats.push({ type: "brazier", x: c[0] + 0.5, y: c[1] + 0.5 }); break; } }
+        if (P === "torture") { onAxis(1.7, 0.75, (px, py) => { const [w, h] = sz2(1.7, 0.75); feats.push({ type: "rack", x: px, y: py, w, h, horiz, ...blocks(true, false) }); }, [0, 1.5, -1.5, 1, -1, 2, -2]); // the rack down the middle
+          onAxis(0.5, 0.5, (px, py) => feats.push({ type: "brazier", x: px, y: py }), [-2, 2, -2.5, 2.5, -1.5, 1.5, 3, -3]); }
         break; }
       case "trophy": {
         many(Math.round(4 * density), () => put(1, undefined, (cs, d) => wallPiece("trophy", cs, d, 0.24, blocks(false, false))));
@@ -4524,13 +4524,12 @@ function furnish(map, seed, o = {}) {
         for (const c of prng.shuffle(cornerCell()).slice(0, 2)) if (claim([c])) feats.push({ type: "spoil", x: c[0] + 0.5, y: c[1] + 0.5, r: 0.42, s: prng.f() });
         break; }
       case "junction": { // a junction chamber: a great grate in the floor, a ladder up to the street now and then
-        const cc = centreCells().sort((a, b) => Math.hypot(a[0] + 0.5 - r.x - r.w / 2, a[1] + 0.5 - r.y - r.h / 2) - Math.hypot(b[0] + 0.5 - r.x - r.w / 2, b[1] + 0.5 - r.y - r.h / 2));
-        for (const c of cc) if (!must.has(key(...c))) { feats.push({ type: "grate", x: c[0] + 0.5, y: c[1] + 0.5, s: 0.7 }); break; }
+        onAxis(0.8, 0.8, (px, py) => feats.push({ type: "grate", x: px, y: py, s: 0.7 })); // on the room's axis, clear of the room number
         if (prng.chance(0.5)) put(1, undefined, (cs, d) => wallPiece("ladder", cs, d, 0.3, blocks(false, false)));
         break; }
       case "smugglers": { // a smugglers' store: crates and kegs, a table to count the take, a lantern
         many(Math.round(W2 * 0.25 * density), () => put(1, undefined, stack));
-        for (const c of prng.shuffle(centreCells())) if (claim([c])) { feats.push({ type: "squaretable", x: c[0] + 0.5, y: c[1] + 0.5, w: 0.48, ...blocks(true, false) }); break; }
+        onAxis(0.6, 0.6, (px, py) => feats.push({ type: "squaretable", x: px, y: py, w: 0.48, ...blocks(true, false) }));
         lantern();
         break; }
       case "vestry": { // robes and plate: wardrobes, chests, a washstand
@@ -4577,7 +4576,7 @@ function furnish(map, seed, o = {}) {
         else many(Math.round(Math.max(2, W2 * 0.15) * density), () => { const c = prng.pick(cellsR); return claim([c]) && (feats.push({ type: "bones", x: c[0] + 0.5, y: c[1] + 0.5, r: prng.range(0.3, 0.45), s: prng.f() }), true); });
         break; }
       case "privy": put(1, far, (cs, d) => wallPiece("privy", cs, d, 0.55, blocks(true, false))) || put(1, undefined, (cs, d) => wallPiece("privy", cs, d, 0.55, blocks(true, false))); break;
-      case "wellroom": { const cc = centreCells(); for (const c of prng.shuffle(cc)) if (claim([c])) { feats.push({ type: "well", x: c[0] + 0.5, y: c[1] + 0.5 }); break; } many(Math.round(density), () => put(1, undefined, stack)); break; }
+      case "wellroom": { onAxis(0.9, 0.9, (px, py) => feats.push({ type: "well", x: px, y: py }), [1.5, -1.5, 0, 1, -1, 2.5, -2.5]); many(Math.round(density), () => put(1, undefined, stack)); break; }
     }
     return true;
   }

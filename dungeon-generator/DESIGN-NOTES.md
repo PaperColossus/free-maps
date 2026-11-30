@@ -393,3 +393,41 @@ Each theme is a profile over the existing generator: room shape mix, arrangement
 - **The way in is an adit**, not a stair: a passage from the entrance chamber to the edge of the map, two squares wide 60% of the time where the chamber allows, straight where it can, otherwise bending through solid rock (keeping clear of every other room and passage). If the entrance chamber is boxed in, the adit comes in to the nearest chamber that can reach daylight, and the rooms are numbered again in walking order from there (`renumberFrom`). Extra entrances are adits too (now and then two wide), and the track runs out of each.
 - **Everything else keeps off the track**: furniture claims, stairs, set pieces and pits avoid track squares; chambers with track get no ledges, platforms or terraces (the track runs level). Ore carts stand on straight track, in the drifts and on sorting floors.
 
+## Placement: columns and furniture
+
+Research. Published furniture-layout work treats interior-design guidelines as costs and searches for the layout that
+costs least: Merrell, Schkufza, Li, Agrawala and Koltun, *Interactive Furniture Layout Using Interior Design
+Guidelines* (SIGGRAPH 2011) - clearance, circulation, pairwise relations, alignment, focal point, balance, symmetry;
+Yu, Yeung, Tang, Terzopoulos, Chan and Osher, *Make It Home* (SIGGRAPH 2011) - accessibility space in front of each
+piece, pathway clearance, pieces backed against walls, pairwise distance and facing. Rule-based layout (Tutenel et al.,
+*Rule-based layout solving and its application to procedural interior generation*, 2009) places pieces in order by
+relations such as "against a wall" and "in front of". Roguelikes do the same with blueprints (Brogue's machines: near or
+far from the door, in walls, "treat as blocking" kept only if the level stays connected - our lane check). Columns
+follow classical setting-out rather than any paper: a regular bay grid on the room's axes, the same setback from both
+ends, mirrored about the centre, rows along the long axis (aisles either side of a nave), and a doorway always opening
+onto a bay, never onto a column.
+
+Built.
+- **Columns** (`colonnade`): every row is laid out in equal bays with the same setback from both ends (a row that stops
+  short of a dais may differ by half a square), on the grid (grid lines, or square centres when the setback is a half),
+  choosing spacing (2 or 3) and setback (1 to 2) to keep columns out of doorways' lanes. Used by plain rooms (two rows
+  down the long walls), cloisters (a ring, corners shared), great halls and naves (two or four rows, rings, pilasters,
+  statue and brazier rows) and gallery supports (which give way to the room's own columns under the same edge). A column
+  that still meets a doorway, water, a chasm, stairs or the room number goes with its mirror partners, so the set stays
+  symmetric. Round rooms pick six or eight columns and turn the ring (`ringFit`) so each doorway faces a gap. Breaches
+  from ruin never open onto a column (or furniture).
+- **Doorways**: each keeps its own square and, where the room runs three or more squares in from it, the square before
+  it (hard); nearness to a doorway is also a soft cost.
+- **Wall pieces by score** (`put`): each candidate run is scored - centred on its whole wall (strongly for set pieces on
+  a named wall, lightly for clutter), distance from doorways, crowding against pieces already placed, the balance of the
+  room's furniture about its middle, and a bonus for mirroring a like piece across the room - with seeded jitter, and
+  the best run that can be claimed wins.
+- **Centre pieces**: on the room's axis (`onAxis`; toward the far wall first, clear of the room number), in front of
+  their set piece (`inFrontOfLast`: the cauldron before the hearth, the anvil before each forge), or in centred rows and
+  mirrored pairs (`axisRow`: vats, embalming slabs, armour stands, braziers either side of a sarcophagus). Dining halls
+  have long tables centred down the hall (a pair either side of the middle, or one down the middle with the room number
+  moved toward the way in) or round and square tables on a grid centred on the room, each mirrored set placed together.
+- `check-placement.js` measures it: before this work, 196 columns stood in doorways' lanes, 34 rooms had asymmetric
+  columns, 28 rows had uneven bays, 81 pieces blocked doorways and 50 of 202 focal pieces were off the middle of their
+  wall; now 0, 0, 0, 0 and 4 (stairs or a doorway in the middle of the wall).
+

@@ -4,6 +4,7 @@
 //  - columns: in a rectangular room every column has its mirror image across the room's long axis (and across the short
 //    axis too, except in halls with a dais or altar end), and each straight row is set out in equal bays (or bays mirrored
 //    about its middle, as a nave with aisles);
+//  - nothing standing on a room number;
 //  - focal pieces (altar, hearth, forge, throne, desk) centred on the wall they stand against where the wall allows
 //    (within half a square of the middle of their straight run of wall);
 //  - balance (reported): how far the furniture's centre of weight sits from the room's centre, as a share of its size.
@@ -14,7 +15,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + require('path').resolve(__dirname, '..', 'index.html')); await p.waitForTimeout(800);
   console.log(await p.evaluate(() => {
-    const res = { maps: 0, colRooms: 0, colInDoor: 0, asymCols: 0, unevenRows: 0, furnInDoor: 0, focal: 0, offCentreFocal: 0, balance: 0, balanceN: 0, examples: [] };
+    const res = { maps: 0, colRooms: 0, colInDoor: 0, asymCols: 0, unevenRows: 0, furnInDoor: 0, onLabel: 0, focal: 0, offCentreFocal: 0, balance: 0, balanceN: 0, examples: [] };
     const ex = s => { if (res.examples.length < 10) res.examples.push(s); };
     const themes = ['classic', 'tomb', 'dwarven', 'temple'];
     for (let i = 0; i < 80; i++) { const o = layoutOpts(); Object.assign(o, { seed: 'pl-' + i, theme: themes[i % 4], rooms: 18, furnish: ['normal', 'full'][i % 2] });
@@ -37,6 +38,7 @@ const { chromium } = require('playwright');
               for (const vs of rows.values()) { if (vs.length < 3) continue; vs.sort((a, b) => a - b); const d = vs.slice(1).map((v, j) => v - vs[j]); if (d.some((g, j) => Math.abs(g - d[d.length - 1 - j]) > 0.06)) /* equal bays, or bays mirrored about the middle (a wider centre aisle) */ { res.unevenRows++; ex(o.seed + ' r' + r.num + ' uneven row'); } } } } }
         const furn = m.features.filter(f => f.block && f.block.move && f.type !== 'column' && inBox(f));
         for (const f of furn) if (inFront(r, f.x, f.y, 1.6, 0.6)) { res.furnInDoor++; ex(o.seed + ' r' + r.num + ' ' + f.type + ' in a doorway'); }
+        for (const f of m.features) if (['column', 'grate', 'well', 'statue', 'brazier', 'pit', 'chimney'].concat(furn.includes(f) ? [f.type] : []).includes(f.type) && inBox(f) && Math.abs(f.x - r.lx) < 0.6 && Math.abs(f.y - r.ly) < 0.45) { res.onLabel++; ex(o.seed + ' r' + r.num + ' ' + f.type + ' on the room number'); }
         for (const f of m.features.filter(f => ['altar', 'hearth', 'forge', 'throne', 'desk'].includes(f.type) && inBox(f) && f.d !== undefined)) {
           // its straight run of wall: squares along the wall with the same wall face, either way from the piece
           const d = f.d, [dx, dy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][d], cxq = Math.floor(f.x - dx * 0.3), cyq = Math.floor(f.y - dy * 0.3), sx = dx ? 0 : 1, sy = dx ? 1 : 0;
