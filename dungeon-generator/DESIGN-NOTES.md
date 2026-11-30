@@ -262,3 +262,71 @@ Chosen for print first, with the data kept structured for a tabletop (VTT) expor
 - **Hand edits**: click a door on the map to cycle its type; edits are kept per layout.
 - **Light** (`addLights`): torch sconces on the walls of some built rooms, and `map.lights` listing sconces and braziers with a bright-light radius, for the VTT export to come.
 
+## Themes and furnished rooms (spec, not yet built)
+
+### Research
+
+| Source | What we take |
+| --- | --- |
+| D&D 5e DMG, Appendix A ([PDF excerpt](https://media.wizards.com/2014/downloads/dnd/DMG_292_3.pdf), [reference copy](https://timbomckay.github.io/5eTools/book/dungeon-masters-guide/appendix-a)) | **A room's purpose drives its contents.** Purpose tables per dungeon type (lair, mine, stronghold, temple, tomb, vault...): storage for goods, kitchens, guardrooms "fortified against intruders", and for mines a guardroom and a kitchen feeding the workers. We take a purpose table per theme and furnish each room from its purpose. |
+| AD&D 1e DMG, Appendix A ([1eonline](https://1eonline.info/3dmg/xa.htm), [Delta's D&D](https://deltasdnd.blogspot.com/2010/08/dmg-appendix.html?m=0)), White Box stocking ([SRD](https://anostus.github.io/WhiteBoxSRD/pages/dungeon-stocking-optional.html)) | Room contents fall into empty, monster, monster and treasure, special, trick or trap, treasure. **Many rooms are empty**: keep some rooms unfurnished on purpose. |
+| Dungeon ecology ([Hal Johnson](https://haljohnsonbooks.substack.com/p/anatomy-of-a-dungeon), [Archives of Nethys](https://aonprd.com/Rules.aspx?ID=793), [D&D Beyond](https://www.dndbeyond.com/posts/1992-cobblehook-cove-what-dragon-delves-teaches-us)) | A dungeon needs an origin, a history and an ecology: lairs sized to their occupant, stores where there is no food nearby, a way out, occupants reshaping their space. A theme is the dungeon's origin; zones and ruin are its history. |
+| Ruined holds and tombs ([Randroll](https://www.randroll.com/dungeon-from-solo-delves/), [Loopy Tombs](https://www.goodreads.com/author_blog_posts/25882599-loopy-tombs)) | A ruined dwarf hold carries an older history; tombs get loops from burrowing creatures and decoy tombs. |
+| Mine plans ([NM Bureau of Geology](https://geoinfo.nmt.edu/statemap/datamodel/symbology/points/mine-features.html), [Bisbee plan legend](https://www.bisbeeminingandminerals.com/_files/ugd/6ae83b_a94aedc1af2c478ba5eb68c3d13dc918.pdf?index=true), [1919 mine symbols](https://makingmaps.net/2013/06/25/mine-map-symbols-1919/), [Historic England](https://historicengland.org.uk/images-books/publications/iha-preindustrial-mines-quarries/heag223-pre-industrial-mines-and-quarries)) | Adits (drainage tunnels out to a hillside), shafts sunk from above, winzes sunk from a working, raises driven up, stopes (worked-out chambers, blacked or outlined), windlasses over shafts, timbered entrances. |
+| Sewers ([combined sewers](https://en.wikipedia.com/wiki/Open_sewer), [Cleveland's split sewer](https://clevelandhistorical.org/files/show/6539), [gate chamber report](https://legacy.winnipeg.ca/finance/findata/matmgt/documents/2016/125-2016/125-2016_Appendix_B_Gate_Chamber_Concept_Design_Report_Ruby_and_Aubrey_Locations.pdf)) | Channels with side walkways, junction chambers, sluice gates with a stop-log slot, overflow weirs to an outfall, channels that split in two near the outlet. |
+| Cave survey symbols ([NSS standard symbols](https://legacy.caves.org/pub/journal/NSS%20Bulletin/Vol%2041%20num%202.pdf), [UIS](https://uis-speleo.org/index.php/mapping-symbols), [NPS formations](https://home.nps.gov/maca/learn/nature/stalactites-stalagmites-and-cave-formations.htm)) | Standard speleothem symbols: stalagmite, column (small, large), flowstone, rimstone dam round a pool. |
+
+### Rules every theme and room follows
+
+- **Purpose first**: each room gets a purpose from its theme's table, chosen by size, depth, zone and neighbours (a kitchen next to the dining hall, a guardroom near the way in, stores near the kitchen, the lair or burial chamber deepest). The purpose sets its furniture; the role is recorded on the room (`room.purpose`) for a room key later.
+- **Restraint**: about a third of ordinary rooms stay empty. No scattered clutter: every piece has a reason and a place (against a wall, in a corner, in rows, at the centre, on the far wall).
+- **Lanes kept clear**: inside a room, every doorway must still reach every other doorway with furniture counted as solid; pieces stay off doorways, stairs, heights' edges, water, voids and the room number.
+- **Symmetry**: rooms on the axis are furnished symmetrically; mirrored pairs are mirrored.
+- **Future VTT**: each piece records its footprint and whether it blocks movement and sight.
+- **Settings**: a **Theme** setting (Layout); **Furnish rooms** (Sparse, Normal, Full) replaces the single Furnishings checkbox's all-or-nothing; the key (when on) lists the furniture symbols used.
+
+### Furnished rooms: purposes and pieces
+
+| Purpose | Furniture (new symbols in bold) | Where it goes |
+| --- | --- | --- |
+| Storeroom | **crates** (square with an X), **barrels** (circle with a hoop), **sacks**, stacked in rows along the walls | Near kitchens, entrances, workshops |
+| Pantry / larder | barrels, sacks, **shelves** with jars, hanging meat (lair) | Off a kitchen |
+| Kitchen | **hearth** (recess in the wall with fire), **oven**, worktable, barrels | Next to a dining hall or mess |
+| Dining hall | long tables (have), a high table on a dais | Middle zones |
+| Guardroom | table (have), **weapon rack** on a wall, bunks | By the way in, at zone borders |
+| Armoury | weapon racks in rows, **armour stands**, chests | Behind a guardroom |
+| Workshop | **workbench**, tool racks, crates | Near stores |
+| Forge / smithy | **forge** (hearth with bellows), **anvil**, **quench trough**, coal heap | Against an outer wall |
+| Laboratory | bench with **flasks**, **cauldron**, shelves | Deep, private |
+| Dormitory | bunks in rows (have) | Living quarters |
+| Prison | cells (have), **manacles** on the walls | Deep or by the guards |
+| Torture chamber | **rack**, brazier (have), manacles | Off the prison |
+| Trophy room | statues (have), **mounted trophies** on the walls | Near the lord's rooms |
+| Audience chamber | throne on a dais (have), columns | Deepest of the formal rooms |
+| Stable / kennel | **stall partitions**, **troughs** | By the way in |
+| Privy | **privy seat** in a small room | Off quarters |
+| Well room | well (have) | Anywhere, one per map |
+| Treasury | chests (have), strongboxes | Deepest, locked |
+| Empty | nothing | About a third of rooms |
+
+### Themes
+
+Each theme is a profile over the existing generator: room shape mix, arrangement and hall style, which planned groups appear, how often water, chasms, heights and ruin occur, its purpose table, its special features, and the words used for zone names and titles. Classic (today's dungeon) stays the default.
+
+| Theme | Shape and layout | Groups and purposes | Special features (new symbols in bold) |
+| --- | --- | --- | --- |
+| **Tomb** | Symmetric bias, built rooms, apses, long halls | Crypts, temple, vaults; antechamber, embalming room, offering chapel, false tomb, burial chamber deepest | Burial niches in most rooms, sealed doors (more locked and secret), **guardian statues** flanking doors, sarcophagi |
+| **Dwarven hold** | Symmetric halls, rectangles and octagons, wide (two-square) halls, steps and ramps | Keep, gatehouse, barracks, library (hall of records), vaults; forge-hall, brewery, mushroom farm, cistern | Column rows, great gates, **brewing vats**, **mushroom beds**, chasms with stone bridges, a mine wing |
+| **Natural caverns** | All caves, tunnels, few built rooms | Few groups; camps (bedrolls, campfire), an underground lake | Speleothems: **stalagmites**, **columns**, **flowstone**, **rimstone pools**; **fungus groves**, **crystal clusters**; ledges and rifts more often; optional **magma** in place of a river |
+| **Lair** | Caves with a few ruined built rooms | The den (largest, deepest), nests, larder, midden, trophy hoard, guard posts | **Nests**, **bone heaps** (only in the den and midden), claw-scored tunnels, ruin high |
+| **Mine** | Long winding tunnels, small hewn chambers | Foreman's office, bunkhouse, mess, tool store, powder store, sorting floor, smithy, mule stalls, payroll vault | **Rail tracks** with sleepers down the main tunnels, **ore carts**, **timbering** (paired posts and a cap beam every few squares), **windlass** over shafts, **lift** to the next level, worked-out **stopes**, a drainage **adit** to the map edge, more cave-ins, flooded lower workings |
+| **Sewer** | Long straight channels on a grid, junction chambers | Cistern, maintenance room, thieves' or smugglers' den behind secret doors | **Channel halls** (water down the middle, walkways each side: a new hall type built on the flooded-hall code), **sluice gates**, **overflow weirs**, **floor grates**, an **outfall** at the map edge, **ladders** up to the street (shafts tagged to the surface) |
+
+### Scope and order
+
+1. **Phase A: furnished rooms** (all themes). Purposes, the placement relations, the lane check, about fifteen new symbols. Medium. Biggest visible gain on its own.
+2. **Phase B: theme framework, Tomb and Dwarven hold**: mostly profiles over what exists, plus a few symbols. Medium.
+3. **Phase C: Natural caverns and Lair**: speleothems, fungus, crystals, nests, magma. Medium.
+4. **Phase D: Mine and Sewer**: they need new hall structures (rails and timbering along tunnels; channel halls with walkways, gates and weirs). Large.
+5. **Checks**: `check-themes.js` (every theme generates and stays reachable, its features appear) and `check-furniture.js` (lanes between doorways stay clear, nothing on doorways, water, voids, height edges or room numbers, pieces inside their room).
+
