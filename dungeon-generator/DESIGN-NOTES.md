@@ -150,7 +150,7 @@ Each type picks one of several plans, then varies sizes, shapes, door types and 
 - Rivers may not swallow a room: each room keeps at least 40% of its floor dry.
 - Room numbers in altar and treasure rooms sit toward the entrance, leaving the far end for the altar or chests.
 
-## Level changes within rooms (phases 1 to 3 built)
+## Level changes within rooms (all four phases built)
 
 ### Research
 
@@ -223,5 +223,10 @@ Each type picks one of several plans, then varies sizes, shapes, door types and 
 - **Drawing**: voids are clipped to their room's own outline, so walls trim them; spans share one drawing routine with river bridges and fords.
 - **Checks**: `check-levels.js` adds, for every void, that the dry floor is one piece, no doorway opens onto it, every chasm has a crossing, nothing stands in it, and symmetric maps keep voids on the axis; `check-layouts.js` and `check-rivers.js` treat void squares as impassable.
 
-Phase 4 (upper-level links) remains unbuilt.
+### Built (phase 4: routes at gallery height)
+
+- **Upper chambers**: a door in a wall a gallery runs along may open at gallery height into a small room (30 squares or less) whose only door it is. That room then stands 15 ft up and is reached only by climbing to the gallery (`room.upper`, `door.upper`). It is never the first room, a cave, a room with a chasm or flood, or a room with stairs off the level. Its "+15 ft" is always printed, whatever the Height labels setting, because the route depends on it. In symmetric plans the matching door on the other side must qualify too, or neither is made.
+- **Catwalks**: where a room has galleries on two facing walls, an overhead walk a square wide may cross between them (dashed and shaded like the galleries), kept off the room number; on the axis in symmetric rooms.
+- **Why this keeps every room reachable**: an upper chamber already hung off the gallery room by that one door, so no route is lost; the change is that the way in now runs up the gallery's flight. Catwalks add a second way across a room at height without touching the floor routes.
+- **Checks**: `check-levels.js` confirms each upper chamber has exactly one door, marked as at gallery height, in a wall its gallery runs along, with a flight up to that gallery; each catwalk ends on its room's gallery edges; and symmetric maps match side for side.
 

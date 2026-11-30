@@ -2428,6 +2428,7 @@ function addElevation(map, o, axC) {
     if (f.rings) m.rings = f.rings.map(mirrorPts);
     if (f.hx !== undefined) m.hx = mx(f.hx);
     if (f.d !== undefined) m.d = mD(f.d);
+    if (f.sides) m.sides = f.sides.map(mD);
     if (f.gap && f.pts) { const n = f.pts.length; m.gap = [n - 1 - f.gap[1], n - 1 - f.gap[0]]; } // the line is reversed, so its flight moves with it (the low side stays)
     return m;
   };
@@ -2617,7 +2618,7 @@ function addElevation(map, o, axC) {
       }
       if (ok) {
         const an = anchorIn(r, inBand, r.x, r.y, r.x + r.w, r.y + r.h, edges);
-        add({ type: "gallery", x: cx, y: cy, bands, edges, z: 15, h: "+15 ft", hx: an && an[0], hy: an && an[1] }, r);
+        add({ type: "gallery", x: cx, y: cy, bands, edges, sides: g.sides.slice(), depth: d, z: 15, h: "+15 ft", hx: an && an[0], hy: an && an[1] }, r);
         for (const f of flights) add({ ...f, room: r.id }, r);
         if (g.supports) for (const [x0, y0, x1, y1] of edges) { // columns hold the gallery up, every two squares and at its corners
           const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L;
@@ -2719,6 +2720,62 @@ function addElevation(map, o, axC) {
         });
         continue;
       }
+    }
+  }
+  // ---- routes at gallery height ----
+  // An upper chamber: a small room whose only door opens onto a gallery, so it is reached by climbing to the gallery
+  // (it stands 15 ft up, and is always marked so). A catwalk: an overhead walk across a room between facing galleries.
+  const doorRooms = d => d.o === "v" ? [at(d.x - 1, d.y), at(d.x, d.y)] : [at(d.x, d.y - 1), at(d.x, d.y)];
+  const doorsOf = id => map.doors.filter(d => doorRooms(d).includes(id));
+  const onSide = (G, d, s) => s % 2 === 0 ? d.o === "v" && d.x === (s === 0 ? G.x + G.w : G.x) && d.y >= G.y && d.y < G.y + G.h
+                                           : d.o === "h" && d.y === (s === 1 ? G.y + G.h : G.y) && d.x >= G.x && d.x < G.x + G.w;
+  const mirrorDoor = d => map.doors.find(q => q.o === d.o && q.y === d.y && q.x === (d.o === "v" ? 2 * axC + 1 - d.x : 2 * axC - d.x));
+  const firstRoom = rooms.find(r => r.num === 1);
+  const chamberOK = (G, d) => {
+    const U = rooms.find(q => q.id === doorRooms(d).find(id => id !== G.id)); if (!U || U.id <= 0) return null;
+    if (U === firstRoom || U.upper || U.shape.type === "cave" || (map.upRooms || []).includes(U.id) || (map.exits || []).some(e => e.room === U.id)) return null;
+    if ((map.voids || []).some(v => v.room === U.id) || doorsOf(U.id).length !== 1 || U.w * U.h > 30) return null;
+    if (feats.some(f => f.type === "stairs" && at(f.x, f.y) === U.id)) return null; // stairs off the level stay on the floor
+    return U;
+  };
+  const markChamber = (U, d) => {
+    U.upper = 15; d.upper = true;
+    let hx = U.lx, hy = U.ly + 0.55;
+    if (!inRoom(U, hx, hy + 0.2) || occupied(hx, hy, 0.25)) { const an = anchorIn(U, (x, y) => true, U.x, U.y, U.x + U.w, U.y + U.h); if (an) [hx, hy] = an; else hy = U.ly - 0.55; }
+    feats.push({ type: "upper", room: U.id, x: U.lx, y: U.ly, z: 15, h: "+15 ft", hx, hy, always: true });
+  };
+  for (const gf of feats.filter(f => f.type === "gallery")) {
+    const G = rooms.find(q => q.id === gf.room); if (!G || (axC !== null && G.mirror && G.twin)) continue;
+    // upper chambers off the gallery's walls
+    for (const d of rng.shuffle(map.doors.filter(d => gf.sides.some(s => onSide(G, d, s))))) {
+      if (!chance(0.35)) continue;
+      const U = chamberOK(G, d); if (!U) continue;
+      if (axC !== null && (G.axis || G.primary)) { // keep the plan symmetric: the matching door must qualify too
+        const md = mirrorDoor(d), G2 = G.axis ? G : rooms.find(q => q.id === G.twin);
+        if (!md || !G2) continue;
+        if (md === d) { markChamber(U, d); continue; }
+        const U2 = chamberOK(G2, md); if (!U2) continue;
+        markChamber(U, d); markChamber(U2, md); continue;
+      }
+      markChamber(U, d);
+    }
+    // a catwalk between facing galleries
+    const pair = gf.sides.includes(0) && gf.sides.includes(2) ? "x" : gf.sides.includes(1) && gf.sides.includes(3) ? "y" : null;
+    if (!pair || !chance(0.4)) continue;
+    const dp = gf.depth, span = pair === "x" ? [G.x + dp, G.x + G.w - dp] : [G.y + dp, G.y + G.h - dp]; // between the two edges
+    const across = pair === "x" ? [G.y, G.y + G.h] : [G.x, G.x + G.w], mid = (across[0] + across[1]) / 2;
+    const opts = [];
+    for (let c = Math.ceil(across[0]) + 1; c + 1 <= across[1] - 1; c++) opts.push(c);
+    if (axC !== null && G.axis && pair === "y") { const c = axC; opts.length = 0; if (c >= across[0] + 1 && c + 1 <= across[1] - 1) opts.push(c); }
+    opts.sort((a, b) => Math.abs(a + 0.5 - mid) - Math.abs(b + 0.5 - mid));
+    for (const c of opts) {
+      const e1 = pair === "x" ? [span[0], c, span[1], c] : [c, span[0], c, span[1]], e2 = pair === "x" ? [span[0], c + 1, span[1], c + 1] : [c + 1, span[0], c + 1, span[1]];
+      const lab = Math.min(segDist(G.lx, G.ly, e1), segDist(G.lx, G.ly, e2));
+      const inside = pair === "x" ? G.ly > c && G.ly < c + 1 : G.lx > c && G.lx < c + 1;
+      if (lab < 0.55 || inside) continue;
+      const band = pair === "x" ? [span[0], c, span[1] - span[0], 1] : [c, span[0], 1, span[1] - span[0]];
+      add({ type: "catwalk", room: G.id, x: band[0] + band[2] / 2, y: band[1] + band[3] / 2, bands: [band], edges: [e1, e2], z: 15 }, G);
+      break;
     }
   }
   // ---- pits (a drop to the level below) and chimneys (a shaft up), in plain rooms and caves ----
@@ -4275,7 +4332,7 @@ function renderMap(canvas, map, st, S) {
     }
     // Three passes: heights on the floor (platforms, rises, pits, the shade under galleries), then furnishings,
     // then whatever is overhead (gallery edges, chimneys) and the height labels.
-    const LAYOUT = new Set(["key", "dais", "ledge", "steps", "ramp", "flight", "pit", "chimney", "gallery"]); // part of the layout: drawn even without furnishings
+    const LAYOUT = new Set(["key", "dais", "ledge", "steps", "ramp", "flight", "pit", "chimney", "gallery", "catwalk", "upper"]); // part of the layout: drawn even without furnishings
     const FLOOR = new Set(["dais", "ledge", "steps", "ramp", "flight", "pit"]);
     const drawFeature = f => {
       if (f.type === "column") {
@@ -4359,7 +4416,7 @@ function renderMap(canvas, map, st, S) {
         for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; ctx.moveTo((f.x + Math.cos(a) * 0.4) * S, (f.y + Math.sin(a) * 0.4) * S); ctx.lineTo((f.x + Math.cos(a) * 0.24) * S, (f.y + Math.sin(a) * 0.24) * S); }
         ctx.stroke(); ctx.globalAlpha = 1; ctx.restore();
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04); ctx.lineJoin = "round"; ctx.stroke(pp); ctx.lineJoin = "miter";
-      } else if (f.type === "gallery") { // the floor under a gallery lies in its shade
+      } else if (f.type === "gallery" || f.type === "catwalk") { // the floor under a gallery or catwalk lies in its shade
         ctx.fillStyle = pal.shadow; ctx.beginPath();
         for (const [x, y, w, h] of f.bands) ctx.rect(x * S, y * S, w * S, h * S);
         ctx.fill();
@@ -4500,19 +4557,20 @@ function renderMap(canvas, map, st, S) {
       }
     };
     const shown = f => st.decor || LAYOUT.has(f.type);
-    for (const f of map.features) if (FLOOR.has(f.type) || f.type === "gallery") { if (shown(f)) drawFeature(f); }
-    for (const f of map.features) if (!FLOOR.has(f.type) && f.type !== "gallery" && f.type !== "chimney" && shown(f)) drawFeature(f);
+    const OVER = new Set(["gallery", "catwalk"]);
+    for (const f of map.features) if (FLOOR.has(f.type) || OVER.has(f.type)) { if (shown(f)) drawFeature(f); }
+    for (const f of map.features) if (!FLOOR.has(f.type) && !OVER.has(f.type) && f.type !== "chimney" && f.type !== "upper" && shown(f)) drawFeature(f);
     // overhead: drawn dashed, as plans show anything above the floor you stand on
     ctx.strokeStyle = pal.ink; ctx.lineCap = "butt"; ctx.setLineDash([S * 0.22, S * 0.14]);
     for (const f of map.features) {
-      if (f.type === "gallery") { ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); for (const [x0, y0, x1, y1] of f.edges) { ctx.moveTo(x0 * S, y0 * S); ctx.lineTo(x1 * S, y1 * S); } ctx.stroke(); }
+      if (f.type === "gallery" || f.type === "catwalk") { ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); for (const [x0, y0, x1, y1] of f.edges) { ctx.moveTo(x0 * S, y0 * S); ctx.lineTo(x1 * S, y1 * S); } ctx.stroke(); }
       else if (f.type === "chimney") { ctx.lineWidth = Math.max(1, S * 0.04); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]); ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.beginPath(); const q = f.r * 0.45; ctx.moveTo((f.x - q) * S, (f.y - q) * S); ctx.lineTo((f.x + q) * S, (f.y + q) * S); ctx.moveTo((f.x + q) * S, (f.y - q) * S); ctx.lineTo((f.x - q) * S, (f.y + q) * S); ctx.stroke(); ctx.setLineDash([S * 0.22, S * 0.14]); }
     }
     ctx.setLineDash([]);
-    if (st.heights) { // spot heights, in feet above or below the level's floor
+    { // spot heights, in feet above or below the level's floor (a room reached only from a gallery is always marked)
       ctx.font = `italic 600 ${Math.max(8, S * 0.3)}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
-      for (const f of map.features) if (f.h && f.hx !== undefined && f.hx !== null) {
+      for (const f of map.features) if ((st.heights || f.always) && f.h && f.hx !== undefined && f.hx !== null) {
         ctx.lineWidth = S * 0.1; ctx.strokeStyle = pal.floor; ctx.strokeText(f.h, f.hx * S, f.hy * S); ctx.fillStyle = pal.ink; ctx.fillText(f.h, f.hx * S, f.hy * S);
       }
       ctx.lineJoin = "miter";

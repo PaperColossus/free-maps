@@ -3,7 +3,9 @@
 // furnishing, that pits keep clear of doors, that symmetric maps get matching heights on both sides, and that
 // every map renders with height labels on. Chasms and flooded halls: each room's dry floor (with its spans) stays
 // in one piece, every doorway opens onto dry floor, every chasm has a crossing, nothing stands in a void, and
-// symmetric maps keep their voids on the axis.
+// symmetric maps keep their voids on the axis. Routes at gallery height: an upper chamber has exactly one door,
+// marked as at gallery height, in a wall its gallery runs along (and that gallery has a flight up); a catwalk joins
+// two facing galleries of its room.
 // Run: node dungeon-generator/tests/check-levels.js   (needs Playwright with Chromium)
 const { chromium } = require('playwright');
 (async () => {
@@ -11,11 +13,11 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + require('path').resolve(__dirname, '..', 'index.html')); await p.waitForTimeout(800);
   const res = await p.evaluate(() => {
-    const out = { maps: 0, features: {}, galleryNoFlight: 0, edgeOnDoor: 0, edgeOnLabel: 0, edgeOnFurniture: 0, pitNearDoor: 0, asymmetric: 0, renderErrors: 0, voids: {}, voidSplit: 0, voidDoor: 0, chasmNoSpan: 0, inVoid: 0, voidAsym: 0, examples: [] };
+    const out = { maps: 0, features: {}, galleryNoFlight: 0, edgeOnDoor: 0, edgeOnLabel: 0, edgeOnFurniture: 0, pitNearDoor: 0, asymmetric: 0, renderErrors: 0, voids: {}, voidSplit: 0, voidDoor: 0, chasmNoSpan: 0, inVoid: 0, voidAsym: 0, upperBad: 0, catwalkBad: 0, examples: [] };
     const note = (k, seed, at) => { out[k]++; if (out.examples.length < 8) out.examples.push(k + ' ' + seed + ' ' + JSON.stringify(at)); };
     for (let i = 0; i < 120; i++) {
       const o = layoutOpts();
-      Object.assign(o, { seed: 'lv-' + i, elevation: i % 3 ? 'lots' : 'some', chasms: i % 2 ? 'always' : 'some', water: 0.5, rooms: [10, 16, 22][i % 3], layout: ['mixed', 'shared', 'halls', 'scattered'][i % 4], shapes: ['some', 'many', 'rect', 'caves'][i % 4], symmetry: i % 4 === 0 ? 'full' : 'none', clusters: 0.6, river: 'none' });
+      Object.assign(o, { seed: 'lv-' + i, elevation: i % 3 ? 'lots' : 'some', chasms: i % 2 ? 'always' : 'some', water: 0.5, clusters: 0.8, rooms: [10, 16, 22][i % 3], layout: ['mixed', 'shared', 'halls', 'scattered'][i % 4], shapes: ['some', 'many', 'rect', 'caves'][i % 4], symmetry: i % 4 === 0 ? 'full' : 'none', river: 'none' });
       const m = generate(o); out.maps++;
       try { const st = lookOpts(); st.heights = true; renderMap(document.createElement('canvas'), m, st, 16); } catch (e) { note('renderErrors', o.seed, e.message); }
       const doors = m.doors.map(d => d.o === 'v' ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]);
@@ -36,6 +38,22 @@ const { chromium } = require('playwright');
           if (pts.some(([x, y]) => pieces.some(q => Math.abs(x - q.x) < q.w / 2 && Math.abs(y - q.y) < q.h / 2))) note('edgeOnFurniture', o.seed, [k, f.room]);
         }
       }
+      const dRooms = d => d.o === 'v' ? [m.cells[d.y * m.W + d.x - 1], m.cells[d.y * m.W + d.x]] : [m.cells[(d.y - 1) * m.W + d.x], m.cells[d.y * m.W + d.x]];
+      for (const u of m.features.filter(f => f.type === 'upper')) {
+        out.features.upper = (out.features.upper || 0) + 1;
+        const ds = m.doors.filter(d => dRooms(d).includes(u.room));
+        const G = ds.length === 1 && ds[0].upper ? m.rooms.find(r => r.id === dRooms(ds[0]).find(id => id !== u.room)) : null;
+        const g = G && m.features.find(f => f.type === 'gallery' && f.room === G.id);
+        const d = ds[0], onBand = g && g.bands.some(([x, y, w, h]) => d.o === 'v' ? (d.x === x || d.x === x + w) && d.y >= y && d.y < y + h : (d.y === y || d.y === y + h) && d.x >= x && d.x < x + w);
+        if (!onBand || !m.features.some(f => f.type === 'flight' && f.room === G.id)) note('upperBad', o.seed, u.room);
+      }
+      for (const c of m.features.filter(f => f.type === 'catwalk')) {
+        out.features.catwalk = (out.features.catwalk || 0) + 1;
+        const g = m.features.find(f => f.type === 'gallery' && f.room === c.room);
+        const ends = c.edges.flatMap(([x0, y0, x1, y1]) => [[x0, y0], [x1, y1]]);
+        const onEdge = ([x, y]) => g && g.edges.some(([a0, b0, a1, b1]) => Math.abs((a1 - a0) * (y - b0) - (b1 - b0) * (x - a0)) < 1e-6 && x >= Math.min(a0, a1) - 1e-6 && x <= Math.max(a0, a1) + 1e-6 && y >= Math.min(b0, b1) - 1e-6 && y <= Math.max(b0, b1) + 1e-6);
+        if (!ends.every(onEdge)) note('catwalkBad', o.seed, c.room);
+      }
       for (const v of m.voids || []) {
         out.voids[v.kind] = (out.voids[v.kind] || 0) + 1;
         if (v.kind === 'chasm' && !v.spans.length) note('chasmNoSpan', o.seed, v.room);
@@ -51,7 +69,7 @@ const { chromium } = require('playwright');
       if (o.symmetry === 'full') { // heights come in mirrored pairs or sit on the axis
         const ax = m.rooms.find(r => r.axis); if (!ax) continue;
         const mid = ax.x + ax.w / 2;
-        for (const t of ['dais', 'ledge', 'gallery', 'flight', 'pit', 'chimney']) {
+        for (const t of ['dais', 'ledge', 'gallery', 'flight', 'pit', 'chimney', 'catwalk', 'upper']) {
           const L = m.features.filter(f => f.type === t && f.x < mid - 0.01).length, R = m.features.filter(f => f.type === t && f.x > mid + 0.01).length;
           if (L !== R) note('asymmetric', o.seed, [t, L, R]);
         }
