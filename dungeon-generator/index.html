@@ -316,6 +316,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
         <label><input id="showTitle" type="checkbox" checked> Title</label>
         <label><input id="grit" type="checkbox"> Cave grit</label>
         <label><input id="heights" type="checkbox"> Height labels</label>
+        <label><input id="mapKey" type="checkbox" checked> Scale, compass and key</label>
       </div>
     </fieldset>
 
@@ -3866,12 +3867,48 @@ function shadowLayer(map, st, runs, wallSq, k, pal) {
   return c;
 }
 
+
+/* Map furniture for print: a title cartouche above the map, and below it a scale bar, a compass rose and a key to
+   the symbols this map actually uses. Sizes are in squares, so the page lays out the same at any resolution. */
+function legendFor(map, st) {
+  const items = [], has = t => map.features.some(f => f.type === t), add = (kind, label) => items.push({ kind, label });
+  const dt = new Set(map.doors.map(d => d.type));
+  if (dt.has("door")) add("door", "Door");
+  if (dt.has("arch") || dt.has("open")) add("arch", "Archway");
+  if (dt.has("locked")) add("locked", "Locked door");
+  if (dt.has("secret")) add("secret", "Secret door");
+  if (dt.has("bars")) add("bars", "Portcullis");
+  if (map.features.some(f => f.type === "stairs" && !f.down)) add("up", "Stairs up");
+  if (map.features.some(f => f.type === "stairs" && f.down)) add("down", "Stairs down");
+  if (has("steps") || has("flight") || has("ledge")) add("steps", "Steps");
+  if (has("ramp")) add("ramp", "Slope");
+  if (map.features.some(f => f.type === "ledge" || (f.type === "dais"))) add("rise", "Rise (ticks on the low side)");
+  if (has("gallery") || has("catwalk")) add("over", "Gallery above");
+  if (has("pit")) add("pit", "Pit");
+  if (has("chimney")) add("chimney", "Shaft up");
+  if ((map.voids || []).some(v => v.kind === "chasm")) add("chasm", "Chasm");
+  if (map.river || (map.lakes || []).length || (map.voids || []).some(v => v.kind === "flood")) add("water", "Water");
+  if ((map.crossings || []).length || (map.voids || []).some(v => v.spans.length)) add("bridge", "Bridge");
+  if ((map.exits || []).length) add("exit", "Passage on");
+  return items;
+}
+function mapFrame(map, st) {
+  const top = st.title ? 2.7 : 0;
+  if (!st.mapKey) return { top, bottom: 0, rows: [] };
+  // lay the key out in rows across the map's width, measuring labels at the size they will be drawn
+  const m = document.createElement("canvas").getContext("2d"); m.font = `italic 400 100px Alegreya, Georgia, serif`;
+  const fs = 0.42, items = legendFor(map, st).map(it => ({ ...it, w: 1.25 + m.measureText(it.label).width / 100 * fs + 0.7 }));
+  const rows = [], avail = Math.max(8, map.W - 2); let row = [], used = 0;
+  for (const it of items) { if (used + it.w > avail && row.length) { rows.push(row); row = []; used = 0; } row.push(it); used += it.w; }
+  if (row.length) rows.push(row);
+  return { top, bottom: 0.5 + 1.9 + rows.length * 0.95 + 0.5, rows };
+}
 function renderMap(canvas, map, st, S) {
   const pal = PALETTES[st.palette];
   const rr = RNG(map.seed + "|ink");
   const { W, H, cells } = map;
-  const titleRows = st.title ? 2 : 0;
-  canvas.width = Math.round(W * S); canvas.height = Math.round((H + titleRows) * S);
+  const frame = mapFrame(map, st), titleRows = frame.top;
+  canvas.width = Math.round(W * S); canvas.height = Math.round((H + frame.top + frame.bottom) * S);
   const ctx = canvas.getContext("2d");
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.lineJoin = "miter";
@@ -3883,16 +3920,23 @@ function renderMap(canvas, map, st, S) {
   ctx.fillStyle = st.outside === "solid" ? pal.rock : pal.bg;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  if (st.title) {
-    ctx.fillStyle = st.outside === "solid" ? pal.floor : pal.ink;
+  const paperInk = st.outside === "solid" ? pal.floor : pal.ink; // ink that reads on the paper around the map
+  if (st.title) { // the cartouche: the name, a line saying what it is and its scale, a rule
+    ctx.fillStyle = paperInk; ctx.strokeStyle = paperInk;
     ctx.font = `700 ${S * 1.25}px "Alegreya SC", Georgia, serif`;
     ctx.textBaseline = "middle"; ctx.textAlign = "left";
-    ctx.fillText(map.title, S * 1.2, S * 1.25);
+    ctx.fillText(map.title, S * 1.2, S * 1.2);
+    ctx.font = `italic 400 ${S * 0.48}px Alegreya, Georgia, serif`;
+    const sub = (map.levelName ? map.levelName + " \u00b7 " : "") + map.rooms.length + " rooms \u00b7 one square is 5 feet";
+    ctx.fillText(sub, S * 1.25, S * 2.05);
+    ctx.lineWidth = Math.max(1, S * 0.03); ctx.beginPath(); ctx.moveTo(S * 1.2, S * 2.45); ctx.lineTo(W * S - S * 1.2, S * 2.45); ctx.stroke();
+    ctx.lineWidth = Math.max(0.6, S * 0.015); ctx.beginPath(); ctx.moveTo(S * 1.2, S * 2.55); ctx.lineTo(W * S - S * 1.2, S * 2.55); ctx.stroke();
     ctx.translate(0, titleRows * S);
   }
   ctx.save(); // everything below stays inside the map area (passages off the edge don't run into the title)
   ctx.beginPath(); ctx.rect(0, 0, W * S, H * S); ctx.clip();
 
+  let keyFeature = null;
   const floorPath = new Path2D();
   if (map.outline) { // merged outline: outer rings one way, holes the other, so non-zero fills leave holes empty
     for (const poly of map.outline) poly.forEach((ring, ri) => { const pts = orient(ring.slice(0, -1).map(([x, y]) => [x, y])); tracePoly(floorPath, ri ? pts.reverse() : pts, S); });
@@ -4725,6 +4769,7 @@ function renderMap(canvas, map, st, S) {
         ctx.beginPath(); ctx.arc(x, y, S * 0.22, 0, Math.PI * 2); ctx.fillStyle = pal.ink; ctx.globalAlpha = 0.75; ctx.fill(); ctx.globalAlpha = 1;
       }
     };
+    keyFeature = drawFeature; // the key draws its symbols with the same code as the map
     const shown = f => st.decor || LAYOUT.has(f.type);
     const OVER = new Set(["gallery", "catwalk"]);
     for (const f of map.features) if (FLOOR.has(f.type) || OVER.has(f.type)) { if (shown(f)) drawFeature(f); }
@@ -4982,6 +5027,61 @@ function renderMap(canvas, map, st, S) {
   }
 
   ctx.restore();
+  if (st.mapKey) drawKey();
+  function drawKey() {
+    ctx.save(); ctx.translate(0, H * S);
+    const ink = paperInk, y0 = 0.5;
+    // scale bar: two-square (10 ft) segments, alternately filled
+    const segs = Math.max(2, Math.min(5, Math.floor(Math.min(W * 0.4, 10) / 2))), bx = 1.2, by = y0 + 0.55, bh = 0.22;
+    ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineWidth = Math.max(1, S * 0.035);
+    for (let i = 0; i < segs; i++) { ctx.beginPath(); ctx.rect((bx + i * 2) * S, by * S, 2 * S, bh * S); if (i % 2 === 0) ctx.fill(); ctx.stroke(); }
+    ctx.font = `400 ${S * 0.36}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (let i = 0; i <= segs; i++) ctx.fillText(String(i * 10), (bx + i * 2) * S, (by + bh + 0.12) * S);
+    ctx.textAlign = "left"; ctx.fillText("feet", (bx + segs * 2 + 0.3) * S, (by + bh + 0.12) * S);
+    // compass rose, north up
+    const cx = (W - 1.9) * S, cy = (y0 + 0.95) * S, R = 0.72 * S;
+    ctx.lineWidth = Math.max(1, S * 0.03); ctx.beginPath(); ctx.arc(cx, cy, R * 0.62, 0, Math.PI * 2); ctx.stroke();
+    for (const [a, len, w2] of [[0, 1, 0.2], [Math.PI / 2, 0.7, 0.16], [Math.PI, 1, 0.2], [Math.PI * 1.5, 0.7, 0.16]]) {
+      const tx = cx + Math.sin(a) * R * len, ty = cy - Math.cos(a) * R * len, px = Math.cos(a) * R * w2, py = Math.sin(a) * R * w2;
+      for (const side of [1, -1]) { ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(tx, ty); ctx.lineTo(cx + px * side, cy + py * side); ctx.closePath();
+        if ((a === 0 && side === 1) || (a === Math.PI && side === -1) || (a === Math.PI / 2 && side === 1) || (a === Math.PI * 1.5 && side === -1)) { ctx.fillStyle = ink; ctx.fill(); } else { ctx.fillStyle = st.outside === "solid" ? pal.rock : pal.bg; ctx.fill(); } ctx.stroke(); }
+    }
+    ctx.fillStyle = ink; ctx.font = `700 ${S * 0.42}px "Alegreya SC", Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText("N", cx, cy - R * 1.02);
+    // the key: each symbol in a little square of floor, then its name
+    let ry = y0 + 1.9;
+    for (const row of frame.rows) {
+      let rx = 1.2;
+      for (const it of row) { drawKeyIcon(it.kind, rx, ry); ctx.fillStyle = ink; ctx.font = `italic 400 ${S * 0.42}px Alegreya, Georgia, serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(it.label, (rx + 1.2) * S, (ry + 0.42) * S); rx += it.w; }
+      ry += 0.95;
+    }
+    ctx.restore();
+  }
+  function drawKeyIcon(kind, x, y) { // a symbol drawn on a square of floor at (x, y), in squares
+    const s = 0.84, X = x * S, Y = y * S, Z = s * S;
+    ctx.save(); ctx.fillStyle = pal.floor; ctx.fillRect(X, Y, Z, Z); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.02); ctx.strokeRect(X, Y, Z, Z);
+    ctx.beginPath(); ctx.rect(X, Y, Z, Z); ctx.clip();
+    ctx.translate(X, Y); ctx.scale(s, s);
+    const wall = (gap) => { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.lineCap = "butt"; ctx.beginPath(); if (gap) { ctx.moveTo(0, S * 0.5); ctx.lineTo(S * 0.18, S * 0.5); ctx.moveTo(S * 0.82, S * 0.5); ctx.lineTo(S, S * 0.5); } else { ctx.moveTo(0, S * 0.5); ctx.lineTo(S, S * 0.5); } ctx.stroke(); };
+    const doorBox = () => { ctx.fillStyle = pal.floor; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.fillRect(S * 0.19, S * 0.36, S * 0.62, S * 0.28); ctx.strokeRect(S * 0.19, S * 0.36, S * 0.62, S * 0.28); };
+    if (kind === "door") { wall(true); doorBox(); }
+    else if (kind === "arch") wall(true);
+    else if (kind === "locked") { wall(true); doorBox(); ctx.beginPath(); ctx.moveTo(S * 0.5, S * 0.24); ctx.lineTo(S * 0.5, S * 0.76); ctx.lineWidth = Math.max(1, S * 0.07); ctx.stroke(); ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(S * 0.5, S * 0.5, S * 0.06, 0, Math.PI * 2); ctx.fill(); }
+    else if (kind === "secret") { wall(false); ctx.font = `700 ${S * 0.5}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineWidth = S * 0.12; ctx.strokeStyle = pal.floor; ctx.lineJoin = "round"; ctx.strokeText("S", S * 0.5, S * 0.84); ctx.fillStyle = pal.ink; ctx.fillText("S", S * 0.5, S * 0.84); }
+    else if (kind === "bars") { wall(true); ctx.fillStyle = pal.ink; for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.arc(S * i / 4, S * 0.5, S * 0.055, 0, Math.PI * 2); ctx.fill(); } }
+    else if (kind === "up" || kind === "down") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, S * 0.02); ctx.lineTo(S, S * 0.02); ctx.stroke(); keyFeature && keyFeature({ type: "stairs", x: 0, y: 0, d: 3, down: kind === "down" }); }
+    else if (kind === "steps") keyFeature && keyFeature({ type: "steps", x: 0, y: 0, d: 1 });
+    else if (kind === "ramp") keyFeature && keyFeature({ type: "ramp", x: 0, y: 0, d: 1 });
+    else if (kind === "pit") keyFeature && keyFeature({ type: "pit", x: 0.5, y: 0.5 });
+    else if (kind === "rise") { const pts = []; for (let t = 0; t <= 1.0001; t += 0.125) pts.push([t, 0.35]); keyFeature && keyFeature({ type: "ledge", pts, low: 1, gap: [pts.length - 1, pts.length - 1], terrace: true }); }
+    else if (kind === "over") { ctx.fillStyle = pal.shadow; ctx.fillRect(0, 0, S, S * 0.45); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.setLineDash([S * 0.22, S * 0.14]); ctx.beginPath(); ctx.moveTo(0, S * 0.45); ctx.lineTo(S, S * 0.45); ctx.stroke(); ctx.setLineDash([]); }
+    else if (kind === "chimney") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04); ctx.setLineDash([S * 0.22, S * 0.14]); ctx.beginPath(); ctx.arc(S * 0.5, S * 0.5, S * 0.36, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.beginPath(); ctx.moveTo(S * 0.34, S * 0.34); ctx.lineTo(S * 0.66, S * 0.66); ctx.moveTo(S * 0.66, S * 0.34); ctx.lineTo(S * 0.34, S * 0.66); ctx.stroke(); }
+    else if (kind === "chasm") { ctx.fillStyle = pal.chasm || "#1d1a17"; ctx.fillRect(0, S * 0.25, S, S * 0.5); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); ctx.moveTo(0, S * 0.25); ctx.lineTo(S, S * 0.25); ctx.moveTo(0, S * 0.75); ctx.lineTo(S, S * 0.75); ctx.stroke(); }
+    else if (kind === "water" || kind === "bridge") { ctx.fillStyle = pal.water; ctx.fillRect(0, S * 0.2, S, S * 0.6); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.moveTo(0, S * 0.2); ctx.lineTo(S, S * 0.2); ctx.moveTo(0, S * 0.8); ctx.lineTo(S, S * 0.8); ctx.stroke();
+      if (kind === "bridge") { ctx.fillStyle = pal.floor; ctx.fillRect(S * 0.3, 0, S * 0.4, S); ctx.lineWidth = Math.max(1, S * 0.02); ctx.beginPath(); for (let t = 0.15; t < 1; t += 0.17) { ctx.moveTo(S * 0.3, S * t); ctx.lineTo(S * 0.7, S * t); } ctx.stroke(); ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); ctx.moveTo(S * 0.3, 0); ctx.lineTo(S * 0.3, S); ctx.moveTo(S * 0.7, 0); ctx.lineTo(S * 0.7, S); ctx.stroke(); } }
+    else if (kind === "exit") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.beginPath(); ctx.moveTo(S * 0.18, S * 0.5); ctx.lineTo(S * 0.82, S * 0.5); ctx.moveTo(S * 0.6, S * 0.3); ctx.lineTo(S * 0.82, S * 0.5); ctx.lineTo(S * 0.6, S * 0.7); ctx.stroke(); }
+    ctx.restore();
+  }
   // ---- paper grain ----
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1; ctx.fillStyle = noisePattern(ctx); ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -4992,7 +5092,7 @@ function renderMap(canvas, map, st, S) {
    ================================================================ */
 const $ = id => document.getElementById(id);
 const layoutIds = ["seed", "rooms", "layout", "symmetry", "paths", "mix", "hallMin", "hallMax", "hallShape", "minSize", "maxSize", "shapes", "clusters", "niches", "water", "river", "chasms", "elevation", "entrances", "loops", "doors"];
-const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights"];
+const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights", "mapKey"];
 const SEED_WORDS = ["moss", "ember", "salt", "rook", "veil", "brass", "cinder", "hollow", "lark", "ossuary", "marrow", "tallow", "wick", "flint", "gloam", "barrow", "quill", "rust"];
 let map = null;
 
@@ -5020,7 +5120,7 @@ function lookOpts() {
     walls: $("walls").value, weight: +$("weight").value, floor: $("floor").value, grid: $("grid").value,
     outside: $("outside").value, depth: +$("depth").value,
     cluster: +$("cluster").value / 100, strokeGap: +$("strokeGap").value / 100, palette: $("palette").value,
-    shadow: $("shadow").value, light: +$("light").value, shadowLen: +$("shadowLen").value, numbers: $("numbers").checked, decor: $("decor").checked, title: $("showTitle").checked, grit: $("grit").checked, heights: $("heights").checked
+    shadow: $("shadow").value, light: +$("light").value, shadowLen: +$("shadowLen").value, numbers: $("numbers").checked, decor: $("decor").checked, title: $("showTitle").checked, grit: $("grit").checked, heights: $("heights").checked, mapKey: $("mapKey").checked
   };
 }
 function syncOutputs() {
@@ -5042,7 +5142,7 @@ function drawScreen() {
   if (!map) return;
   const wrap = $("mapwrap"), c = $("map");
   const st = lookOpts();
-  const rows = map.H + (st.title ? 2 : 0);
+  const fr = mapFrame(map, st), rows = map.H + fr.top + fr.bottom;
   const pad = 2 * parseFloat(getComputedStyle(wrap).paddingLeft);
   const cw = Math.max(100, wrap.clientWidth - pad), ch = Math.max(100, wrap.clientHeight - pad);
   const cssS = Math.min(cw / map.W, ch / rows);
@@ -5081,7 +5181,7 @@ $("export").addEventListener("click", () => {
   if (!map) return;
   const st = lookOpts();
   let S = +$("ppi").value;
-  const maxSide = 12000, rows = map.H + (st.title ? 2 : 0);
+  const fr = mapFrame(map, st), maxSide = 12000, rows = map.H + fr.top + fr.bottom;
   if (Math.max(map.W, rows) * S > maxSide) S = Math.floor(maxSide / Math.max(map.W, rows));
   const c = document.createElement("canvas");
   renderMap(c, map, st, S);
