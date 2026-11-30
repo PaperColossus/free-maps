@@ -3976,7 +3976,9 @@ function renderMap(canvas, map, st, S) {
         for (let i = 0; i <= steps; i++) {
           // i = 0 at the wall, stepping away from it
           const t = i / steps;
-          const pinch = e + (f.down ? 0.3 * (1 - t) * sp : 0.04); // descending stairs narrow toward the wall
+          // stairs off the level are drawn in perspective: going down they narrow toward the wall (the lower steps are
+          // farther away), going up they narrow toward the room (they rise toward the viewer). Steps within a level stay full width.
+          const pinch = e + 0.04 + 0.28 * (f.down ? 1 - t : t) * sp;
           if (dx !== 0) { const lx = dx > 0 ? x + S * (1 - e - t * sp) : x + S * (e + t * sp); ctx.moveTo(lx, y + S * pinch); ctx.lineTo(lx, y + S * (1 - pinch)); }
           else { const ly = dy > 0 ? y + S * (1 - e - t * sp) : y + S * (e + t * sp); ctx.moveTo(x + S * pinch, ly); ctx.lineTo(x + S * (1 - pinch), ly); }
         }
