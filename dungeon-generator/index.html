@@ -3142,9 +3142,9 @@ function dressDoors(map, o, firstId, axC) {
   }
 }
 
-/* Ruin: the dungeon's age. Cave-ins choke a square or two of hall with rubble (dig through, or go round: placed only
-   where every dry square stays reachable both ways without it), and dressing tells of time and use: cobwebs in
-   room corners, bones, cracks across the floor, and rubble heaped against the walls. Seeded on its own. */
+/* Ruin: walls that have fallen. A wall between two rooms (or a room and a hall) collapses into a ragged gap, a new
+   way through; a passage chokes with its fallen walls (dig through, or go round: placed only where every dry square
+   stays reachable both ways without it). Drawn with blocks in the map's own wall style. Seeded on its own. */
 function addRuin(map, o, firstId) {
   const amount = o.ruin || 0; if (amount <= 0) return;
   const rng = RNG(o.seed + "|ruin"), { W, H, cells, rooms } = map, feats = map.features;
@@ -3158,7 +3158,6 @@ function addRuin(map, o, firstId) {
     if (f.w !== undefined) return Math.abs(x - f.x) < f.w / 2 + rad && Math.abs(y - f.y) < f.h / 2 + rad;
     return Math.hypot(x - f.x, y - f.y) < rad + 0.3;
   }) || (map.wetNear && map.wetNear(x, y, rad)) || (map.lakes || []).some(l => l.blobs.some(b => inPoly(b, x, y)));
-  const labelNear = (x, y, rad) => rooms.some(r => Math.hypot(r.lx - x, r.ly - y) < rad);
   // ---- cave-ins ----
   const blocked = new Uint8Array(W * H); map.blocked = blocked;
   const s = startCell(map, firstId), banks = new Set(((map.river && map.river.banks) || []).map(([x, y]) => y * W + x));
@@ -3178,32 +3177,44 @@ function addRuin(map, o, firstId) {
     blocked[y * W + x] = 1;
     if (allBothWays()) { feats.push({ type: "cavein", x, y, s: rng.f() }); caveins++; } else blocked[y * W + x] = 0;
   }
-  // ---- dressing ----
-  for (const r of rooms) {
-    if (r.shape.type === "cave" && rng.chance(0.5)) continue;
-    // cobwebs in the room's corners
-    for (const [cx, cy, qx, qy] of [[r.x, r.y, 1, 1], [r.x + r.w, r.y, -1, 1], [r.x, r.y + r.h, 1, -1], [r.x + r.w, r.y + r.h, -1, -1]]) {
-      if (!rng.chance(amount * 0.22)) continue;
-      const R = rng.range(0.7, 1.15), px = cx + qx * R * 0.45, py = cy + qy * R * 0.45;
-      if (!inRoom(r, cx + qx * 0.15, cy + qy * 0.15) || !inRoom(r, px, py) || nearDoor(cx, cy, 1.6) || busy(px, py, 0.25) || labelNear(px, py, 0.9)) continue;
-      feats.push({ type: "web", x: cx, y: cy, qx, qy, r: R, s: rng.f() });
+  // ---- collapsed walls: a wall between two rooms, or a room and a hall, broken open ----
+  // A breach is a new way through: one or two squares of wall fallen into a ragged gap, the blocks spilling to both
+  // sides. Kept off private rooms (vaults, cells and the like only open into their own group), upper chambers, rooms
+  // with a chasm or flood (it would undo their way round), corners, doorways and anything standing by the wall.
+  const PRIV = typeof PRIVATE_ROLES !== "undefined" ? PRIVATE_ROLES : new Set();
+  const roomById = new Map(rooms.map(r => [r.id, r]));
+  const okSide = id => { if (id === -1) return true; const r = roomById.get(id); return r && !PRIV.has(r.role) && !r.upper && r.shape.type !== "cave" && !(map.voids || []).some(v => v.room === id); };
+  const doorKeys = new Set(map.doors.map(d => d.o + d.x + "," + d.y));
+  const edgeOK = (o, x, y) => { // the unit edge: "v" at x between columns x-1 and x (row y); "h" at y between rows y-1 and y (column x)
+    const [ax, ay, bx, by] = o === "v" ? [x - 1, y, x, y] : [x, y - 1, x, y], a = at(ax, ay), b = at(bx, by);
+    if (a === 0 || b === 0 || a === b || a === -2 || b === -2 || (a === -1 && b === -1) || !okSide(a) || !okSide(b)) return null;
+    const ia = ay * W + ax, ib = by * W + bx;
+    if ((map.wet && (map.wet[ia] || map.wet[ib])) || (map.void && (map.void[ia] || map.void[ib])) || (map.blocked && (map.blocked[ia] || map.blocked[ib]))) return null;
+    for (const [id, cx, cy, d] of [[a, ax, ay, o === "v" ? 0 : 1], [b, bx, by, o === "v" ? 2 : 3]]) if (id > 0) { const r = roomById.get(id); if (!inRoom(r, cx + 0.5, cy + 0.5) || !doorOK(r, cx, cy, d)) return null; }
+    return [a, b].sort((p, q) => p - q).join(":");
+  };
+  const runs2 = [];
+  for (const o of ["v", "h"]) for (let p = 1; p < (o === "v" ? W : H); p++) {
+    let cur = null;
+    for (let i = 0; i <= (o === "v" ? H : W); i++) {
+      const [x, y] = o === "v" ? [p, i] : [i, p], pair = i < (o === "v" ? H : W) ? edgeOK(o, x, y) : null;
+      if (pair && cur && cur.pair === pair && !doorKeys.has(o + x + "," + y)) { cur.edges.push([x, y]); continue; }
+      if (cur && cur.edges.length >= 3) runs2.push(cur);
+      cur = pair && !doorKeys.has(o + x + "," + y) ? { o, pair, edges: [[x, y]] } : null;
     }
-    // bones, a crack, rubble against a wall
-    const spots = n => { const out = []; for (let k = 0; k < 20 && out.length < n; k++) { const x = r.x + rng.range(0.5, r.w - 0.5), y = r.y + rng.range(0.5, r.h - 0.5);
-      if (!inRoom(r, x, y) || at(Math.floor(x), Math.floor(y)) !== r.id || busy(x, y, 0.35) || nearDoor(x, y, 1.0) || labelNear(x, y, 0.8)) continue; out.push([x, y]); } return out; };
-    if (rng.chance(amount * 0.35)) for (const [x, y] of spots(1)) feats.push({ type: "bones", x, y, a: rng.range(0, Math.PI * 2), s: rng.f() });
-    if (rng.chance(amount * 0.3)) for (const [x, y] of spots(1)) { // a crack wandering across the floor
-      const pts = [[x, y]]; let a = rng.range(0, Math.PI * 2);
-      for (let k = 0; k < 10; k++) { a += rng.range(-0.6, 0.6); const [px, py] = pts[pts.length - 1], nx = px + Math.cos(a) * 0.22, ny = py + Math.sin(a) * 0.22; if (!inRoom(r, nx, ny) || busy(nx, ny, 0.05) || labelNear(nx, ny, 0.6)) break; pts.push([nx, ny]); }
-      if (pts.length >= 4) feats.push({ type: "crack", x, y, pts });
-    }
-    if (rng.chance(amount * 0.35)) { // rubble fallen from the walls
-      for (let k = 0; k < 12; k++) { const side = rng.int(0, 3), t = rng.range(0.6, (side % 2 ? r.w : r.h) - 0.6);
-        const x = side === 0 ? r.x + r.w - 0.3 : side === 2 ? r.x + 0.3 : r.x + t, y = side === 1 ? r.y + r.h - 0.3 : side === 3 ? r.y + 0.3 : r.y + t;
-        if (!inRoom(r, x, y) || busy(x, y, 0.3) || nearDoor(x, y, 1.2) || labelNear(x, y, 0.8)) continue;
-        for (let j = 0; j < 4; j++) feats.push({ type: "rubble", x: x + rng.range(-0.25, 0.25), y: y + rng.range(-0.25, 0.25), s: rng.f() });
-        break; }
-    }
+  }
+  const wantB = Math.round(amount * 5 + rng.range(-0.3, 0.6)), pairsDone = new Set();
+  for (const run of rng.shuffle(runs2)) {
+    if (feats.filter(f => f.type === "breach").length >= wantB) break;
+    if (pairsDone.has(run.pair)) continue;
+    const len = run.edges.length >= 5 && rng.chance(0.5) ? 2 : 1, start = rng.int(1, run.edges.length - 1 - len); // a square of wall kept at each end
+    const es = run.edges.slice(start, start + len);
+    const mids = es.map(([x, y]) => run.o === "v" ? [x, y + 0.5] : [x + 0.5, y]);
+    if (mids.some(([mx, my]) => nearDoor(mx, my, 1.6) || busy(mx, my, 0.45) || feats.some(q => q.type === "breach" && Math.hypot(q.x - mx, q.y - my) < 5))) continue;
+    pairsDone.add(run.pair);
+    for (const [x, y] of es) map.doors.push({ o: run.o, x, y, type: "breach" });
+    const [x0, y0] = es[0], horiz = run.o === "h";
+    feats.push({ type: "breach", o: run.o, x: horiz ? x0 : x0, y: horiz ? y0 : y0, len, s: rng.f() });
   }
 }
 
@@ -3568,6 +3579,7 @@ function mirrorDecor(map, axC) {
    don't disturb the layout.
    ================================================================ */
 function furnish(map, seed) {
+  const noStones = () => {}; // loose stones scattered about are no longer drawn: ruin is shown by fallen walls
   const rng = RNG(seed + "|decor");
   const { W, cells, rooms, doors } = map;
   const at = (x, y) => cells[y * W + x];
@@ -3806,7 +3818,7 @@ function furnish(map, seed) {
   }
   for (const r of rooms) {
     const t = r.shape.type;
-    if (r.role && furnishRole(r)) { if (rng.chance(0.15)) feats.push({ type: "rubble", x: r.x + rng.range(0.3, r.w - 0.3), y: r.y + rng.range(0.3, r.h - 0.3), s: rng.f() }); continue; }
+    if (r.role && furnishRole(r)) { if (rng.chance(0.15)) noStones({ type: "rubble", x: r.x + rng.range(0.3, r.w - 0.3), y: r.y + rng.range(0.3, r.h - 0.3), s: rng.f() }); continue; }
     if (r.shape.pool) feats.push({ type: "pool", x: r.x + r.w / 2, y: r.y + r.h / 2, r: r.shape.pool });
     if (r.shape.hole) { /* the solid centre is the feature */ }
     else if ((t === "quatrefoil" || t === "keyhole") && rng.chance(0.6)) {
@@ -3834,7 +3846,7 @@ function furnish(map, seed) {
       const n = rng.int(1, 3);
       for (let i = 0; i < n; i++) {
         const fx = r.x + rng.range(0.2, r.w - 0.2), fy = r.y + rng.range(0.2, r.h - 0.2), fs = rng.f();
-        if (inside(r, fx, fy, 0.15)) feats.push({ type: "rubble", x: fx, y: fy, s: fs });
+        if (inside(r, fx, fy, 0.15)) noStones({ type: "rubble", x: fx, y: fy, s: fs });
       }
     }
   }
@@ -3857,9 +3869,9 @@ function furnish(map, seed) {
     const [dx, dy] = DIRS[n.d], depth = n.kind === "deep" ? 0.5 : 0.24;
     feats.push({ type: "bust", x: n.x + 0.5 - dx * 0.5 + dx * depth, y: n.y + 0.5 - dy * 0.5 + dy * depth });
   }
-  // a little debris in the halls
+  // (loose debris in the halls was dropped too)
   for (let i = 0; i < cells.length; i++) if (cells[i] === -1 && rng.chance(0.04)) {
-    feats.push({ type: "rubble", x: (i % W) + rng.range(0.2, 0.8), y: Math.floor(i / W) + rng.range(0.2, 0.8), s: rng.f() });
+    noStones({ type: "rubble", x: (i % W) + rng.range(0.2, 0.8), y: Math.floor(i / W) + rng.range(0.2, 0.8), s: rng.f() });
   }
   const footprint = { column: 0.22, statue: 0.45, well: 0.4, bust: 0.17, rubble: 0.2, key: 0.3, pool: 0, brazier: 0.22 };
   return map.river || map.voids ? feats.filter(f => f.type === "stairs" || !map.wetNear(f.x, f.y, f.type === "pool" ? f.r + 0.2 : f.w ? Math.max(f.w, f.h) / 2 : footprint[f.type] || 0.3)) : feats;
@@ -4211,7 +4223,8 @@ function legendFor(map, st) {
   if ((map.crossings || []).length || (map.voids || []).some(v => v.spans.length)) add("bridge", "Bridge");
   if (st.decor && has("sconce")) add("sconce", "Torch sconce");
   if (st.decor && has("brazier")) add("brazier", "Brazier");
-  if (has("cavein")) add("cavein", "Cave-in (dig through or go round)");
+  if (has("breach")) add("breach", "Collapsed wall (a way through)");
+  if (has("cavein")) add("cavein", "Collapsed passage (dig through or go round)");
   if (has("drop")) add("drop", "Drop (jump down, no way back up)");
   if ((map.exits || []).length) add("exit", "Passage on");
   if (st.levelLinks !== false && map.features.some(f => f.to && f.to.level > 0)) add("link", "L2\u00b77: leads to Level 2, room 7");
@@ -4553,7 +4566,7 @@ function renderMap(canvas, map, st, S) {
   // ---- interior walls ----
   // Centred on grid lines, only where real floor lies on both sides
   // (between rooms, or between a room and a hall).
-  const openDoor = new Set(map.doors.filter(d => d.type === "arch" || d.type === "bars" || d.type === "open").map(d => d.o + d.x + "," + d.y));
+  const openDoor = new Set(map.doors.filter(d => d.type === "arch" || d.type === "bars" || d.type === "open" || d.type === "breach").map(d => d.o + d.x + "," + d.y));
   const caveId = new Set(map.rooms.filter(r => r.shape.type === "cave").map(r => r.id));
   const fl = map.floorAt, T3 = [0.25, 0.5, 0.75];
   const differs = (a, b) => a !== 0 && b !== 0 && a !== b;
@@ -4880,7 +4893,7 @@ function renderMap(canvas, map, st, S) {
     // Three passes: heights on the floor (platforms, rises, pits, the shade under galleries), then furnishings,
     // then whatever is overhead (gallery edges, chimneys) and the height labels.
     const LAYOUT = new Set(["key", "dais", "ledge", "steps", "ramp", "flight", "pit", "chimney", "gallery", "catwalk", "upper", "cavein", "drop"]); // part of the layout: drawn even without furnishings
-    const FLOOR = new Set(["dais", "ledge", "steps", "ramp", "flight", "pit", "crack", "drop"]);
+    const FLOOR = new Set(["dais", "ledge", "steps", "ramp", "flight", "pit", "drop"]);
     const drawFeature = f => {
       if (f.type === "column") {
         ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.2, 0, Math.PI * 2);
@@ -4974,36 +4987,12 @@ function renderMap(canvas, map, st, S) {
         drawFeature({ type: "ledge", pts, low: (dx ? (dx > 0 ? -1 : 1) : (dy > 0 ? 1 : -1)) * (dx ? 1 : 1), gap: [pts.length - 1, pts.length - 1], terrace: true });
         { ctx.font = `italic 600 ${Math.max(8, S * 0.26)}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = pal.ink;
           ctx.fillText("\u2212" + f.ft + " ft", (f.x + 0.5 + dx * 1.05) * S, (f.y + 0.5 + dy * 1.05) * S); } // how far down, on the low side
-      } else if (f.type === "cavein") { // a hall choked with fallen rock: a heap of stones filling the square
-        const jr = RNG(map.seed + "|cavein|" + f.x + "," + f.y), cx = (f.x + 0.5) * S, cy = (f.y + 0.5) * S;
-        const heap = new Path2D(); for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, rad = S * jr.range(0.5, 0.62); const px = cx + Math.cos(a) * rad, py = cy + Math.sin(a) * rad; k ? heap.lineTo(px, py) : heap.moveTo(px, py); } heap.closePath();
-        ctx.fillStyle = pal.floorAlt; ctx.fill(heap);
-        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03); ctx.lineJoin = "round"; ctx.fillStyle = pal.floor;
-        for (let k = 0; k < 11; k++) { const sx = cx + jr.range(-0.36, 0.36) * S, sy = cy + jr.range(-0.36, 0.36) * S, r0 = S * jr.range(0.07, 0.15); ctx.beginPath();
-          for (let a = 0; a < 6; a++) { const an = a / 6 * Math.PI * 2 + jr.f(), rd = r0 * jr.range(0.7, 1.2); a ? ctx.lineTo(sx + Math.cos(an) * rd, sy + Math.sin(an) * rd) : ctx.moveTo(sx + Math.cos(an) * rd, sy + Math.sin(an) * rd); } ctx.closePath(); ctx.fill(); ctx.stroke(); }
-        ctx.lineJoin = "miter";
-      } else if (f.type === "web") { // a cobweb across a corner: spokes from the corner, sagging threads between
-        const jr = RNG(map.seed + "|web|" + f.x + "," + f.y), cx = f.x * S, cy = f.y * S, n = 5;
-        ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.lineCap = "round"; ctx.beginPath();
-        const ang = k => (f.qx > 0 ? 0 : Math.PI) + (f.qx > 0 === f.qy > 0 ? 1 : -1) * (k / (n - 1)) * Math.PI / 2;
-        for (let k = 0; k < n; k++) { const a = ang(k); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * f.r * S, cy + Math.sin(a) * f.r * S); }
-        for (const t of [0.35, 0.62, 0.9]) for (let k = 0; k < n - 1; k++) { const a0 = ang(k), a1 = ang(k + 1), am = (a0 + a1) / 2, rr0 = f.r * t * S;
-          ctx.moveTo(cx + Math.cos(a0) * rr0, cy + Math.sin(a0) * rr0); ctx.quadraticCurveTo(cx + Math.cos(am) * rr0 * 0.82, cy + Math.sin(am) * rr0 * 0.82, cx + Math.cos(a1) * rr0, cy + Math.sin(a1) * rr0); }
-        ctx.stroke(); ctx.lineCap = "butt";
-      } else if (f.type === "bones") { // a skull and a pair of crossed bones
-        const cx = f.x * S, cy = f.y * S, u = S * 0.1;
-        ctx.save(); ctx.translate(cx, cy); ctx.rotate(f.a);
-        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.fillStyle = pal.floor; ctx.lineCap = "round";
-        for (const s2 of [-1, 1]) { ctx.beginPath(); ctx.moveTo(-u * 2.2, -u * 1.4 * s2); ctx.lineTo(u * 2.2, u * 1.4 * s2); ctx.stroke();
-          for (const e of [-1, 1]) { ctx.beginPath(); ctx.arc(e * u * 2.2, e * u * 1.4 * s2, u * 0.35, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); } }
-        ctx.beginPath(); ctx.arc(0, -u * 0.3, u * 1.1, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = pal.ink; for (const e of [-1, 1]) { ctx.beginPath(); ctx.arc(e * u * 0.42, -u * 0.35, u * 0.24, 0, Math.PI * 2); ctx.fill(); }
-        ctx.restore(); ctx.lineCap = "butt";
-      } else if (f.type === "crack") { // a crack across the floor
-        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.7, S * 0.022); ctx.lineJoin = "round"; ctx.beginPath();
-        f.pts.forEach(([x, y], k) => k ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S)); ctx.stroke();
-        if (f.pts.length > 5) { const [bx, by] = f.pts[3], [ex, ey] = f.pts[5]; ctx.beginPath(); ctx.moveTo(bx * S, by * S); ctx.lineTo((bx + (ey - by) * 0.9) * S, (by - (ex - bx) * 0.9) * S); ctx.stroke(); }
-        ctx.lineJoin = "miter";
+      } else if (f.type === "cavein") { // a passage choked by its fallen walls and roof: a heap of blocks across the square
+        const jr = RNG(map.seed + "|cavein|" + f.x + "," + f.y), bs = st.walls === "stone" || st.walls === "double" ? { fill: pal.wallFill, line: true } : { fill: pal.ink, line: false };
+        ctx.fillStyle = pal.floorAlt; ctx.fillRect((f.x + 0.06) * S, (f.y + 0.06) * S, S * 0.88, S * 0.88);
+        for (let k = 0; k < 16; k++) { const bx = f.x + jr.range(0.12, 0.88), by = f.y + jr.range(0.12, 0.88), sz = jr.range(0.12, 0.24), a2 = jr.range(0, Math.PI);
+          ctx.save(); ctx.translate(bx * S, by * S); ctx.rotate(a2); ctx.beginPath(); ctx.rect(-sz * 0.65 * S, -sz / 2 * S, sz * 1.3 * S, sz * S);
+          ctx.fillStyle = bs.fill; ctx.fill(); if (bs.line) { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.stroke(); } ctx.restore(); }
       } else if (f.type === "gallery" || f.type === "catwalk") { // the floor under a gallery or catwalk lies in its shade
         ctx.fillStyle = pal.shadow; ctx.beginPath();
         for (const [x, y, w, h] of f.bands) ctx.rect(x * S, y * S, w * S, h * S);
@@ -5394,6 +5383,37 @@ function renderMap(canvas, map, st, S) {
     ctx.beginPath(); ctx.moveTo(...tip); ctx.lineTo(back[0] - dy * a * 0.7, back[1] + dx * a * 0.7); ctx.lineTo(back[0] + dy * a * 0.7, back[1] - dx * a * 0.7); ctx.closePath(); ctx.stroke(); ctx.fill();
     ctx.lineJoin = "miter";
   }
+  // ---- collapsed walls: broken ends and fallen blocks, in the map's own wall style ----
+  // stone walls drop stone blocks; outlined walls, outlined pieces; ink walls, solid shards
+  const blockStyle = () => st.walls === "stone" || st.walls === "double" ? { fill: pal.wallFill, line: true } : { fill: pal.ink, line: false };
+  // a piece of fallen wall: w long, h thick, turned by a; stone pieces show their joints
+  const drawBlock = (x, y, w, h, a, jr) => { const bs = blockStyle(); ctx.save(); ctx.translate(x * S, y * S); ctx.rotate(a);
+    const c = jr ? [jr.range(-0.03, 0.03), jr.range(-0.03, 0.03), jr.range(-0.03, 0.03), jr.range(-0.03, 0.03)] : [0, 0, 0, 0]; // a little out of true
+    ctx.beginPath(); ctx.moveTo((-w / 2 + c[0]) * S, -h / 2 * S); ctx.lineTo((w / 2 + c[1]) * S, -h / 2 * S); ctx.lineTo((w / 2 + c[2]) * S, h / 2 * S); ctx.lineTo((-w / 2 + c[3]) * S, h / 2 * S); ctx.closePath();
+    ctx.fillStyle = bs.fill; ctx.fill();
+    if (bs.line) { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.lineJoin = "miter"; ctx.stroke();
+      ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.beginPath(); for (let t = -w / 2 + 0.17; t < w / 2 - 0.06; t += 0.17) { ctx.moveTo(t * S, -h / 2 * S); ctx.lineTo(t * S, h / 2 * S); } ctx.stroke(); }
+    ctx.restore(); };
+  for (const f of map.features) if (f.type === "breach") {
+    const jr = RNG(map.seed + "|breach|" + f.o + f.x + "," + f.y), horiz = f.o === "h", wq = wallW / S;
+    // along: position on the wall line; across: distance off it
+    const P = (along, across) => horiz ? [f.x + along, f.y + across] : [f.x + across, f.y + along];
+    const base = horiz ? 0 : Math.PI / 2, th = Math.max(0.12, wq); // the wall's own direction and thickness
+    // broken ends: the last stretch of wall stands ragged, its top courses knocked askew
+    for (const [e, sgn] of [[0, 1], [f.len, -1]]) {
+      const l1 = jr.range(0.14, 0.24), [bx, by] = P(e + sgn * l1 / 2, jr.range(-0.02, 0.02)); drawBlock(bx, by, l1, th, base + jr.range(-0.12, 0.12), jr);
+      const l2 = jr.range(0.1, 0.16), [cx2, cy2] = P(e + sgn * (l1 + l2 / 2 - 0.02), jr.range(-th * 0.25, th * 0.25)); drawBlock(cx2, cy2, l2, th * 0.8, base + jr.range(-0.4, 0.4), jr);
+    }
+    // the fallen stretch: a few long pieces of wall lying tumbled on either side of the gap
+    const pieces = 2 + f.len * 2;
+    for (let k = 0; k < pieces; k++) {
+      const side = k % 2 ? 1 : -1, along = jr.range(0.05, f.len - 0.05), across = side * jr.range(th * 0.9 + 0.08, 0.6);
+      const [bx, by] = P(along, across); drawBlock(bx, by, jr.range(0.3, 0.48), th * jr.range(0.85, 1.05), base + jr.range(-0.7, 0.7), jr);
+    }
+    for (let k = 0; k < 4; k++) { // and a few broken bits
+      const [bx, by] = P(jr.range(-0.1, f.len + 0.1), (k % 2 ? 1 : -1) * jr.range(0.15, 0.75)); drawBlock(bx, by, jr.range(0.1, 0.16), jr.range(0.07, 0.11), jr.range(0, Math.PI), jr);
+    }
+  }
   // ---- entrances off the map: an arrow pointing out ----
   for (const e of map.exits || []) {
     const [dx, dy] = DIRS[e.d], cx = (e.x + 0.5 - dx * 0.6) * S, cy = (e.y + 0.5 - dy * 0.6) * S, a = S * 0.22;
@@ -5512,6 +5532,10 @@ function renderMap(canvas, map, st, S) {
     else if (kind === "water" || kind === "bridge") { ctx.fillStyle = pal.water; ctx.fillRect(0, S * 0.2, S, S * 0.6); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.moveTo(0, S * 0.2); ctx.lineTo(S, S * 0.2); ctx.moveTo(0, S * 0.8); ctx.lineTo(S, S * 0.8); ctx.stroke();
       if (kind === "bridge") { ctx.fillStyle = pal.floor; ctx.fillRect(S * 0.3, 0, S * 0.4, S); ctx.lineWidth = Math.max(1, S * 0.02); ctx.beginPath(); for (let t = 0.15; t < 1; t += 0.17) { ctx.moveTo(S * 0.3, S * t); ctx.lineTo(S * 0.7, S * t); } ctx.stroke(); ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); ctx.moveTo(S * 0.3, 0); ctx.lineTo(S * 0.3, S); ctx.moveTo(S * 0.7, 0); ctx.lineTo(S * 0.7, S); ctx.stroke(); } }
     else if (kind === "cavein") keyFeature && keyFeature({ type: "cavein", x: 0, y: 0 });
+    else if (kind === "breach") { const bs = st.walls === "stone" || st.walls === "double" ? { fill: pal.wallFill, line: true } : { fill: pal.ink, line: false }, jr = RNG("key-breach");
+      ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, S * 0.5); ctx.lineTo(S * 0.22, S * 0.5); ctx.moveTo(S * 0.78, S * 0.5); ctx.lineTo(S, S * 0.5); ctx.stroke();
+      for (let k = 0; k < 10; k++) { const bx = jr.range(0.2, 0.8), by = 0.5 + (jr.f() - 0.5) * 0.7, sz = jr.range(0.08, 0.15); ctx.save(); ctx.translate(bx * S, by * S); ctx.rotate(jr.range(0, 3));
+        ctx.beginPath(); ctx.rect(-sz * 0.7 * S, -sz / 2 * S, sz * 1.4 * S, sz * S); ctx.fillStyle = bs.fill; ctx.fill(); if (bs.line) { ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.stroke(); } ctx.restore(); } }
     else if (kind === "sconce") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, 0); ctx.stroke(); keyFeature && keyFeature({ type: "sconce", x: 0.5, y: 0.12, d: 3 }); }
     else if (kind === "brazier") keyFeature && keyFeature({ type: "brazier", x: 0.5, y: 0.5 });
     else if (kind === "drop") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, 0); ctx.moveTo(0, S); ctx.lineTo(S, S); ctx.stroke(); keyFeature && keyFeature({ type: "drop", x: 0, y: -0.5, d: 1, ft: 10 }); }
@@ -5645,8 +5669,8 @@ $("map").addEventListener("click", e => { // click a door to change it
   const c = $("map"); if (!map || !c._view) return;
   const b = c.getBoundingClientRect(), x = (e.clientX - b.left) / c._view.S, y = (e.clientY - b.top) / c._view.S - c._view.top;
   let best = null, bd = 0.6;
-  for (const d of map.doors) { const [mx, my] = d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y], dd = Math.hypot(mx - x, my - y); if (dd < bd) { bd = dd; best = d; } }
-  if (!best) return;
+  for (const d of map.doors) { if (d.type === "breach") continue; const [mx, my] = d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y], dd = Math.hypot(mx - x, my - y); if (dd < bd) { bd = dd; best = d; } }
+  if (!best || best.type === "breach") return;
   const i = DOOR_CYCLE.indexOf(best.type), next = DOOR_CYCLE[(i + 1) % DOOR_CYCLE.length];
   best.type = next; delete best.dir;
   const k = layoutKey(); if (!doorEdits.has(k)) doorEdits.set(k, new Map());

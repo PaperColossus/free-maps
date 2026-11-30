@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
       const o = layoutOpts(); Object.assign(o, { seed: 'dg-' + i, layout: ['shared','mixed','halls','scattered'][i % 4], shapes: ['rect','some','many'][i % 3], rooms: 16 });
       const m = generate(o); const st = lookOpts(); st.title = false;
       const c = document.createElement('canvas'); renderMap(c, m, st, 20);
-      const runs = m._runs, open = new Set(m.doors.filter(d => ['arch','bars','open'].includes(d.type)).map(d => d.o + d.x + ',' + d.y));
+      const runs = m._runs, open = new Set(m.doors.filter(d => ['arch','bars','open','breach'].includes(d.type)).map(d => d.o + d.x + ',' + d.y));
       for (const r of runs) {
         const [x0, y0, x1, y1] = r, h = y0 === y1;
         for (const [ex, ey, sx, sy] of [[x0, y0, -1, -1], [x1, y1, 1, 1]]) {
