@@ -262,7 +262,7 @@ Chosen for print first, with the data kept structured for a tabletop (VTT) expor
 - **Hand edits**: click a door on the map to cycle its type; edits are kept per layout.
 - **Light** (`addLights`): torch sconces on the walls of some built rooms, and `map.lights` listing sconces and braziers with a bright-light radius, for the VTT export to come.
 
-## Themes and furnished rooms (spec, not yet built)
+## Themes and furnished rooms (phase A built)
 
 ### Research
 
@@ -329,4 +329,12 @@ Each theme is a profile over the existing generator: room shape mix, arrangement
 3. **Phase C: Natural caverns and Lair**: speleothems, fungus, crystals, nests, magma. Medium.
 4. **Phase D: Mine and Sewer**: they need new hall structures (rails and timbering along tunnels; channel halls with walkways, gates and weirs). Large.
 5. **Checks**: `check-themes.js` (every theme generates and stays reachable, its features appear) and `check-furniture.js` (lanes between doorways stay clear, nothing on doorways, water, voids, height edges or room numbers, pieces inside their room).
+
+### Built (phase A: furnished rooms)
+
+- **Purposes** (in `furnish`): ordinary rooms (no planned role; not caves, pools or rooms with a chasm or flood) get a purpose. Set pieces first, each placed where it belongs and only if a room suits it: a guardroom near the way in, a dining hall, a kitchen beside the dining hall (or a mess or great hall), a storeroom beside the kitchen or guardroom, an armoury beside the guardroom, a forge, a dormitory, a prison deep down with a torture chamber off it, a laboratory deep down, a treasury deepest, a workshop, stables near the way in, an audience chamber deep down (when there is no great hall), a trophy room, a privy, a well room. Then more stores and quarters, and the rest empty. Furnish rooms (Sparse, Normal, Full) sets the empty share (about 55%, 33%, 15%) and how much each room holds. A mirrored pair shares a purpose. `room.purpose` is kept for a room key later.
+- **Placement**: pieces take whole squares (against a wall, in rows along it, or in the middle), set pieces take the middle of their wall first, and a piece is kept only if every doorway (and the square before any stairs, and the room number) still reaches every other through free squares. On the axis both halves are claimed together; a mirrored pair keeps clear the doorways of both rooms.
+- **New symbols**: crates (boxed X), barrels (lid, hoop, bung), sacks, hearth (fireplace in the wall), domed oven, cauldron, workbench (tools, or flasks in a laboratory), forge with bellows, anvil, trough, weapon rack, armour stand, manacles, torture rack, mounted trophy, privy, stall partitions, a carpet runner to the throne. Each piece records whether it blocks movement and sight (`block`), for a VTT export; tall pieces cast full shadows and low ones short shadows.
+- **Elsewhere**: zone names draw on purposes (The Outer Guardrooms, The Lower Forges); lakes keep out of furnished rooms; the key lists the furniture used when it is on.
+- **Checks**: `tests/check-furniture.js` (90 maps): every purpose turns up; in each furnished room every doorway reaches every other past the furniture; nothing stands on water or outside its room.
 
