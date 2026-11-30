@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
     const out = { maps: 0, rooms: 0, purposes: {}, blockedLanes: 0, onWater: 0, outside: 0, examples: [] };
     const note = (k, s) => { out[k]++; if (out.examples.length < 6) out.examples.push(k + ' ' + s); };
     for (let i = 0; i < 90; i++) {
-      const o = layoutOpts(); Object.assign(o, { seed: 'fu-' + i, rooms: [10, 18, 26][i % 3], furnish: ['normal', 'full', 'sparse'][i % 3], layout: ['mixed', 'shared', 'halls'][i % 3], symmetry: ['none', 'partial', 'full'][i % 3], river: i % 4 === 0 ? 'always' : 'none', shapes: ['some', 'many', 'rect'][i % 3] });
+      const o = layoutOpts(); Object.assign(o, { seed: 'fu-' + i, theme: ['classic', 'tomb', 'dwarven'][Math.floor(i / 3) % 3], rooms: [10, 18, 26][i % 3], furnish: ['normal', 'full', 'sparse'][i % 3], layout: ['mixed', 'shared', 'halls'][i % 3], symmetry: ['none', 'partial', 'full'][i % 3], river: i % 4 === 0 ? 'always' : 'none', shapes: ['some', 'many', 'rect'][i % 3] });
       const m = generate(o); out.maps++;
       const W = m.W, at = (x, y) => m.cells[y * W + x];
       const solid = new Set();

@@ -262,7 +262,7 @@ Chosen for print first, with the data kept structured for a tabletop (VTT) expor
 - **Hand edits**: click a door on the map to cycle its type; edits are kept per layout.
 - **Light** (`addLights`): torch sconces on the walls of some built rooms, and `map.lights` listing sconces and braziers with a bright-light radius, for the VTT export to come.
 
-## Themes and furnished rooms (phase A built)
+## Themes and furnished rooms (phases A and B built)
 
 ### Research
 
@@ -337,4 +337,13 @@ Each theme is a profile over the existing generator: room shape mix, arrangement
 - **New symbols**: crates (boxed X), barrels (lid, hoop, bung), sacks, hearth (fireplace in the wall), domed oven, cauldron, workbench (tools, or flasks in a laboratory), forge with bellows, anvil, trough, weapon rack, armour stand, manacles, torture rack, mounted trophy, privy, stall partitions, a carpet runner to the throne. Each piece records whether it blocks movement and sight (`block`), for a VTT export; tall pieces cast full shadows and low ones short shadows.
 - **Elsewhere**: zone names draw on purposes (The Outer Guardrooms, The Lower Forges); lakes keep out of furnished rooms; the key lists the furniture used when it is on.
 - **Checks**: `tests/check-furniture.js` (90 maps): every purpose turns up; in each furnished room every doorway reaches every other past the furniture; nothing stands on water or outside its room.
+
+### Built (phase B: theme framework, Tomb and Dwarven hold)
+
+- **`THEMES`**: a profile per theme over the generator; `THEME` holds the profile of the level being generated. A profile may set: room shape weights (`shapes`, and `rectBias` to keep more rectangles), planned group weights (`clusters`), the door mix (`doors`), a floor for the Niches setting and the niche style, room size (`sizeUp`), the chance of chasms and the bridge they get, columns in empty halls, raised elevation, guardian statues by doorways, the purpose list and the everyday rooms that fill the rest, and words for titles and zones. Classic sets none of these and comes out exactly as before.
+- **Tomb**: apses, octagons, crosses and rounds; crypts, temples, vaults, galleries, hubs and basilicas; more locked and secret doors; deep burial niches in most rooms; fewer chasms; a third more rooms left empty. Purposes: burial chamber (a sarcophagus on the room's long axis, grave goods on the far wall, braziers), offering chapel (altar between braziers, a statue), embalming room (stone slabs, a natron trough, jars), hall of guardians (two ranks of statues), false tombs, grave-goods stores and treasuries. Pairs of guardian statues stand just inside about a third of the doorways. Titles: The Mausoleum of the Priest-King, Catacombs of the Silent Kings.
+- **Dwarven hold**: mostly rectangles and octagons, larger rooms; keeps, gatehouses, barracks, libraries, vaults; plain doors and archways; columns in most empty halls; Elevation "Some" raised to "Lots"; more chasms, always crossed by stone bridges; a few guardian statues. Purposes: forge-hall (two forges, anvils, a trough, racks), brewery (brewing vats, casks along the walls), mushroom farm (raised beds in rows), hall of records (cases, a reading table), with dining halls, kitchens, stores, armouries, guardrooms, dormitories, workshops and audience chambers. Titles: The Stonehalls of Clan Hrolm, Deeps of the Sunken Forge.
+- **New symbols**: brewing vat, mushroom bed, embalming slab.
+- **Not done** (from the spec): two-square-wide halls for holds, a symmetry lean for tombs (left to the Symmetry setting so the theme never overrides it), and a mine wing (with Phase D).
+- **Checks**: `tests/check-themes.js` (40 maps per theme): every dry square reachable both ways, groups only from the theme's list, plain rooms only in the theme's shapes, every theme purpose turns up. `check-furniture.js` now cycles the themes.
 
