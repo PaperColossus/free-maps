@@ -3219,12 +3219,13 @@ function addRuin(map, o, firstId) {
   const allBothWays = () => { const f = walkMap(map, s, false), r = walkMap(map, s, true);
     for (let i = 0; i < cells.length; i++) if (cells[i] > 0 && !(map.wet && map.wet[i] === 1) && !(map.void && map.void[i] === 1) && !banks.has(i) && (!f[i] || !r[i])) return false; return true; };
   const doorTouch = (x, y) => map.doors.some(d => d.o === "v" ? (d.y === y && (d.x === x || d.x === x + 1)) : (d.x === x && (d.y === y || d.y === y + 1)));
+  const exitCells = new Set((map.exits || []).flatMap(e => e.cells || [])); // the ways in stay open
   const cand = [];
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x;
-    if (cells[i] !== -1 || (map.wet && map.wet[i]) || (map.void && map.void[i]) || doorTouch(x, y) || busy(x + 0.5, y + 0.5, 0.3)) continue;
+    if (cells[i] !== -1 || (map.wet && map.wet[i]) || (map.void && map.void[i]) || exitCells.has(i) || doorTouch(x, y) || busy(x + 0.5, y + 0.5, 0.3)) continue;
     const ew = at(x - 1, y) === -1 && at(x + 1, y) === -1 && at(x, y - 1) !== -1 && at(x, y + 1) !== -1, ns = at(x, y - 1) === -1 && at(x, y + 1) === -1 && at(x - 1, y) !== -1 && at(x + 1, y) !== -1;
     if (ew || ns) cand.push([x, y]); }
-  const want = Math.round(amount * 3 + rng.range(-0.4, 0.4));
+  const want = Math.round(amount * 2 + rng.range(-0.45, 0.3));
   let caveins = 0;
   for (const [x, y] of rng.shuffle(cand)) {
     if (caveins >= want) break;
@@ -4454,6 +4455,10 @@ function shadowLayer(map, st, runs, wallSq, k, pal) {
   g.fill(fp);
   g.globalCompositeOperation = "source-over";
   if (map.holes && map.holes.length) { const hp = new Path2D(); for (const p of map.holes) tracePoly(hp, p, R); g.fillStyle = "#000"; g.fill(hp); }
+  // the outer walls are centred on the floor's edge: half their thickness lies on the floor, and the shadow starts at
+  // their face, so a thicker wall (a heavier weight, or stone) throws its shadow further in
+  if (map.outline) { const op = new Path2D(); for (const poly of map.outline) for (const ring of poly) tracePoly(op, ring.slice(0, -1), R);
+    g.strokeStyle = "#000"; g.lineJoin = "miter"; g.lineWidth = Math.max(1, wallSq * R); g.stroke(op); }
   g.strokeStyle = "#000"; g.lineCap = "butt"; g.lineWidth = Math.max(1, wallSq * R);
   for (const wm of [1, 2]) {
     g.lineWidth = Math.max(1, wallSq * R * wm);
@@ -5393,12 +5398,11 @@ function renderMap(canvas, map, st, S) {
         drawFeature({ type: "ledge", pts, low: (dx ? (dx > 0 ? -1 : 1) : (dy > 0 ? 1 : -1)) * (dx ? 1 : 1), gap: [pts.length - 1, pts.length - 1], terrace: true });
         { ctx.font = `italic 600 ${Math.max(8, S * 0.26)}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = pal.ink;
           ctx.fillText("\u2212" + f.ft + " ft", (f.x + 0.5 + dx * 1.05) * S, (f.y + 0.5 + dy * 1.05) * S); } // how far down, on the low side
-      } else if (f.type === "cavein") { // a passage choked by its fallen walls and roof: a heap of blocks across the square
-        const jr = RNG(map.seed + "|cavein|" + f.x + "," + f.y), bs = st.walls === "stone" || st.walls === "double" ? { fill: pal.wallFill, line: true } : { fill: pal.ink, line: false };
-        ctx.fillStyle = pal.floorAlt; ctx.fillRect((f.x + 0.06) * S, (f.y + 0.06) * S, S * 0.88, S * 0.88);
-        for (let k = 0; k < 16; k++) { const bx = f.x + jr.range(0.12, 0.88), by = f.y + jr.range(0.12, 0.88), sz = jr.range(0.12, 0.24), a2 = jr.range(0, Math.PI);
-          ctx.save(); ctx.translate(bx * S, by * S); ctx.rotate(a2); ctx.beginPath(); ctx.rect(-sz * 0.65 * S, -sz / 2 * S, sz * 1.3 * S, sz * S);
-          ctx.fillStyle = bs.fill; ctx.fill(); if (bs.line) { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.stroke(); } ctx.restore(); }
+      } else if (f.type === "cavein") { // a passage choked by its fallen walls and roof: a heap of worked stones
+        const jr = RNG(map.seed + "|cavein|" + f.x + "," + f.y), cx = f.x + 0.5, cy = f.y + 0.5, pile = [];
+        for (let k = 0; k < 26; k++) { const a = jr.range(0, Math.PI * 2), d = Math.sqrt(jr.f()) * 0.5; pile.push([cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.95, d, jr.range(0, Math.PI), jr.range(0.12, 0.22), jr.f()]); }
+        pile.sort((p1, p2) => p2[2] - p1[2]); // the outer stones first, the crown of the heap on top
+        for (const [px, py, d, a, sz, sh] of pile) { ctx.save(); ctx.translate(px * S, py * S); ctx.rotate(a); workedStone(ctx, 0, 0, sz * 1.35 * S, sz * S, sh); ctx.restore(); }
       } else if (f.type === "gallery" || f.type === "catwalk") { // the floor under a gallery or catwalk lies in its shade
         ctx.fillStyle = pal.shadow; ctx.beginPath();
         for (const [x, y, w, h] of f.bands) ctx.rect(x * S, y * S, w * S, h * S);
@@ -5653,40 +5657,43 @@ function renderMap(canvas, map, st, S) {
     wallShape(wallW, 0, pal.ink); stamp();
   } else if (st.walls === "double" || st.walls === "stone") {
     wallShape(wallW, 0, pal.ink); stamp();
-    wallShape(wallW, edgeW, st.walls === "stone" ? pal.wallFill : pal.bg);
-    if (st.walls === "stone") { // block joints, kept to the fill so they never cross the ink edges
-      lg.globalCompositeOperation = "source-atop";
-      lg.strokeStyle = pal.ink; lg.lineWidth = Math.max(1, S * 0.025); lg.lineCap = "butt";
-      lg.beginPath();
-      for (const poly of outlineRings) {
-        let t = rr.range(0.15, 0.45);
-        for (let i = 0; i < poly.length; i++) {
-          const a = poly[i], b = poly[(i + 1) % poly.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-          if (L < 1e-6) continue;
-          const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, nx = uy, ny = -ux; // outward normal
-          while (t < L) {
-            const X = (a[0] + ux * t) * S, Y = (a[1] + uy * t) * S;
-            const outside = !map.floorAt(a[0] + ux * t + nx * wallW * 0.5 / S, a[1] + uy * t + ny * wallW * 0.5 / S);
-            const nearJoin = runs.some(q => Math.hypot(q[0] - (X / S), q[1] - (Y / S)) < wallW / S + 0.15 || Math.hypot(q[2] - (X / S), q[3] - (Y / S)) < wallW / S + 0.15);
-            if (outside && !nearJoin) { lg.moveTo(X - nx * wallW / 2, Y - ny * wallW / 2); lg.lineTo(X + nx * wallW / 2, Y + ny * wallW / 2); }
-            t += rr.range(0.38, 0.62);
+    if (st.walls === "stone") {
+      // Rubble masonry: dressed stones of mixed lengths with their corners knocked round, set in dark mortar (the ink
+      // band shows between them), one course along a wall or two staggered courses when the wall is heavy.
+      clearLayer();
+      const T = wallW / S, gap = Math.max(0.018, T * 0.07), sr = RNG(map.seed + "|masonry");
+      const layStones = (pts, closed, thick) => { // pts in squares, a polyline along the wall's centre
+        const segs = []; let total = 0;
+        for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) { const a2 = pts[i], b2 = pts[(i + 1) % pts.length], L = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]); if (L < 1e-6) continue; segs.push([a2, b2, L, total]); total += L; }
+        if (!segs.length) return;
+        const at2 = t => { for (const [a2, b2, L, s0] of segs) if (t <= s0 + L + 1e-9) { const u = (t - s0) / L; return [a2[0] + (b2[0] - a2[0]) * u, a2[1] + (b2[1] - a2[1]) * u, Math.atan2(b2[1] - a2[1], b2[0] - a2[0])]; } const [a2, b2] = segs[segs.length - 1]; return [b2[0], b2[1], Math.atan2(b2[1] - a2[1], b2[0] - a2[0])]; };
+        const courses = thick > 0.3 ? 2 : 1, ch = (thick - gap * (courses + 1)) / courses;
+        for (let c = 0; c < courses; c++) {
+          const off = courses === 1 ? 0 : (c === 0 ? -1 : 1) * (ch + gap) / 2;
+          let t = c ? sr.range(0.2, 0.6) * thick : sr.range(0, 0.4) * thick; // stagger the joints between courses
+          while (t < total - 0.02) {
+            const len = Math.min(total - t, thick * (courses === 1 ? sr.range(0.9, 2.4) : sr.range(1.2, 2.8)));
+            if (len > gap * 2) { const [px, py, ang] = at2(t + len / 2);
+              lg.save(); lg.translate((px - Math.sin(ang) * off) * S, (py + Math.cos(ang) * off) * S); lg.rotate(ang + sr.range(-0.04, 0.04));
+              const w2 = (len - gap) * S, h2 = ch * sr.range(0.9, 1.0) * S, rad = Math.min(w2, h2) * sr.range(0.25, 0.45);
+              lg.beginPath(); if (lg.roundRect) lg.roundRect(-w2 / 2, -h2 / 2, w2, h2, rad); else lg.rect(-w2 / 2, -h2 / 2, w2, h2);
+              lg.fillStyle = pal.wallFill; lg.fill(); const sh = sr.f(); if (sh > 0.66) { lg.fillStyle = "rgba(255,255,255,0.14)"; lg.fill(); } else if (sh < 0.3) { lg.fillStyle = "rgba(0,0,0,0.09)"; lg.fill(); }
+              lg.restore(); }
+            t += len;
           }
-          t -= L;
         }
-      }
-      for (const [x0, y0, x1, y1, wm] of runs) {
-        const half = wallW / 2 * wm;
-        const horiz = y0 === y1, len = horiz ? x1 - x0 : y1 - y0;
-        let t = halfSq + rr.range(0.2, 0.4);
-        while (t < len - halfSq - 0.2) { // keep joints out of the walls this one meets
-          const px = (horiz ? x0 + t : x0) * S, py = (horiz ? y0 : y0 + t) * S;
-          if (horiz) { lg.moveTo(px, py - half); lg.lineTo(px, py + half); } else { lg.moveTo(px - half, py); lg.lineTo(px + half, py); }
-          t += rr.range(0.38, 0.62);
-        }
-      }
-      lg.stroke();
+      };
+      for (const ring of outlineRings) layStones(ring, true, T);
+      for (const [x0, y0, x1, y1, wm] of runs) layStones([[x0, y0], [x1, y1]], false, T * (wm || 1));
+      // keep the stones inside the wall, with a thin edge of ink left round it
+      lg.globalCompositeOperation = "destination-in"; lg.strokeStyle = "#000"; lg.lineJoin = "miter"; lg.miterLimit = 4; lg.lineCap = "butt";
+      const r2 = Math.max(0.5, wallW / 2 - edgeW * 0.6);
+      const mask = new Path2D(); if (outlinePath) mask.addPath(outlinePath);
+      lg.lineWidth = r2 * 2; const m2 = document.createElement("canvas"); m2.width = layer.width; m2.height = layer.height; const mg = m2.getContext("2d"); mg.setTransform(lg.getTransform());
+      mg.strokeStyle = "#000"; mg.lineJoin = "miter"; mg.miterLimit = 4; mg.lineCap = "butt"; mg.lineWidth = r2 * 2; if (outlinePath) mg.stroke(outlinePath); mg.stroke(runPath); mg.lineWidth = r2 * 2 + wallW; mg.stroke(thickPath);
+      lg.save(); lg.setTransform(1, 0, 0, 1, 0, 0); lg.drawImage(m2, 0, 0); lg.restore();
       lg.globalCompositeOperation = "source-over";
-    }
+    } else wallShape(wallW, edgeW, pal.bg);
     stamp();
   } else if (st.walls === "sketchy") {
     const sketchOuter = () => { // loose strokes just outside each floor outline
@@ -5792,14 +5799,21 @@ function renderMap(canvas, map, st, S) {
   // ---- collapsed walls: broken ends and fallen blocks, in the map's own wall style ----
   // stone walls drop stone blocks; outlined walls, outlined pieces; ink walls, solid shards
   const blockStyle = () => st.walls === "stone" || st.walls === "double" ? { fill: pal.wallFill, line: true } : { fill: pal.ink, line: false };
-  // a piece of fallen wall: w long, h thick, turned by a; stone pieces show their joints
-  const drawBlock = (x, y, w, h, a, jr) => { const bs = blockStyle(); ctx.save(); ctx.translate(x * S, y * S); ctx.rotate(a);
-    const c = jr ? [jr.range(-0.03, 0.03), jr.range(-0.03, 0.03), jr.range(-0.03, 0.03), jr.range(-0.03, 0.03)] : [0, 0, 0, 0]; // a little out of true
-    ctx.beginPath(); ctx.moveTo((-w / 2 + c[0]) * S, -h / 2 * S); ctx.lineTo((w / 2 + c[1]) * S, -h / 2 * S); ctx.lineTo((w / 2 + c[2]) * S, h / 2 * S); ctx.lineTo((-w / 2 + c[3]) * S, h / 2 * S); ctx.closePath();
-    ctx.fillStyle = bs.fill; ctx.fill();
-    if (bs.line) { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.lineJoin = "miter"; ctx.stroke();
-      ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.beginPath(); for (let t = -w / 2 + 0.17; t < w / 2 - 0.06; t += 0.17) { ctx.moveTo(t * S, -h / 2 * S); ctx.lineTo(t * S, h / 2 * S); } ctx.stroke(); }
+  // a fallen piece of wall: w long, h thick, turned by a. Drawn as worked stones (dressed blocks with their edges
+  // knocked round), grey and outlined in every wall style; a long piece shows the joints between its stones.
+  const drawBlock = (x, y, w, h, a, jr) => { ctx.save(); ctx.translate(x * S, y * S); ctx.rotate(a);
+    const stones = w > h * 1.8 ? Math.max(2, Math.round(w / Math.max(0.14, h * 1.1))) : 1;
+    let u = -w / 2;
+    for (let i = 0; i < stones; i++) { const len = i === stones - 1 ? w / 2 - u : (w / stones) * (jr ? jr.range(0.8, 1.2) : 1);
+      workedStone(ctx, (u + len / 2) * S, (jr ? jr.range(-0.015, 0.015) : 0) * S, (len - 0.02) * S, h * S, jr ? jr.f() : 0.5); u += len; }
     ctx.restore(); };
+  function workedStone(c2, cx, cy, w, h, shade) { // one dressed stone, centred at (cx, cy), in the current frame
+    const rad = Math.min(w, h) * 0.32;
+    c2.beginPath(); if (c2.roundRect) c2.roundRect(cx - w / 2, cy - h / 2, w, h, rad); else c2.rect(cx - w / 2, cy - h / 2, w, h);
+    c2.fillStyle = pal.wallFill; c2.fill();
+    if (shade > 0.6) { c2.fillStyle = "rgba(255,255,255,0.16)"; c2.fill(); } else if (shade < 0.25) { c2.fillStyle = "rgba(0,0,0,0.1)"; c2.fill(); }
+    c2.strokeStyle = pal.ink; c2.lineWidth = Math.max(0.7, S * 0.022); c2.lineJoin = "round"; c2.stroke();
+  }
   for (const f of map.features) if (f.type === "breach") {
     const jr = RNG(map.seed + "|breach|" + f.o + f.x + "," + f.y), horiz = f.o === "h", wq = wallW / S;
     // along: position on the wall line; across: distance off it
@@ -5810,14 +5824,12 @@ function renderMap(canvas, map, st, S) {
       const l1 = jr.range(0.14, 0.24), [bx, by] = P(e + sgn * l1 / 2, jr.range(-0.02, 0.02)); drawBlock(bx, by, l1, th, base + jr.range(-0.12, 0.12), jr);
       const l2 = jr.range(0.1, 0.16), [cx2, cy2] = P(e + sgn * (l1 + l2 / 2 - 0.02), jr.range(-th * 0.25, th * 0.25)); drawBlock(cx2, cy2, l2, th * 0.8, base + jr.range(-0.4, 0.4), jr);
     }
-    // the fallen stretch: a few long pieces of wall lying tumbled on either side of the gap
-    const pieces = 2 + f.len * 2;
-    for (let k = 0; k < pieces; k++) {
-      const side = k % 2 ? 1 : -1, along = jr.range(0.05, f.len - 0.05), across = side * jr.range(th * 0.9 + 0.08, 0.6);
-      const [bx, by] = P(along, across); drawBlock(bx, by, jr.range(0.3, 0.48), th * jr.range(0.85, 1.05), base + jr.range(-0.7, 0.7), jr);
-    }
-    for (let k = 0; k < 4; k++) { // and a few broken bits
-      const [bx, by] = P(jr.range(-0.1, f.len + 0.1), (k % 2 ? 1 : -1) * jr.range(0.15, 0.75)); drawBlock(bx, by, jr.range(0.1, 0.16), jr.range(0.07, 0.11), jr.range(0, Math.PI), jr);
+    // the fallen stretch: its stones lie heaped either side of the gap, thickest by the broken ends
+    const nStones = 10 + f.len * 6;
+    for (let k = 0; k < nStones; k++) {
+      const side = k % 2 ? 1 : -1, end = k % 4 < 2 ? 0 : f.len, along = end + (end ? -1 : 1) * Math.abs(jr.range(-0.1, 0.45)) * (f.len > 1 ? 1.4 : 1);
+      const across = side * (th * 0.6 + Math.abs(jr.range(0, 1)) ** 1.6 * 0.55), [bx, by] = P(along, across), sz = jr.range(0.1, 0.19);
+      ctx.save(); ctx.translate(bx * S, by * S); ctx.rotate(jr.range(0, Math.PI)); workedStone(ctx, 0, 0, sz * jr.range(1.1, 1.6) * S, sz * S, jr.f()); ctx.restore();
     }
   }
   // ---- entrances off the map: an arrow pointing out ----
@@ -5954,7 +5966,7 @@ function renderMap(canvas, map, st, S) {
     else if (kind === "breach") { const bs = st.walls === "stone" || st.walls === "double" ? { fill: pal.wallFill, line: true } : { fill: pal.ink, line: false }, jr = RNG("key-breach");
       ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, S * 0.5); ctx.lineTo(S * 0.22, S * 0.5); ctx.moveTo(S * 0.78, S * 0.5); ctx.lineTo(S, S * 0.5); ctx.stroke();
       for (let k = 0; k < 10; k++) { const bx = jr.range(0.2, 0.8), by = 0.5 + (jr.f() - 0.5) * 0.7, sz = jr.range(0.08, 0.15); ctx.save(); ctx.translate(bx * S, by * S); ctx.rotate(jr.range(0, 3));
-        ctx.beginPath(); ctx.rect(-sz * 0.7 * S, -sz / 2 * S, sz * 1.4 * S, sz * S); ctx.fillStyle = bs.fill; ctx.fill(); if (bs.line) { ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.stroke(); } ctx.restore(); } }
+        workedStone(ctx, 0, 0, sz * 1.4 * S, sz * S, jr.f()); ctx.restore(); } }
     else if (kind === "sconce") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, 0); ctx.stroke(); keyFeature && keyFeature({ type: "sconce", x: 0.5, y: 0.12, d: 3 }); }
     else if (kind === "brazier") keyFeature && keyFeature({ type: "brazier", x: 0.5, y: 0.5 });
     else if (kind === "drop") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, 0); ctx.moveTo(0, S); ctx.lineTo(S, S); ctx.stroke(); keyFeature && keyFeature({ type: "drop", x: 0, y: -0.5, d: 1, ft: 10 }); }
