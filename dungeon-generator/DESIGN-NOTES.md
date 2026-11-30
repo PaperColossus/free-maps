@@ -150,7 +150,7 @@ Each type picks one of several plans, then varies sizes, shapes, door types and 
 - Rivers may not swallow a room: each room keeps at least 40% of its floor dry.
 - Room numbers in altar and treasure rooms sit toward the entrance, leaving the far end for the altar or chests.
 
-## Level changes within rooms (spec, not yet built)
+## Level changes within rooms (phases 1 and 2 built)
 
 ### Research
 
@@ -200,4 +200,17 @@ Each type picks one of several plans, then varies sizes, shapes, door types and 
 2. **Phase 2: galleries** (feature 6). Medium. A new overhead drawing layer (dashed), a stair inside the room, supports, and group hooks.
 3. **Phase 3: chasms and walkways** (features 7, 8). Medium. Reuses river crossings and their checks.
 4. **Phase 4: upper-level links** (feature 9). Large, and optional: it changes the room graph and every reachability check. Recommended only after 1-3 are settled.
+
+### Built (phases 1 and 2)
+
+- **All in `addElevation`**, seeded separately, so the Elevation setting never changes the layout. Lots doubles each chance. One height per room (pits and chimneys aside), and every shape keeps clear of doorways, niches, stairs, water, furnishings and the room number.
+- **Raised platforms**: rectangular ones in the middle of plain rooms 5 squares or more across (a square of floor left all round), with step lines on every side or on the sides facing doors; round ones in round rooms, and under the statue, font, braziers or well at the heart of a hub, with steps in rings all round.
+- **Sunken floors**: an inset rectangle or circle drawn as a closed ledge (ticks inward, a faint shade inside) with a square-wide flight cut through the side nearest a door. Plain rooms, and courts and hubs with nothing at their centre.
+- **Terraces**: one or two rises across plain rooms 6 or more squares long, on grid lines, rising away from the room's doors, each with a flight through its middle.
+- **Ramps**: about a third of the flights placed in halls become sloped passages (three chevrons pointing down the slope).
+- **Pits and chimneys**: rare (2.5% per kind per room, 5% on Lots), on a square with floor all round it, well clear of doors. A pit is dark with a rough rim (round in caves); a chimney is a dashed circle with a cross.
+- **Galleries**: one or two squares deep along chosen walls, drawn as the room's floor in shade with a dashed edge. Basilica naves get galleries over both aisles (the nave's column rows sit on the edge and hold them up); great halls a minstrels' gallery over the way in; library stacks a gallery round three or four walls; cloistered courts an upper walk over the cloister; large plain rooms (6 or more squares) one wall, two facing walls or three. Galleries without columns under them get columns on the edge every two squares. Every gallery has a two-square flight rising to its edge; symmetric rooms get a matching flight on each side.
+- **Drawing order**: heights on the floor first (platforms, rises, pits, the gallery shade), then furnishings, then anything overhead (gallery edges and chimneys, dashed), then height labels.
+- **Height labels**: a Look checkbox (off by default) prints "+5 ft", "+10 ft", "+15 ft" or "−5 ft" on raised and sunken areas, terrace tiers and galleries, placed clear of edges, furnishings and room numbers.
+- **Checks**: `tests/check-levels.js` (120 maps): every gallery has a flight; no edge crosses a doorway, a room number or a furnishing; pits keep clear of doors; symmetric maps match side for side; every map renders with labels on.
 

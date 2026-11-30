@@ -308,6 +308,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
         <label><input id="decor" type="checkbox" checked> Furnishings</label>
         <label><input id="showTitle" type="checkbox" checked> Title</label>
         <label><input id="grit" type="checkbox"> Cave grit</label>
+        <label><input id="heights" type="checkbox"> Height labels</label>
       </div>
     </fieldset>
 
@@ -1108,7 +1109,7 @@ const CLUSTERS = {
   } },
   basilica: { name: "Basilica", sym: true, gen(rng, sym) {
     const rows4 = rng.chance(0.35), Nw = odd(rows4 ? rng.int(9, 11) : rng.int(7, 9));
-    const N = Cn(Nw, 0, 2, { role: "narthex" }), V = Cn(Nw, -2, rng.int(8, 12), { role: "nave", cols: rows4 ? "rows4" : "rows2" });
+    const N = Cn(Nw, 0, 2, { role: "narthex" }), V = Cn(Nw, -2, rng.int(8, 12), { role: "nave", far: 3, cols: rows4 ? "rows4" : "rows2" });
     const rooms = [N, V], links = [{ a: 0, b: 1, door: rng.pick(["door", "arch"]) }];
     const add = (r, l) => { rooms.push(r); links.push({ ...l, b: rooms.length - 1 }); };
     // the east end: a round apse, a square chancel, or an apse with transept arms
@@ -2403,21 +2404,31 @@ function addElevation(map, o, axC) {
     || (map.lakes || []).some(l => l.blobs.some(b => inPoly(b, x, y))) || (map.wetNear && map.wetNear(x, y, rad + 0.1));
   const mirrorPts = pts => pts.map(([x, y]) => [2 * axC + 1 - x, y]);
   const twinOfRoom = r => r.twin ? rooms.find(q => q.id === r.twin) : null;
+  const mx = x => 2 * axC + 1 - x, mD = d => d === 0 ? 2 : d === 2 ? 0 : d;
+  const mirrorFeat = (f, roomId) => {
+    const m = { ...f, room: roomId, x: mx(f.x), pts: f.pts && mirrorPts(f.pts).reverse() };
+    if (f.front) m.front = f.front.map(([x0, y0, x1, y1]) => [mx(x0), y0, mx(x1), y1]);
+    if (f.edges) m.edges = f.edges.map(([x0, y0, x1, y1]) => [mx(x0), y0, mx(x1), y1]);
+    if (f.bands) m.bands = f.bands.map(([x, y, w, h]) => [mx(x + w), y, w, h]);
+    if (f.rings) m.rings = f.rings.map(mirrorPts);
+    if (f.hx !== undefined) m.hx = mx(f.hx);
+    if (f.d !== undefined) m.d = mD(f.d);
+    if (f.gap && f.pts) { const n = f.pts.length; m.gap = [n - 1 - f.gap[1], n - 1 - f.gap[0]]; } // the line is reversed, so its flight moves with it (the low side stays)
+    return m;
+  };
   const add = (f, room) => {
+    if (room && f.room === undefined) f.room = room.id;
     feats.push(f);
     if (axC === null || !room || !room.primary) return;
     const t = twinOfRoom(room); if (!t) return;
-    const m = { ...f, x: 2 * axC + 1 - f.x, pts: f.pts && mirrorPts(f.pts).reverse() };
-    if (f.front) m.front = f.front.map(([x0, y0, x1, y1]) => [2 * axC + 1 - x0, y0, 2 * axC + 1 - x1, y1]);
-    if (f.d !== undefined) m.d = f.d === 0 ? 2 : f.d === 2 ? 0 : f.d;
-    feats.push(m);
+    feats.push(mirrorFeat(f, t.id));
   };
   for (const r of rooms) {
     if (axC !== null && r.mirror && r.twin) continue; // gets its twin's
     const t = r.shape.type;
     // ---- daises ----
     if ((t === "rect" || t === "roundrect" || (t === "chamfer" && r.shape.c === 1) || t === "apse") && !r.shape.hole && Math.min(r.w, r.h) >= 5
-      && ((r.role === "great" && r.daisEnd) || (!r.role && rng.chance(lots ? 0.45 : 0.22)))) {
+      && ((r.role === "great" && r.daisEnd) || (!r.role && rng.chance(lots ? 0.3 : 0.14)))) {
       if (t === "apse") { // the curved end becomes a raised half-round
         const sd = r.shape.side, [nx, ny] = DIRS[sd], span = nx ? r.h : r.w, R = span / 2, along = nx ? r.w : r.h;
         if (axC !== null && r.axis && nx !== 0) continue;
@@ -2486,6 +2497,231 @@ function addElevation(map, o, axC) {
       }
     }
   }
+  // ---- heights within rooms: platforms, sunken floors, terraces, galleries, pits and chimneys ----
+  // Drawn after the conventions of floor plans: a rise is a firm line with ticks on the low side (or step lines on a
+  // platform), anything overhead (a gallery) is dashed, a void is dark. Every raised or sunken area has a way up or down.
+  const doorMids = map.doors.map(d => d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]);
+  const nearDoor = (x, y, rad) => doorMids.some(([a, b]) => Math.hypot(a - x, b - y) < rad);
+  const occupied = (x, y, pad) => feats.some(f => {
+    if (f.type === "stairs") return x > f.x - pad && x < f.x + 1 + pad && y > f.y - pad && y < f.y + 1 + pad;
+    if (f.type === "flight") { const [dx, dy] = DIRS[f.d]; for (let k = 0; k < f.len; k++) if (Math.abs(x - f.x - dx * k) < 0.5 + pad && Math.abs(y - f.y - dy * k) < 0.5 + pad) return true; return false; }
+    if (f.pts || f.bands || f.type === "rubble" || f.type === "chimney") return false;
+    if (f.w !== undefined && f.h !== undefined) return Math.abs(x - f.x) < f.w / 2 + pad && Math.abs(y - f.y) < f.h / 2 + pad;
+    const rad = f.type === "pool" ? f.r : f.type === "pit" ? 0.5 : f.type === "statue" ? 0.35 : f.type === "well" ? 0.36 : f.type === "font" ? 0.45 : 0.22;
+    return Math.hypot(x - f.x, y - f.y) < rad + pad;
+  }) || (map.lakes || []).some(l => l.blobs.some(b => inPoly(b, x, y))) || (map.wetNear && map.wetNear(x, y, pad + 0.1));
+  const hasHeight = r => feats.some(f => f.room === r.id && (f.type === "dais" || f.type === "ledge" || f.type === "gallery"));
+  const inHeight = (x, y) => feats.some(f => (f.type === "dais" || (f.type === "ledge" && f.closed)) && inPoly(f.pts, x, y));
+  const segDist = (px, py, [x0, y0, x1, y1]) => { const vx = x1 - x0, vy = y1 - y0, l2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((px - x0) * vx + (py - y0) * vy) / l2)); return Math.hypot(px - x0 - vx * t, py - y0 - vy * t); };
+  // a spot for a height label inside a shape, clear of things and the room number
+  const anchorIn = (r, inside, x0, y0, x1, y1, avoidEdges) => {
+    const c = [];
+    for (let y = y0 + 0.4; y <= y1 - 0.4; y += 0.25) for (let x = x0 + 0.6; x <= x1 - 0.6; x += 0.25) {
+      if (!inside(x, y) || !inside(x - 0.55, y) || !inside(x + 0.55, y) || !inside(x, y - 0.3) || !inside(x, y + 0.3) || !inRoom(r, x, y)) continue;
+      if (Math.hypot(x - r.lx, y - r.ly) < 1.1 || occupied(x, y, 0.3) || nearDoor(x, y, 0.9)) continue;
+      if (avoidEdges && avoidEdges.some(e => segDist(x, y, e) < 0.35)) continue;
+      c.push([x, y, Math.min(x - x0, x1 - x) + Math.min(y - y0, y1 - y)]);
+    }
+    c.sort((a, b) => a[2] - b[2]);
+    return c[0] ? [c[0][0], c[0][1]] : null;
+  };
+  const ringPts = (cx, cy, rd, n = 40) => { const p = []; for (let k = 0; k <= n; k++) { const a = k / n * Math.PI * 2; p.push([cx + Math.cos(a) * rd, cy + Math.sin(a) * rd]); } return p; };
+  // a closed rise as a ledge line (0.25 apart) with ticks inside and a square-wide flight cut through it at `gapAt`
+  const closedLedge = (pts, gapAt) => {
+    const dense = [];
+    for (let i = 0; i < pts.length - 1; i++) { const [ax, ay] = pts[i], [bx, by] = pts[i + 1], n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / 0.25)); for (let k = 0; k < n; k++) dense.push([ax + (bx - ax) * k / n, ay + (by - ay) * k / n]); }
+    dense.push(dense[0]);
+    let g0 = 0, best = Infinity; dense.forEach(([x, y], i) => { const dd = Math.hypot(x - gapAt[0], y - gapAt[1]); if (dd < best && i + 4 < dense.length) { best = dd; g0 = i; } });
+    g0 = Math.max(0, g0 - 2);
+    const [x0, y0] = dense[0], [x1, y1] = dense[1], l = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / l, ny = (x1 - x0) / l;
+    const low = inPoly(dense, (x0 + x1) / 2 + nx * 0.1, (y0 + y1) / 2 + ny * 0.1) ? 1 : -1;
+    return { pts: dense, gap: [g0, g0 + 4], low, closed: true };
+  };
+  const plain = r => !r.role && !r.shape.pool && !r.shape.hole && r.shape.type !== "cave";
+  const rectish = r => ["rect", "roundrect"].includes(r.shape.type) || (r.shape.type === "chamfer" && r.shape.c === 1);
+  const roundish = r => ["circle", "quatrefoil", "hex"].includes(r.shape.type) && !r.shape.pool && !r.shape.hole;
+  const chance = p => rng.chance(Math.min(0.95, p * (lots ? 2 : 1)));
+  const axisOK = r => axC === null || !r.axis || Math.abs(r.x + r.w / 2 - (axC + 0.5)) < 0.01; // axis rooms only take centred shapes
+  const roomsInOrder = rooms.filter(r => !(axC !== null && r.mirror && r.twin));
+  for (const r of roomsInOrder) {
+    if (hasHeight(r) || !axisOK(r)) continue;
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, mn = Math.min(r.w, r.h);
+    // ---- galleries: a walk one or two squares deep along some walls, overhead (dashed), reached by a flight ----
+    let g = null;
+    if (r.shape.type === "rect") {
+      const sym = s => axC !== null && r.axis ? (s.includes(0) === s.includes(2)) : true;
+      const farGuess = () => { // the wall facing the room's first door
+        const dm = doorMids.find(([a, b]) => Math.abs(a - r.x) < 0.01 || Math.abs(a - r.x - r.w) < 0.01 || Math.abs(b - r.y) < 0.01 || Math.abs(b - r.y - r.h) < 0.01);
+        if (!dm) return 3; const dx = dm[0] - cx, dy = dm[1] - cy; return (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 0 : 2) : (dy > 0 ? 1 : 3)) + 2 & 3; };
+      const fl = r.far !== undefined ? r.far : farGuess();
+      if (r.role === "nave" && chance(0.5)) { const Wd = fl % 2 ? r.w : r.h; g = { sides: fl % 2 ? [0, 2] : [1, 3], d: Wd >= 7 && r.cols !== "rows4" ? 2 : 1, supports: false }; }
+      else if (r.role === "great" && mn >= 6 && chance(0.3)) g = { sides: [(fl + 2) % 4], d: mn >= 8 ? 2 : 1, supports: true }; // a minstrels' gallery over the way in
+      else if (r.role === "stacks" && mn >= 6 && chance(0.4)) { const e = (fl + 2) % 4, u = [0, 1, 2, 3].filter(s => s !== e); g = { sides: rng.chance(0.5) && sym(u) ? u : [0, 1, 2, 3], d: 1, supports: true }; }
+      else if (r.role === "court" && r.centre === "cloister" && chance(0.35)) g = { sides: [0, 1, 2, 3], d: 1, supports: false };
+      else if (plain(r) && mn >= 6 && chance(0.05)) {
+        const s0 = rng.int(0, 3), opts = [[s0], [s0, (s0 + 2) % 4], [s0, (s0 + 1) % 4, (s0 + 3) % 4]].filter(sym);
+        if (opts.length) g = { sides: rng.pick(opts), d: mn >= 9 ? 2 : 1, supports: true };
+      }
+      if (g && !sym(g.sides)) g = null;
+    }
+    if (g) {
+      const { d } = g, has = s => g.sides.includes(s);
+      const bands = g.sides.map(s => s === 3 ? [r.x, r.y, r.w, d] : s === 1 ? [r.x, r.y + r.h - d, r.w, d] : s === 2 ? [r.x, r.y, d, r.h] : [r.x + r.w - d, r.y, d, r.h]);
+      const edges = g.sides.map(s => {
+        if (s % 2) { const y = s === 3 ? r.y + d : r.y + r.h - d; return [has(2) ? r.x + d : r.x, y, has(0) ? r.x + r.w - d : r.x + r.w, y]; }
+        const x = s === 2 ? r.x + d : r.x + r.w - d; return [x, has(3) ? r.y + d : r.y, x, has(1) ? r.y + r.h - d : r.y + r.h];
+      });
+      const inBand = (x, y) => bands.some(([bx, by, bw, bh]) => x >= bx && x <= bx + bw && y >= by && y <= by + bh);
+      let ok = !edges.some(e => segDist(r.lx, r.ly, e) < 0.6);
+      // the way up: a two-square flight against the gallery's edge, rising toward it
+      const flights = [];
+      if (ok) {
+        const cand = [];
+        for (const s of g.sides) {
+          const [ex0, ey0, ex1, ey1] = edges[g.sides.indexOf(s)], horiz = s % 2 === 1, dn = (s + 2) % 4, [ddx, ddy] = DIRS[dn];
+          const a = horiz ? ex0 : ey0, b = horiz ? ex1 : ey1;
+          for (const u of [a + 0.5, a + 1.5, b - 0.5, b - 1.5, a + 2.5, b - 2.5]) {
+            const x = horiz ? u : ex0 + ddx * 0.5, y = horiz ? ey0 + ddy * 0.5 : u; // centre of the top square
+            const cells = [[x, y], [x + ddx, y + ddy]];
+            if (cells.some(([px, py]) => !inRoom(r, px, py) || !map.floorAt(px, py) || inBand(px, py) || nearDoor(px, py, 1.3) || Math.hypot(px - r.lx, py - r.ly) < 1.2)) continue;
+            if (cells.some(([px, py]) => [[-0.45, -0.45], [0.45, -0.45], [0.45, 0.45], [-0.45, 0.45], [0, 0]].some(([ox, oy]) => occupied(px + ox, py + oy, 0.05)))) continue;
+            cand.push({ type: "flight", x, y, d: dn, len: 2 });
+          }
+        }
+        const f1 = cand[0];
+        if (f1) {
+          flights.push(f1);
+          if (axC !== null && r.axis && Math.abs(mx(f1.x) - f1.x) > 0.01) { // keep an axis room symmetric: the same flight on the other side
+            const f2 = { ...f1, x: mx(f1.x), d: mD(f1.d) }, [ddx, ddy] = DIRS[f2.d];
+            if ([[f2.x, f2.y], [f2.x + ddx, f2.y + ddy]].some(([px, py]) => occupied(px, py, 0.4) || nearDoor(px, py, 1.3))) flights.length = 0; else flights.push(f2);
+          }
+        }
+        ok = flights.length > 0;
+      }
+      if (ok) {
+        const an = anchorIn(r, inBand, r.x, r.y, r.x + r.w, r.y + r.h, edges);
+        add({ type: "gallery", x: cx, y: cy, bands, edges, z: 15, h: "+15 ft", hx: an && an[0], hy: an && an[1] }, r);
+        for (const f of flights) add({ ...f, room: r.id }, r);
+        if (g.supports) for (const [x0, y0, x1, y1] of edges) { // columns hold the gallery up, every two squares and at its corners
+          const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L;
+          for (let t = 1; t < L - 0.5; t += 2) {
+            const px = x0 + ux * t, py = y0 + uy * t;
+            if (occupied(px, py, 0.25) || nearDoor(px, py, 1.1) || Math.hypot(px - r.lx, py - r.ly) < 0.8 || feats.some(f => f.type === "column" && Math.hypot(f.x - px, f.y - py) < 0.6)) continue;
+            add({ type: "column", x: px, y: py, room: r.id }, r);
+          }
+        }
+        continue;
+      }
+    }
+    // ---- a raised platform in the middle of the room, steps on its sides ----
+    const hubCentre = r.role === "hub" && ["statue", "font", "braziers", "well"].includes(r.centre);
+    if ((plain(r) && ((rectish(r) && mn >= 5) || (roundish(r) && mn >= 7)) && chance(0.08)) || (hubCentre && chance(0.4))) {
+      if (roundish(r) || hubCentre) {
+        const rd = hubCentre ? (r.centre === "braziers" ? 1.9 : 1.35) : Math.min(2.2, mn / 2 - 1.6);
+        const ccx = cx, ccy = cy, ld = Math.hypot(r.lx - ccx, r.ly - ccy);
+        const edge = ringPts(ccx, ccy, rd);
+        if (rd >= 1.2 && !(ld > rd - 0.7 && ld < rd + 0.6) && !edge.some(([x, y]) => occupied(x, y, 0.1) || nearDoor(x, y, 1.2))) {
+          const an = anchorIn(r, (x, y) => Math.hypot(x - ccx, y - ccy) < rd - 0.5, ccx - rd, ccy - rd, ccx + rd, ccy + rd); // inside the step rings
+          add({ type: "dais", x: ccx, y: ccy, pts: orient(edge.slice(0, -1)), front: [], rings: [ringPts(ccx, ccy, rd - 0.18), ringPts(ccx, ccy, rd - 0.36)], z: 5, h: "+5 ft", hx: an && an[0], hy: an && an[1] }, r);
+          continue;
+        }
+      } else {
+        let pw = Math.min(5, r.w - 2), ph = Math.min(4, r.h - 2); if ((r.w - pw) % 2) pw--; if ((r.h - ph) % 2) ph--; // at least a square of floor all round
+        if (pw >= 3 && ph >= 2) {
+          const x0 = r.x + (r.w - pw) / 2, y0 = r.y + (r.h - ph) / 2, x1 = x0 + pw, y1 = y0 + ph;
+          let clear = true;
+          for (let y = y0 - 0.3; y <= y1 + 0.3 && clear; y += 0.25) for (let x = x0 - 0.3; x <= x1 + 0.3 && clear; x += 0.25) if (occupied(x, y, 0.05) || nearDoor(x, y, 0.8)) clear = false;
+          if (clear) {
+            const front = []; // steps on every side, or on the sides that face doors
+            const facing = [3, 0, 1, 2].filter(s => doorMids.some(([mx2, my2]) => s === 3 ? my2 < y0 - 0.5 && mx2 > x0 - 2 && mx2 < x1 + 2 : s === 1 ? my2 > y1 + 0.5 && mx2 > x0 - 2 && mx2 < x1 + 2 : s === 2 ? mx2 < x0 - 0.5 && my2 > y0 - 2 && my2 < y1 + 2 : mx2 > x1 + 0.5 && my2 > y0 - 2 && my2 < y1 + 2));
+            const stepSides = rng.chance(0.5) || !facing.length || (axC !== null && r.axis) ? [0, 1, 2, 3] : facing;
+            for (const s of stepSides) for (const off of [0.18, 0.36]) {
+              if (s === 3) front.push([x0 + 0.3, y0 + off, x1 - 0.3, y0 + off]); else if (s === 1) front.push([x0 + 0.3, y1 - off, x1 - 0.3, y1 - off]);
+              else if (s === 2) front.push([x0 + off, y0 + 0.3, x0 + off, y1 - 0.3]); else front.push([x1 - off, y0 + 0.3, x1 - off, y1 - 0.3]);
+            }
+            const an = anchorIn(r, (x, y) => x > x0 + 0.45 && x < x1 - 0.45 && y > y0 + 0.45 && y < y1 - 0.45, x0, y0, x1, y1);
+            add({ type: "dais", x: (x0 + x1) / 2, y: (y0 + y1) / 2, pts: orient([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]), front, z: 5, h: "+5 ft", hx: an && an[0], hy: an && an[1] }, r);
+            continue;
+          }
+        }
+      }
+    }
+    // ---- a sunken floor: a pool surround, a ritual circle, a sunken court ----
+    const sunkHost = (plain(r) && ((rectish(r) && mn >= 5) || (roundish(r) && mn >= 7))) || (["court", "hub"].includes(r.role) && (r.centre || "none") === "none" && !r.shape.pool);
+    if (sunkHost && chance(r.role ? 0.5 : 0.08)) {
+      let shape;
+      if (roundish(r)) { const rd = Math.min(r.w, r.h) / 2 - 1.6; if (rd >= 1.5) shape = { pts: ringPts(cx, cy, rd, 28), inside: (x, y) => Math.hypot(x - cx, y - cy) < rd - 0.3, box: [cx - rd, cy - rd, cx + rd, cy + rd] }; }
+      else { const m = mn >= 8 ? 2 : 1, x0 = r.x + m, y0 = r.y + m, x1 = r.x + r.w - m, y1 = r.y + r.h - m;
+        if (x1 - x0 >= 3 && y1 - y0 >= 3) shape = { pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], inside: (x, y) => x > x0 + 0.3 && x < x1 - 0.3 && y > y0 + 0.3 && y < y1 - 0.3, box: [x0, y0, x1, y1] }; }
+      if (shape) {
+        const [bx0, by0, bx1, by1] = shape.box;
+        // the way down faces the nearest door (on the axis in symmetric rooms)
+        const dm = doorMids.filter(([a, b]) => inRoom(r, a + Math.sign(cx - a) * 0.3, b + Math.sign(cy - b) * 0.3)).sort((p, q) => Math.hypot(p[0] - cx, p[1] - cy) - Math.hypot(q[0] - cx, q[1] - cy))[0] || [cx, by0 - 1];
+        let gx = dm[0], gy = dm[1];
+        if (axC !== null && r.axis) gx = cx;
+        const L = closedLedge(shape.pts, [Math.max(bx0 + 0.6, Math.min(bx1 - 0.6, gx)), Math.max(by0, Math.min(by1, gy))]);
+        const ld = shape.pts.length > 6 ? Math.abs(Math.hypot(r.lx - cx, r.ly - cy) - (bx1 - bx0) / 2) : Math.min(...[[bx0, by0, bx1, by0], [bx1, by0, bx1, by1], [bx1, by1, bx0, by1], [bx0, by1, bx0, by0]].map(e => segDist(r.lx, r.ly, e)));
+        if (ld > 0.6 && !L.pts.some(([x, y]) => occupied(x, y, 0.12) || nearDoor(x, y, 0.8))) {
+          const an = anchorIn(r, shape.inside, bx0, by0, bx1, by1);
+          add({ type: "ledge", x: cx, y: cy, ...L, sunk: true, z: -5, h: "\u22125 ft", hx: an && an[0], hy: an && an[1] }, r);
+          continue;
+        }
+      }
+    }
+    // ---- terraces: one or two rises across a long room, climbing away from its main door ----
+    if (plain(r) && r.shape.type === "rect" && Math.max(r.w, r.h) >= 6 && mn >= 3 && chance(0.1)) {
+      const alongX = r.w > r.h; // the rises cross the long axis
+      if (axC !== null && r.axis && alongX) continue;
+      const Llen = alongX ? r.w : r.h, base = alongX ? r.x : r.y;
+      const dIn = doorMids.map(([a, b]) => alongX ? a - r.x : b - r.y), lowAtStart = dIn.filter(v => v < Llen / 2).length >= dIn.filter(v => v >= Llen / 2).length;
+      const k = Llen >= 9 && rng.chance(0.5) ? 2 : 1, rises = [];
+      const targets = k === 1 ? [Math.round(Llen / 2)] : [Math.round(Llen / 3), Math.round(2 * Llen / 3)];
+      for (const t0 of targets) {
+        let done = false;
+        for (const dt of [0, 1, -1]) {
+          const c = base + t0 + dt; if (c < base + 2 || c > base + Llen - 2 || rises.some(q => Math.abs(q.c - c) < 2)) continue;
+          const pts = [], span = alongX ? [r.y, r.y + r.h] : [r.x, r.x + r.w];
+          for (let s = span[0]; s <= span[1] + 1e-9; s += 0.25) pts.push(alongX ? [c, s] : [s, c]);
+          const line = alongX ? [c, span[0], c, span[1]] : [span[0], c, span[1], c];
+          if (segDist(r.lx, r.ly, line) < 0.7 || nearDoor(...pts[0], 1.0) || nearDoor(...pts[pts.length - 1], 1.0) || pts.some(([x, y]) => occupied(x, y, 0.12))) continue;
+          const g0 = Math.max(1, Math.round(pts.length / 2) - 2);
+          // ticks on the low side: toward the start of the room if the door is there
+          const [x0, y0] = pts[0], [x1, y1] = pts[1], l = Math.hypot(x1 - x0, y1 - y0), nx = -(y1 - y0) / l, ny = (x1 - x0) / l;
+          const towardStart = alongX ? nx < 0 : ny < 0, low = (towardStart === lowAtStart) ? 1 : -1;
+          rises.push({ c, pts, g0, low }); done = true; break;
+        }
+        if (!done) break;
+      }
+      if (rises.length === k) {
+        rises.sort((a, b) => lowAtStart ? a.c - b.c : b.c - a.c);
+        rises.forEach((q, i) => {
+          const hiFrom = lowAtStart ? q.c : (i + 1 < rises.length ? rises[i + 1].c : base), hiTo = lowAtStart ? (i + 1 < rises.length ? rises[i + 1].c : base + Llen) : q.c;
+          const lo = Math.min(hiFrom, hiTo), hi = Math.max(hiFrom, hiTo);
+          const an = alongX ? anchorIn(r, (x, y) => x > lo + 0.3 && x < hi - 0.3, lo, r.y, hi, r.y + r.h) : anchorIn(r, (x, y) => y > lo + 0.3 && y < hi - 0.3, r.x, lo, r.x + r.w, hi);
+          add({ type: "ledge", x: cx, y: cy, pts: q.pts, gap: [q.g0, q.g0 + 4], low: q.low, terrace: true, z: 5 * (i + 1), h: "+" + 5 * (i + 1) + " ft", hx: an && an[0], hy: an && an[1] }, r);
+        });
+        continue;
+      }
+    }
+  }
+  // ---- pits (a drop to the level below) and chimneys (a shaft up), in plain rooms and caves ----
+  for (const r of roomsInOrder) {
+    if (r.role || r.shape.pool || r.shape.hole || r.w * r.h < 25) continue;
+    for (const kind of ["pit", "chimney"]) {
+      if (!chance(0.025)) continue; // each is another way off the level, so they stay rare
+      const cand = [];
+      for (let y = r.y + 1; y < r.y + r.h - 1; y++) for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+        let all = true; for (let dy = -1; dy <= 1 && all; dy++) for (let dx = -1; dx <= 1; dx++) if (at(x + dx, y + dy) !== r.id || !inRoom(r, x + dx + 0.5, y + dy + 0.5)) { all = false; break; }
+        const px = x + 0.5, py = y + 0.5;
+        if (!all || nearDoor(px, py, 1.8) || Math.hypot(px - r.lx, py - r.ly) < 1.4 || occupied(px, py, 0.55) || inHeight(px, py) || (axC !== null && r.axis && Math.abs(px - (axC + 0.5)) > 0.01)) continue;
+        if (feats.some(f => f.type === "ledge" && f.room === r.id && f.pts.some(([a, b]) => Math.hypot(a - px, b - py) < 0.9))) continue;
+        cand.push([px, py]);
+      }
+      if (!cand.length) continue;
+      const [px, py] = rng.pick(cand);
+      add(kind === "pit" ? { type: "pit", x: px, y: py, round: r.shape.type === "cave", room: r.id } : { type: "chimney", x: px, y: py, r: 0.42, room: r.id }, r);
+    }
+  }
   // ---- steps in halls ----
   const exitCells = new Set((map.exits || []).flatMap(e => e.cells || []));
   const straight = [];
@@ -2507,8 +2743,9 @@ function addElevation(map, o, axC) {
   for (const [x, y, d] of straight) {
     if (placed.length >= want) break;
     if (placed.some(([px, py]) => Math.hypot(px - x, py - y) < 5) || busy(x + 0.5, y + 0.5, 0.4)) continue;
-    placed.push([x, y]); feats.push({ type: "steps", x, y, d });
-    if (axC !== null) { const mx2 = 2 * axC - x; if (mx2 !== x && at(mx2, y) === -1) feats.push({ type: "steps", x: mx2, y, d: d === 0 ? 2 : d === 2 ? 0 : d }); }
+    const type = rng.chance(0.35) ? "ramp" : "steps"; // a sloped passage instead of a flight, now and then
+    placed.push([x, y]); feats.push({ type, x, y, d });
+    if (axC !== null) { const mx2 = 2 * axC - x; if (mx2 !== x && at(mx2, y) === -1) feats.push({ type, x: mx2, y, d: d === 0 ? 2 : d === 2 ? 0 : d }); }
   }
 }
 
@@ -3870,8 +4107,11 @@ function renderMap(canvas, map, st, S) {
       }
       ctx.clip(keep, "evenodd");
     }
-    for (const f of map.features) {
-      if (!st.decor && !["key", "dais", "ledge", "steps"].includes(f.type)) continue; // elevation is part of the layout
+    // Three passes: heights on the floor (platforms, rises, pits, the shade under galleries), then furnishings,
+    // then whatever is overhead (gallery edges, chimneys) and the height labels.
+    const LAYOUT = new Set(["key", "dais", "ledge", "steps", "ramp", "flight", "pit", "chimney", "gallery"]); // part of the layout: drawn even without furnishings
+    const FLOOR = new Set(["dais", "ledge", "steps", "ramp", "flight", "pit"]);
+    const drawFeature = f => {
       if (f.type === "column") {
         ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.2, 0, Math.PI * 2);
         ctx.fillStyle = st.walls === "stone" ? pal.wallFill : pal.ink; ctx.fill();
@@ -3921,16 +4161,49 @@ function renderMap(canvas, map, st, S) {
           if (f.type === "chest") { ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(x0 + w / 2, y0 + h / 2, S * 0.045, 0, Math.PI * 2); ctx.fill(); }
           if (f.type === "altar") { ctx.fillStyle = pal.ink; for (const t of [0.2, 0.8]) { ctx.beginPath(); ctx.arc(long ? x0 + w * t : x0 + w / 2, long ? y0 + h / 2 : y0 + h * t, S * 0.045, 0, Math.PI * 2); ctx.fill(); } }
         }
+      } else if (f.type === "flight") { // stairs within the level, f.len squares long, narrowing down the flight (toward d)
+        const [dx, dy] = DIRS[f.d], x0 = Math.min(f.x, f.x + dx * (f.len - 1)) - 0.5, y0 = Math.min(f.y, f.y + dy * (f.len - 1)) - 0.5;
+        const wq = dx ? f.len : 1, hq = dy ? f.len : 1, ins = 0.1;
+        ctx.fillStyle = pal.floor; ctx.fillRect((x0 + ins) * S, (y0 + ins) * S, (wq - 2 * ins) * S, (hq - 2 * ins) * S);
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03); ctx.lineCap = "butt";
+        ctx.strokeRect((x0 + ins) * S, (y0 + ins) * S, (wq - 2 * ins) * S, (hq - 2 * ins) * S);
+        ctx.beginPath();
+        const n = 4 * f.len + 1;
+        for (let k = 0; k < n; k++) {
+          const u = k / (n - 1), along = ins + 0.08 + u * (f.len - 2 * ins - 0.16), pinch = ins + 0.06 + 0.2 * u; // u = 0 at the top
+          if (dx) { const lx = dx > 0 ? x0 + along : x0 + wq - along; ctx.moveTo(lx * S, (y0 + pinch) * S); ctx.lineTo(lx * S, (y0 + 1 - pinch) * S); }
+          else { const ly = dy > 0 ? y0 + along : y0 + hq - along; ctx.moveTo((x0 + pinch) * S, ly * S); ctx.lineTo((x0 + 1 - pinch) * S, ly * S); }
+        }
+        ctx.stroke();
+      } else if (f.type === "ramp") { // a sloped passage: chevrons pointing down the slope
+        const x = f.x * S, y = f.y * S, [dx, dy] = DIRS[f.d], px2 = -dy, py2 = dx;
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.beginPath();
+        for (const t of [-0.22, 0.02, 0.26]) { const tx = x + S * (0.5 + dx * t), ty = y + S * (0.5 + dy * t);
+          ctx.moveTo(tx - dx * S * 0.16 + px2 * S * 0.28, ty - dy * S * 0.16 + py2 * S * 0.28); ctx.lineTo(tx, ty); ctx.lineTo(tx - dx * S * 0.16 - px2 * S * 0.28, ty - dy * S * 0.16 - py2 * S * 0.28); }
+        ctx.stroke(); ctx.lineCap = "butt"; ctx.lineJoin = "miter";
+      } else if (f.type === "pit") { // an open drop to the level below: dark, with a rough rim
+        const jr = RNG(map.seed + "|pit|" + f.x + "," + f.y), pp = new Path2D();
+        for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2, rr2 = f.round ? 0.42 + jr.range(-0.05, 0.05) : 0.4 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) * (0.95 + jr.range(-0.04, 0.04));
+          const rad = f.round ? rr2 : Math.min(rr2, 0.52); const px = (f.x + Math.cos(a) * rad) * S, py = (f.y + Math.sin(a) * rad) * S; k ? pp.lineTo(px, py) : pp.moveTo(px, py); }
+        pp.closePath();
+        ctx.fillStyle = pal.ink; ctx.globalAlpha = 0.85; ctx.fill(pp); ctx.globalAlpha = 1;
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04); ctx.lineJoin = "round"; ctx.stroke(pp); ctx.lineJoin = "miter";
+      } else if (f.type === "gallery") { // the floor under a gallery lies in its shade
+        ctx.fillStyle = pal.shadow; ctx.beginPath();
+        for (const [x, y, w, h] of f.bands) ctx.rect(x * S, y * S, w * S, h * S);
+        ctx.fill();
       } else if (f.type === "dais") {
         const pp = new Path2D(); tracePoly(pp, f.pts, S);
         ctx.fillStyle = pal.floorAlt; ctx.fill(pp);
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.lineJoin = "miter"; ctx.stroke(pp);
         ctx.lineWidth = Math.max(1, S * 0.025); ctx.beginPath();
         for (const [x0, y0, x1, y1] of f.front) { ctx.moveTo(x0 * S, y0 * S); ctx.lineTo(x1 * S, y1 * S); }
+        for (const ring of f.rings || []) ring.forEach(([x, y], k) => k ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S));
         ctx.stroke();
       } else if (f.type === "ledge") {
         // the rise: a firm line, ticks on the low side, carved steps through the gap
         const pts = f.pts, [g0, g1] = f.gap;
+        if (f.sunk) { const pp = new Path2D(); tracePoly(pp, pts, S); ctx.fillStyle = pal.shadow; ctx.fill(pp); } // a sunken floor reads a shade lower
         ctx.strokeStyle = pal.ink; ctx.lineCap = "round"; ctx.lineJoin = "round";
         ctx.lineWidth = Math.max(1.2, S * 0.045); ctx.beginPath();
         for (const [a, b] of [[0, g0], [g1, pts.length - 1]]) { ctx.moveTo(pts[a][0] * S, pts[a][1] * S); for (let k = a + 1; k <= b; k++) ctx.lineTo(pts[k][0] * S, pts[k][1] * S); }
@@ -4046,6 +4319,24 @@ function renderMap(canvas, map, st, S) {
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.stroke();
         ctx.beginPath(); ctx.arc(x, y, S * 0.22, 0, Math.PI * 2); ctx.fillStyle = pal.ink; ctx.globalAlpha = 0.75; ctx.fill(); ctx.globalAlpha = 1;
       }
+    };
+    const shown = f => st.decor || LAYOUT.has(f.type);
+    for (const f of map.features) if (FLOOR.has(f.type) || f.type === "gallery") { if (shown(f)) drawFeature(f); }
+    for (const f of map.features) if (!FLOOR.has(f.type) && f.type !== "gallery" && f.type !== "chimney" && shown(f)) drawFeature(f);
+    // overhead: drawn dashed, as plans show anything above the floor you stand on
+    ctx.strokeStyle = pal.ink; ctx.lineCap = "butt"; ctx.setLineDash([S * 0.22, S * 0.14]);
+    for (const f of map.features) {
+      if (f.type === "gallery") { ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); for (const [x0, y0, x1, y1] of f.edges) { ctx.moveTo(x0 * S, y0 * S); ctx.lineTo(x1 * S, y1 * S); } ctx.stroke(); }
+      else if (f.type === "chimney") { ctx.lineWidth = Math.max(1, S * 0.04); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]); ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.beginPath(); const q = f.r * 0.45; ctx.moveTo((f.x - q) * S, (f.y - q) * S); ctx.lineTo((f.x + q) * S, (f.y + q) * S); ctx.moveTo((f.x + q) * S, (f.y - q) * S); ctx.lineTo((f.x - q) * S, (f.y + q) * S); ctx.stroke(); ctx.setLineDash([S * 0.22, S * 0.14]); }
+    }
+    ctx.setLineDash([]);
+    if (st.heights) { // spot heights, in feet above or below the level's floor
+      ctx.font = `italic 600 ${Math.max(8, S * 0.3)}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+      for (const f of map.features) if (f.h && f.hx !== undefined && f.hx !== null) {
+        ctx.lineWidth = S * 0.1; ctx.strokeStyle = pal.floor; ctx.strokeText(f.h, f.hx * S, f.hy * S); ctx.fillStyle = pal.ink; ctx.fillText(f.h, f.hx * S, f.hy * S);
+      }
+      ctx.lineJoin = "miter";
     }
     ctx.restore();
   }
@@ -4272,7 +4563,7 @@ function renderMap(canvas, map, st, S) {
    ================================================================ */
 const $ = id => document.getElementById(id);
 const layoutIds = ["seed", "rooms", "layout", "symmetry", "paths", "mix", "hallMin", "hallMax", "hallShape", "minSize", "maxSize", "shapes", "clusters", "niches", "water", "river", "elevation", "entrances", "loops", "doors"];
-const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit"];
+const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights"];
 const SEED_WORDS = ["moss", "ember", "salt", "rook", "veil", "brass", "cinder", "hollow", "lark", "ossuary", "marrow", "tallow", "wick", "flint", "gloam", "barrow", "quill", "rust"];
 let map = null;
 
@@ -4300,7 +4591,7 @@ function lookOpts() {
     walls: $("walls").value, weight: +$("weight").value, floor: $("floor").value, grid: $("grid").value,
     outside: $("outside").value, depth: +$("depth").value,
     cluster: +$("cluster").value / 100, strokeGap: +$("strokeGap").value / 100, palette: $("palette").value,
-    shadow: $("shadow").value, light: +$("light").value, shadowLen: +$("shadowLen").value, numbers: $("numbers").checked, decor: $("decor").checked, title: $("showTitle").checked, grit: $("grit").checked
+    shadow: $("shadow").value, light: +$("light").value, shadowLen: +$("shadowLen").value, numbers: $("numbers").checked, decor: $("decor").checked, title: $("showTitle").checked, grit: $("grit").checked, heights: $("heights").checked
   };
 }
 function syncOutputs() {
