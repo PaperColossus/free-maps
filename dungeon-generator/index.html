@@ -5690,16 +5690,27 @@ function renderMap(canvas, map, st, S) {
       for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) { const a2 = pts[i], b2 = pts[(i + 1) % pts.length], L = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]); if (L < 1e-6) continue; segs.push([a2, b2, L, total]); total += L; }
       if (!segs.length) return;
       const at2 = t => { t = Math.max(0, Math.min(total, t)); for (const [a2, b2, L, s0] of segs) if (t <= s0 + L + 1e-9) { const u = (t - s0) / L; return [a2[0] + (b2[0] - a2[0]) * u, a2[1] + (b2[1] - a2[1]) * u, Math.atan2(b2[1] - a2[1], b2[0] - a2[0])]; } const [a2, b2] = segs[segs.length - 1]; return [b2[0], b2[1], Math.atan2(b2[1] - a2[1], b2[0] - a2[0])]; };
-      const lo = closed ? 0 : thick / 2, hi = closed ? total : total - thick / 2; // run ends are left to the corner blocks
+      const lo = closed ? 0 : hgt / 2 + joint / 2, hi = closed ? total : total - hgt / 2 - joint / 2; // the ends are left to the corner blocks
       let t = closed ? sr.range(0, 1) * thick : lo;
       while (t < hi - 0.01) {
         let len = thick * (sr.chance(0.2) ? sr.range(0.7, 1.1) : sr.range(1.4, 2.8));
         if (hi - (t + len) < thick * 0.6) len = hi - t; // no sliver at the end
+        if (len < thick * 0.35 && t > lo) break; // too short a stretch for another stone
         const [px, py, ang] = at2(t + len / 2); block(px, py, ang, len, hgt);
         t += len;
       }
     };
-    for (const ring of outlineRings) layStones(ring, true, T, inner);
+    // each ring is split at its corners into stretches laid end to end between the corner blocks, so no stone is laid
+    // across a corner (it would be turned to one side and leave the other bare); a ring with no corners goes round
+    const isCorner = (ring, i) => { const n = ring.length, [px, py] = ring[(i - 1 + n) % n], [x, y] = ring[i], [nx, ny] = ring[(i + 1) % n];
+      let d = Math.abs(Math.atan2(ny - y, nx - x) - Math.atan2(y - py, x - px)); if (d > Math.PI) d = 2 * Math.PI - d; return d > 0.5; };
+    for (const ring of outlineRings) {
+      const n = ring.length, cs = []; for (let i = 0; i < n; i++) if (isCorner(ring, i)) cs.push(i);
+      if (!cs.length) { layStones(ring, true, T, inner); continue; }
+      for (let k = 0; k < cs.length; k++) { const s0 = cs[k], s1 = cs[(k + 1) % cs.length], pts = [];
+        for (let i = s0; ; i = (i + 1) % n) { pts.push(ring[i]); if (i === s1 && pts.length > 1) break; }
+        layStones(pts, false, T, inner); }
+    }
     for (const [x0, y0, x1, y1, wm] of runs) layStones([[x0, y0], [x1, y1]], false, T * (wm || 1), T * (wm || 1) - 2 * edgeSq);
     // squarer blocks at the corners of the outline and at both ends of every inner wall (where walls meet)
     const corner = (x, y, ang, sz) => block(x, y, ang, sz + joint, sz);
