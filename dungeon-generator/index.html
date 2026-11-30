@@ -2407,6 +2407,7 @@ function generate(o) {
   if (SYM !== "none") mirrorDecor(map, AX - ox);
   addElevation(map, o, SYM !== "none" ? AX - ox : null);
   addRuin(map, o, rooms[0] ? rooms[0].id : 1);
+  addDrops(map, o, rooms[0] ? rooms[0].id : 1);
   addZones(map, o);
   map.title = dungeonName(o.seed);
   return map;
@@ -3040,6 +3041,7 @@ function startCell(map, id) {
 function walkMap(map, start, reverse) {
   const { W, H, cells } = map, caves = new Set(map.rooms.filter(r => r.shape.type === "cave").map(r => r.id));
   const doorAt = new Map(map.doors.map(d => [d.o + d.x + "," + d.y, d]));
+  const dropAt = new Map((map.features || []).filter(f => f.type === "drop").map(f => { const [dx, dy] = DIRS[f.d]; return [Math.min(f.y * W + f.x, (f.y + dy) * W + f.x + dx) + ":" + Math.max(f.y * W + f.x, (f.y + dy) * W + f.x + dx), f]; }));
   const ok = i => cells[i] !== 0 && cells[i] !== -2 && !(map.wet && map.wet[i] === 1) && !(map.void && map.void[i] === 1) && !(map.blocked && map.blocked[i]);
   const seen = new Uint8Array(W * H); if (start < 0) return seen; seen[start] = 1; const q = [start];
   while (q.length) { const i = q.pop(), x = i % W, y = (i - x) / W;
@@ -3049,6 +3051,8 @@ function walkMap(map, start, reverse) {
       const open = a === b || (caves.has(a) && caves.has(b)) || (a === -1 && caves.has(b) && map.tunnels[i]) || (b === -1 && caves.has(a) && map.tunnels[j]) || !!door;
       if (!open) continue;
       if (door && door.dir !== undefined && (reverse ? (d + 2) % 4 : d) !== door.dir) continue; // the wrong way through a one-way door
+      const drop = dropAt.get(Math.min(i, j) + ":" + Math.max(i, j));
+      if (drop && (reverse ? (d + 2) % 4 : d) !== drop.d) continue; // a drop can be jumped down, not climbed
       seen[j] = 1; q.push(j); } }
   return seen;
 }
@@ -3204,6 +3208,42 @@ function addZones(map, o) {
     if (best && best[0] < Math.max(W, H) * 0.6) { zn.label = [best[1] + w / 2, best[2] + h / 2]; taken.push([best[1], best[2], best[1] + w, best[2] + h]); }
   }
   map.zones = zones;
+}
+
+/* Drops: a ledge across a hall, five feet or more, that can be jumped down but not climbed back up. Placed only where
+   a directed walk of the map still reaches every dry square from the entrance and the entrance from every one.
+   { type: "drop", x, y, d }: the drop lies on the far edge of square (x, y) in direction d, the way down. */
+function addDrops(map, o, firstId) {
+  const want = o.oneway === "lots" ? 2 : o.oneway === "some" ? 1 : 0; if (!want) return;
+  const rng = RNG(o.seed + "|drops"), { W, H, cells } = map, feats = map.features;
+  const at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
+  const s = startCell(map, firstId), banks = new Set(((map.river && map.river.banks) || []).map(([x, y]) => y * W + x));
+  const allBothWays = () => { const f = walkMap(map, s, false), r = walkMap(map, s, true);
+    for (let i = 0; i < cells.length; i++) if (cells[i] > 0 && !(map.wet && map.wet[i] === 1) && !(map.void && map.void[i] === 1) && !banks.has(i) && !(map.blocked && map.blocked[i]) && (!f[i] || !r[i])) return false; return true; };
+  const busy = (x, y) => feats.some(f => (f.type === "steps" || f.type === "ramp" || f.type === "cavein" || f.type === "drop") && Math.hypot(f.x - x, f.y - y) < 3);
+  const cand = [];
+  for (let y = 1; y < H - 2; y++) for (let x = 1; x < W - 2; x++) {
+    if (at(x, y) !== -1 || (map.wet && map.wet[y * W + x]) || (map.tunnels && map.tunnels[y * W + x])) continue;
+    for (const d of [0, 1]) { const [dx, dy] = DIRS[d], nx = x + dx, ny = y + dy;
+      if (at(nx, ny) !== -1 || (map.wet && map.wet[ny * W + nx]) || (map.tunnels && map.tunnels[ny * W + nx])) continue;
+      const straight = dx ? at(x, y - 1) !== -1 && at(x, y + 1) !== -1 && at(nx, y - 1) !== -1 && at(nx, y + 1) !== -1 && at(x, y - 1) <= 0 && at(x, y + 1) <= 0
+                          : at(x - 1, y) !== -1 && at(x + 1, y) !== -1 && at(x - 1, ny) !== -1 && at(x + 1, ny) !== -1 && at(x - 1, y) <= 0 && at(x + 1, y) <= 0;
+      if (!straight || busy(x, y)) continue;
+      if (map.doors.some(q => (q.o === "v" ? Math.hypot(q.x - x - 0.5, q.y + 0.5 - y - 0.5) : Math.hypot(q.x + 0.5 - x - 0.5, q.y - y - 0.5)) < 1.6)) continue;
+      cand.push([x, y, d]); }
+  }
+  let made = 0;
+  for (const [x, y, d0] of rng.shuffle(cand)) {
+    if (made >= want) break;
+    if (busy(x, y) || feats.some(f => f.type === "drop" && Math.hypot(f.x - x, f.y - y) < 8)) continue;
+    for (const d of rng.chance(0.5) ? [d0, d0 + 2] : [d0 + 2, d0]) {
+      const [dx, dy] = DIRS[d], fx = d >= 2 ? x + DIRS[d0][0] : x, fy = d >= 2 ? y + DIRS[d0][1] : y; // (fx, fy) is the high side
+      const f = { type: "drop", x: fx, y: fy, d, ft: rng.pick([5, 10, 10, 15]) };
+      feats.push(f);
+      if (allBothWays()) { made++; break; }
+      feats.pop();
+    }
+  }
 }
 
 /* Rivers: a meandering band of water across the whole map, cutting
@@ -4089,6 +4129,7 @@ function legendFor(map, st) {
   if (map.river || (map.lakes || []).length || (map.voids || []).some(v => v.kind === "flood")) add("water", "Water");
   if ((map.crossings || []).length || (map.voids || []).some(v => v.spans.length)) add("bridge", "Bridge");
   if (has("cavein")) add("cavein", "Cave-in (dig through or go round)");
+  if (has("drop")) add("drop", "Drop (jump down, no way back up)");
   if ((map.exits || []).length) add("exit", "Passage on");
   return items;
 }
@@ -4754,8 +4795,8 @@ function renderMap(canvas, map, st, S) {
     }
     // Three passes: heights on the floor (platforms, rises, pits, the shade under galleries), then furnishings,
     // then whatever is overhead (gallery edges, chimneys) and the height labels.
-    const LAYOUT = new Set(["key", "dais", "ledge", "steps", "ramp", "flight", "pit", "chimney", "gallery", "catwalk", "upper", "cavein"]); // part of the layout: drawn even without furnishings
-    const FLOOR = new Set(["dais", "ledge", "steps", "ramp", "flight", "pit", "crack"]);
+    const LAYOUT = new Set(["key", "dais", "ledge", "steps", "ramp", "flight", "pit", "chimney", "gallery", "catwalk", "upper", "cavein", "drop"]); // part of the layout: drawn even without furnishings
+    const FLOOR = new Set(["dais", "ledge", "steps", "ramp", "flight", "pit", "crack", "drop"]);
     const drawFeature = f => {
       if (f.type === "column") {
         ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.2, 0, Math.PI * 2);
@@ -4838,6 +4879,12 @@ function renderMap(canvas, map, st, S) {
         for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; ctx.moveTo((f.x + Math.cos(a) * 0.4) * S, (f.y + Math.sin(a) * 0.4) * S); ctx.lineTo((f.x + Math.cos(a) * 0.24) * S, (f.y + Math.sin(a) * 0.24) * S); }
         ctx.stroke(); ctx.globalAlpha = 1; ctx.restore();
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04); ctx.lineJoin = "round"; ctx.stroke(pp); ctx.lineJoin = "miter";
+      } else if (f.type === "drop") { // a ledge across the hall: firm edge, hachures on the low side, no steps
+        const [dx, dy] = DIRS[f.d], ex = f.x + (dx > 0 ? 1 : 0), ey = f.y + (dy > 0 ? 1 : 0), pts = [];
+        for (let t = 0; t <= 1.0001; t += 0.125) pts.push(dx ? [ex, f.y + t] : [f.x + t, ey]);
+        drawFeature({ type: "ledge", pts, low: (dx ? (dx > 0 ? -1 : 1) : (dy > 0 ? 1 : -1)) * (dx ? 1 : 1), gap: [pts.length - 1, pts.length - 1], terrace: true });
+        { ctx.font = `italic 600 ${Math.max(8, S * 0.26)}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = pal.ink;
+          ctx.fillText("\u2212" + f.ft + " ft", (f.x + 0.5 + dx * 1.05) * S, (f.y + 0.5 + dy * 1.05) * S); } // how far down, on the low side
       } else if (f.type === "cavein") { // a hall choked with fallen rock: a heap of stones filling the square
         const jr = RNG(map.seed + "|cavein|" + f.x + "," + f.y), cx = (f.x + 0.5) * S, cy = (f.y + 0.5) * S;
         const heap = new Path2D(); for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, rad = S * jr.range(0.5, 0.62); const px = cx + Math.cos(a) * rad, py = cy + Math.sin(a) * rad; k ? heap.lineTo(px, py) : heap.moveTo(px, py); } heap.closePath();
@@ -5364,6 +5411,7 @@ function renderMap(canvas, map, st, S) {
     else if (kind === "water" || kind === "bridge") { ctx.fillStyle = pal.water; ctx.fillRect(0, S * 0.2, S, S * 0.6); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.moveTo(0, S * 0.2); ctx.lineTo(S, S * 0.2); ctx.moveTo(0, S * 0.8); ctx.lineTo(S, S * 0.8); ctx.stroke();
       if (kind === "bridge") { ctx.fillStyle = pal.floor; ctx.fillRect(S * 0.3, 0, S * 0.4, S); ctx.lineWidth = Math.max(1, S * 0.02); ctx.beginPath(); for (let t = 0.15; t < 1; t += 0.17) { ctx.moveTo(S * 0.3, S * t); ctx.lineTo(S * 0.7, S * t); } ctx.stroke(); ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); ctx.moveTo(S * 0.3, 0); ctx.lineTo(S * 0.3, S); ctx.moveTo(S * 0.7, 0); ctx.lineTo(S * 0.7, S); ctx.stroke(); } }
     else if (kind === "cavein") keyFeature && keyFeature({ type: "cavein", x: 0, y: 0 });
+    else if (kind === "drop") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, 0); ctx.moveTo(0, S); ctx.lineTo(S, S); ctx.stroke(); keyFeature && keyFeature({ type: "drop", x: 0, y: -0.5, d: 1, ft: 10 }); }
     else if (kind === "exit") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.beginPath(); ctx.moveTo(S * 0.18, S * 0.5); ctx.lineTo(S * 0.82, S * 0.5); ctx.moveTo(S * 0.6, S * 0.3); ctx.lineTo(S * 0.82, S * 0.5); ctx.lineTo(S * 0.6, S * 0.7); ctx.stroke(); }
     ctx.restore();
   }
