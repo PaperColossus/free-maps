@@ -69,14 +69,14 @@ const { chromium } = require('playwright');
             if (ok) { seenAll[k] = 1; q.push(k); } } } }
       for (const v of m.voids || []) {
         out.voids[v.kind] = (out.voids[v.kind] || 0) + 1;
-        if (v.kind === 'chasm') for (const s of v.spans.length ? v.spans : [{ kind: 'none' }]) out.voids['chasm ' + s.kind] = (out.voids['chasm ' + s.kind] || 0) + 1;
+        if (v.kind === 'chasm') for (const s of v.spans.length ? v.spans : [{ kind: v.rift ? 'rift' : 'open gap' }]) out.voids['chasm ' + s.kind] = (out.voids['chasm ' + s.kind] || 0) + 1;
         { const r0 = m.rooms.find(r => r.id === v.room); for (let y = r0.y - 1; y <= r0.y + r0.h; y++) for (let x = r0.x - 1; x <= r0.x + r0.w; x++) { const j = y * m.W + x; if (m.cells[j] === r0.id && walkable(j) && !seenAll[j]) { note('unreachedDry', o.seed, v.room); y = 1e9; break; } } }
         const r = m.rooms.find(q => q.id === v.room), W = m.W, dry = [];
         for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) { const j = y * W + x; if (m.cells[j] === r.id && m.void[j] !== 1) dry.push(j); }
         const seen = new Set([dry[0]]), q = [dry[0]];
         while (q.length) { const j = q.pop(), x = j % W, y = (j - x) / W; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (y + dy) * W + x + dx; if (!seen.has(k) && m.cells[k] === r.id && m.void[k] !== 1) { seen.add(k); q.push(k); } } }
-        if (v.spans.length && seen.size !== dry.length) note('voidSplit', o.seed, v.room); // bridged voids keep the room in one piece
-        if (v.kind === 'chasm' && !v.spans.length) { // an open gap: how far round is it?
+        if ((v.spans.length || v.rift) && seen.size !== dry.length) note('voidSplit', o.seed, v.room); // bridged voids and rifts keep the room in one piece
+        if (v.kind === 'chasm' && !v.spans.length && !v.rift) { // an open gap: how far round is it?
           if (!v.gap || !v.gap.ft) note('gapNoWidth', o.seed, v.room);
           const partA = [...seen], dist = new Int32Array(W0 * H0).fill(-1), q2 = []; for (const j of partA) { dist[j] = 0; q2.push(j); }
           for (let qi = 0; qi < q2.length; qi++) { const j = q2[qi], x = j % W0, y = (j - x) / W0;

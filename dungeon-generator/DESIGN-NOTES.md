@@ -241,3 +241,11 @@ Rivers and chasms are crossed only where the map needs it, so open water and ope
 
 Built crossings are wooden or stone at even odds, cavern rivers a ford or a span; in symmetric maps a mirrored crossing takes the same kind.
 
+### Water and gaps that need no crossing
+
+- **Streams**: about three maps in ten with a river get a stream instead: in from one edge of the map and ending partway across in a sinkhole pool (a dark swallow-hole ringed by ripples), so it cuts nothing off and is crossed only where it happens to. Decided once per map, so retries cannot drift toward streams.
+- **Rifts**: about a fifth of chasms are rifts, a crack in from one wall that narrows to nothing partway across the room. The room stays in one piece round the tip, so a rift has no bridge.
+- **Scraps of bank**: where a river cuts a small doorless corner off a room or hall (at most a fifth of it, or three squares), that corner is left as dry bank across the water, reached by wading or a jump; no bridge is built for it. These squares are listed in `map.river.banks` and the reachability checks skip them.
+- **No walls in the water**: where a river runs through a room or hall it has broken the walls there. The wall layer is cut away inside the water near room and hall squares (the river outline drawn 0.06 square inside the banks), so no wall stands in the water while the banks through the rock keep their width.
+- **Checks**: `check-rivers.js` now requires every dry square of every room to be reached (except listed banks), and reports streams and banks; `check-levels.js` requires a rift to leave its room in one piece.
+
