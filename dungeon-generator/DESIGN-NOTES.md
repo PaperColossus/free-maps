@@ -262,7 +262,7 @@ Chosen for print first, with the data kept structured for a tabletop (VTT) expor
 - **Hand edits**: click a door on the map to cycle its type; edits are kept per layout.
 - **Light** (`addLights`): torch sconces on the walls of some built rooms, and `map.lights` listing sconces and braziers with a bright-light radius, for the VTT export to come.
 
-## Themes and furnished rooms (phases A and B built)
+## Themes and furnished rooms (all phases built)
 
 ### Research
 
@@ -375,4 +375,12 @@ Each theme is a profile over the existing generator: room shape mix, arrangement
 - Apses, octagons, crosses, rounds and quatrefoils; temples, basilicas, cloistered courts, libraries, cell blocks (monks' cells), hubs, crypts; doors and archways, columns in most empty halls, niches.
 - Purposes: chapels (altar, candelabras, lectern, pews), vestries (wardrobes of robes, chests, a washstand; beside a chapel or temple hall where they can be), bell towers (the bell drawn dashed overhead with its rope, a ladder up the wall; in squarish rooms), reliquaries (a relic on an altar between candelabras, chests of offerings, candle racks; deep), refectory and kitchen, dormitories, studies, priests' quarters, stores. Names: The Sunken Cathedral, Priory of the Silent Kings.
 - New symbols: bell, ladder.
+
+### Built (phase D: Mine and Sewer)
+
+- **Profile options added**: `layout` (a "shared walls" layout becomes halls, so there are tunnels), `hallShape`, `hallLonger`, `pits` and `chimneys` (more shafts), `floodBoost`, `tunnels` (how the tunnels are dressed), and `map.theme` for the renderer.
+- **Mine**: hewn chambers off long winding drifts; bunkhouses (barracks groups) and a payroll vault; Ruin at least 35%; four times the shafts, each with a windlass over it. Every tunnel carries rails (sleepers and two rails, crossing at junctions) and timber props every few squares on straight runs (a post at each wall, the cap beam drawn dashed overhead); ore carts stand on the tracks. Purposes: foreman's office (desk, strongbox, shelves, lantern), bunkhouse, mess and kitchen, tool store (racks, a workbench, crates), powder store (rows of kegs), sorting floor (picking benches, ore carts, spoil heaps), smithy, mule stalls, payroll treasury.
+- **Sewer**: mostly rectangular chambers on straight tunnels, no planned groups, flooded cisterns three times as likely, five times the shafts drawn as manholes with ladders up to the street. Every tunnel has a water channel down its middle with walkways either side; grates where channels meet; sluice gates across some straight runs. Purposes: junction chambers (a great floor grate, sometimes a ladder up), maintenance rooms (tool racks, workbench, crates, lantern), smugglers' holes (crates and kegs, a counting table, a lantern; deep), stores.
+- **New symbols**: ore cart, spoil heap, grate, windlass, manhole; rails and props, channels and sluice gates (in the key when the theme is on).
+- **Rooms keep their ways in clear**: furnishing now protects every way into a room, including where caves and tunnels open into it and where a doorway's own square is cut by a cave's curving wall. `check-furniture.js` cycles all eight themes and counts only routes that furniture itself breaks (a river may part a room).
 

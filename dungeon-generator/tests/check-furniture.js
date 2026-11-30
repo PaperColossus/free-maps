@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
     const out = { maps: 0, rooms: 0, purposes: {}, blockedLanes: 0, onWater: 0, outside: 0, examples: [] };
     const note = (k, s) => { out[k]++; if (out.examples.length < 6) out.examples.push(k + ' ' + s); };
     for (let i = 0; i < 90; i++) {
-      const o = layoutOpts(); Object.assign(o, { seed: 'fu-' + i, theme: ['classic', 'tomb', 'dwarven'][Math.floor(i / 3) % 3], rooms: [10, 18, 26][i % 3], furnish: ['normal', 'full', 'sparse'][i % 3], layout: ['mixed', 'shared', 'halls'][i % 3], symmetry: ['none', 'partial', 'full'][i % 3], river: i % 4 === 0 ? 'always' : 'none', shapes: ['some', 'many', 'rect'][i % 3] });
+      const o = layoutOpts(); Object.assign(o, { seed: 'fu-' + i, theme: Object.keys(THEMES)[Math.floor(i / 3) % Object.keys(THEMES).length], rooms: [10, 18, 26][i % 3], furnish: ['normal', 'full', 'sparse'][i % 3], layout: ['mixed', 'shared', 'halls'][i % 3], symmetry: ['none', 'partial', 'full'][i % 3], river: i % 4 === 0 ? 'always' : 'none', shapes: ['some', 'many', 'rect'][i % 3] });
       const m = generate(o); out.maps++;
       const W = m.W, at = (x, y) => m.cells[y * W + x];
       const solid = new Set();
@@ -28,10 +28,12 @@ const { chromium } = require('playwright');
         if (r.purpose === 'empty') continue; out.rooms++;
         const ds = m.doors.map(d => { const [a, c] = d.o === 'v' ? [[d.x - 1, d.y], [d.x, d.y]] : [[d.x, d.y - 1], [d.x, d.y]]; return at(...a) === r.id ? a : at(...c) === r.id ? c : null; }).filter(Boolean);
         if (ds.length < 2) continue;
-        const seen = new Set([ds[0].join(',')]), q = [ds[0]];
-        while (q.length) { const [x, y] = q.pop(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (x + dx) + ',' + (y + dy);
-          if (seen.has(k) || at(x + dx, y + dy) !== r.id || solid.has(k) || (m.wet && m.wet[(y + dy) * W + x + dx] === 1)) continue; seen.add(k); q.push([x + dx, y + dy]); } }
-        if (!ds.every(c => seen.has(c.join(',')))) note('blockedLanes', o.seed + ' room ' + r.num + ' ' + r.purpose);
+        const flood = (withFurniture) => { const seen = new Set([ds[0].join(',')]), q = [ds[0]];
+          while (q.length) { const [x, y] = q.pop(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (x + dx) + ',' + (y + dy);
+            if (seen.has(k) || at(x + dx, y + dy) !== r.id || (withFurniture && solid.has(k)) || (m.wet && m.wet[(y + dy) * W + x + dx] === 1) || (m.void && m.void[(y + dy) * W + x + dx] === 1)) continue; seen.add(k); q.push([x + dx, y + dy]); } }
+          return seen; };
+        const bare = flood(false), furnished = flood(true); // only routes the furniture itself breaks count (a river may part a room)
+        if (ds.some(c => bare.has(c.join(',')) && !furnished.has(c.join(',')))) note('blockedLanes', o.seed + ' room ' + r.num + ' ' + r.purpose);
       }
     }
     return JSON.stringify(out);
