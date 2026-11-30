@@ -214,6 +214,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
       <div class="row"><label for="water">Water</label>
         <div class="slide"><input id="water" type="range" min="0" max="100" value="20"><output for="water"></output></div>
       </div>
+      <div class="row"><label for="ruin">Ruin</label>
+        <div class="slide"><input id="ruin" type="range" min="0" max="100" value="25"><output for="ruin"></output></div>
+      </div>
       <div class="row"><label for="loops">Extra links</label>
         <div class="slide"><input id="loops" type="range" min="0" max="100" value="25"><output for="loops"></output></div>
       </div>
@@ -2401,6 +2404,7 @@ function generate(o) {
   map.lakes = addLakes(map, o.seed, o.water);
   if (SYM !== "none") mirrorDecor(map, AX - ox);
   addElevation(map, o, SYM !== "none" ? AX - ox : null);
+  addRuin(map, o, rooms[0] ? rooms[0].id : 1);
   map.title = dungeonName(o.seed);
   return map;
 }
@@ -3033,7 +3037,7 @@ function startCell(map, id) {
 function walkMap(map, start, reverse) {
   const { W, H, cells } = map, caves = new Set(map.rooms.filter(r => r.shape.type === "cave").map(r => r.id));
   const doorAt = new Map(map.doors.map(d => [d.o + d.x + "," + d.y, d]));
-  const ok = i => cells[i] !== 0 && cells[i] !== -2 && !(map.wet && map.wet[i] === 1) && !(map.void && map.void[i] === 1);
+  const ok = i => cells[i] !== 0 && cells[i] !== -2 && !(map.wet && map.wet[i] === 1) && !(map.void && map.void[i] === 1) && !(map.blocked && map.blocked[i]);
   const seen = new Uint8Array(W * H); if (start < 0) return seen; seen[start] = 1; const q = [start];
   while (q.length) { const i = q.pop(), x = i % W, y = (i - x) / W;
     for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d], nx = x + dx, ny = y + dy, j = ny * W + nx;
@@ -3081,6 +3085,71 @@ function dressDoors(map, o, firstId, axC) {
     d.dir = dir; d.type = kind; if (m && m !== d) { m.dir = mD(dir); m.type = kind; }
     if (allBothWays()) { made++; continue; }
     d.type = was[0]; delete d.dir; if (m && m !== d) { m.type = was[1]; delete m.dir; } // that would strand someone: put it back
+  }
+}
+
+/* Ruin: the dungeon's age. Cave-ins choke a square or two of hall with rubble (dig through, or go round: placed only
+   where every dry square stays reachable both ways without it), and dressing tells of time and use: cobwebs in
+   room corners, bones, cracks across the floor, and rubble heaped against the walls. Seeded on its own. */
+function addRuin(map, o, firstId) {
+  const amount = o.ruin || 0; if (amount <= 0) return;
+  const rng = RNG(o.seed + "|ruin"), { W, H, cells, rooms } = map, feats = map.features;
+  const at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
+  const doorMids = map.doors.map(d => d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]);
+  const nearDoor = (x, y, rad) => doorMids.some(([a, b]) => Math.hypot(a - x, b - y) < rad);
+  const busy = (x, y, rad) => feats.some(f => {
+    if (f.type === "stairs" || f.type === "steps" || f.type === "ramp") return Math.abs(x - f.x - 0.5) < 0.5 + rad && Math.abs(y - f.y - 0.5) < 0.5 + rad;
+    if (f.pts) return f.pts.some(([px, py]) => Math.hypot(px - x, py - y) < rad + 0.3) || (f.type === "dais" && inPoly(f.pts, x, y));
+    if (f.bands) return f.bands.some(([bx, by, bw, bh]) => x > bx - rad && x < bx + bw + rad && y > by - rad && y < by + bh + rad) && f.type !== "gallery";
+    if (f.w !== undefined) return Math.abs(x - f.x) < f.w / 2 + rad && Math.abs(y - f.y) < f.h / 2 + rad;
+    return Math.hypot(x - f.x, y - f.y) < rad + 0.3;
+  }) || (map.wetNear && map.wetNear(x, y, rad)) || (map.lakes || []).some(l => l.blobs.some(b => inPoly(b, x, y)));
+  const labelNear = (x, y, rad) => rooms.some(r => Math.hypot(r.lx - x, r.ly - y) < rad);
+  // ---- cave-ins ----
+  const blocked = new Uint8Array(W * H); map.blocked = blocked;
+  const s = startCell(map, firstId), banks = new Set(((map.river && map.river.banks) || []).map(([x, y]) => y * W + x));
+  const allBothWays = () => { const f = walkMap(map, s, false), r = walkMap(map, s, true);
+    for (let i = 0; i < cells.length; i++) if (cells[i] > 0 && !(map.wet && map.wet[i] === 1) && !(map.void && map.void[i] === 1) && !banks.has(i) && (!f[i] || !r[i])) return false; return true; };
+  const doorTouch = (x, y) => map.doors.some(d => d.o === "v" ? (d.y === y && (d.x === x || d.x === x + 1)) : (d.x === x && (d.y === y || d.y === y + 1)));
+  const cand = [];
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x;
+    if (cells[i] !== -1 || (map.wet && map.wet[i]) || (map.void && map.void[i]) || doorTouch(x, y) || busy(x + 0.5, y + 0.5, 0.3)) continue;
+    const ew = at(x - 1, y) === -1 && at(x + 1, y) === -1 && at(x, y - 1) !== -1 && at(x, y + 1) !== -1, ns = at(x, y - 1) === -1 && at(x, y + 1) === -1 && at(x - 1, y) !== -1 && at(x + 1, y) !== -1;
+    if (ew || ns) cand.push([x, y]); }
+  const want = Math.round(amount * 3 + rng.range(-0.4, 0.4));
+  let caveins = 0;
+  for (const [x, y] of rng.shuffle(cand)) {
+    if (caveins >= want) break;
+    if (feats.some(f => f.type === "cavein" && Math.hypot(f.x - x, f.y - y) < 6)) continue;
+    blocked[y * W + x] = 1;
+    if (allBothWays()) { feats.push({ type: "cavein", x, y, s: rng.f() }); caveins++; } else blocked[y * W + x] = 0;
+  }
+  // ---- dressing ----
+  for (const r of rooms) {
+    if (r.shape.type === "cave" && rng.chance(0.5)) continue;
+    // cobwebs in the room's corners
+    for (const [cx, cy, qx, qy] of [[r.x, r.y, 1, 1], [r.x + r.w, r.y, -1, 1], [r.x, r.y + r.h, 1, -1], [r.x + r.w, r.y + r.h, -1, -1]]) {
+      if (!rng.chance(amount * 0.22)) continue;
+      const R = rng.range(0.7, 1.15), px = cx + qx * R * 0.45, py = cy + qy * R * 0.45;
+      if (!inRoom(r, cx + qx * 0.15, cy + qy * 0.15) || !inRoom(r, px, py) || nearDoor(cx, cy, 1.6) || busy(px, py, 0.25) || labelNear(px, py, 0.9)) continue;
+      feats.push({ type: "web", x: cx, y: cy, qx, qy, r: R, s: rng.f() });
+    }
+    // bones, a crack, rubble against a wall
+    const spots = n => { const out = []; for (let k = 0; k < 20 && out.length < n; k++) { const x = r.x + rng.range(0.5, r.w - 0.5), y = r.y + rng.range(0.5, r.h - 0.5);
+      if (!inRoom(r, x, y) || at(Math.floor(x), Math.floor(y)) !== r.id || busy(x, y, 0.35) || nearDoor(x, y, 1.0) || labelNear(x, y, 0.8)) continue; out.push([x, y]); } return out; };
+    if (rng.chance(amount * 0.35)) for (const [x, y] of spots(1)) feats.push({ type: "bones", x, y, a: rng.range(0, Math.PI * 2), s: rng.f() });
+    if (rng.chance(amount * 0.3)) for (const [x, y] of spots(1)) { // a crack wandering across the floor
+      const pts = [[x, y]]; let a = rng.range(0, Math.PI * 2);
+      for (let k = 0; k < 10; k++) { a += rng.range(-0.6, 0.6); const [px, py] = pts[pts.length - 1], nx = px + Math.cos(a) * 0.22, ny = py + Math.sin(a) * 0.22; if (!inRoom(r, nx, ny) || busy(nx, ny, 0.05) || labelNear(nx, ny, 0.6)) break; pts.push([nx, ny]); }
+      if (pts.length >= 4) feats.push({ type: "crack", x, y, pts });
+    }
+    if (rng.chance(amount * 0.35)) { // rubble fallen from the walls
+      for (let k = 0; k < 12; k++) { const side = rng.int(0, 3), t = rng.range(0.6, (side % 2 ? r.w : r.h) - 0.6);
+        const x = side === 0 ? r.x + r.w - 0.3 : side === 2 ? r.x + 0.3 : r.x + t, y = side === 1 ? r.y + r.h - 0.3 : side === 3 ? r.y + 0.3 : r.y + t;
+        if (!inRoom(r, x, y) || busy(x, y, 0.3) || nearDoor(x, y, 1.2) || labelNear(x, y, 0.8)) continue;
+        for (let j = 0; j < 4; j++) feats.push({ type: "rubble", x: x + rng.range(-0.25, 0.25), y: y + rng.range(-0.25, 0.25), s: rng.f() });
+        break; }
+    }
   }
 }
 
@@ -3966,6 +4035,7 @@ function legendFor(map, st) {
   if ((map.voids || []).some(v => v.kind === "chasm")) add("chasm", "Chasm");
   if (map.river || (map.lakes || []).length || (map.voids || []).some(v => v.kind === "flood")) add("water", "Water");
   if ((map.crossings || []).length || (map.voids || []).some(v => v.spans.length)) add("bridge", "Bridge");
+  if (has("cavein")) add("cavein", "Cave-in (dig through or go round)");
   if ((map.exits || []).length) add("exit", "Passage on");
   return items;
 }
@@ -4622,8 +4692,8 @@ function renderMap(canvas, map, st, S) {
     }
     // Three passes: heights on the floor (platforms, rises, pits, the shade under galleries), then furnishings,
     // then whatever is overhead (gallery edges, chimneys) and the height labels.
-    const LAYOUT = new Set(["key", "dais", "ledge", "steps", "ramp", "flight", "pit", "chimney", "gallery", "catwalk", "upper"]); // part of the layout: drawn even without furnishings
-    const FLOOR = new Set(["dais", "ledge", "steps", "ramp", "flight", "pit"]);
+    const LAYOUT = new Set(["key", "dais", "ledge", "steps", "ramp", "flight", "pit", "chimney", "gallery", "catwalk", "upper", "cavein"]); // part of the layout: drawn even without furnishings
+    const FLOOR = new Set(["dais", "ledge", "steps", "ramp", "flight", "pit", "crack"]);
     const drawFeature = f => {
       if (f.type === "column") {
         ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.2, 0, Math.PI * 2);
@@ -4706,6 +4776,36 @@ function renderMap(canvas, map, st, S) {
         for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; ctx.moveTo((f.x + Math.cos(a) * 0.4) * S, (f.y + Math.sin(a) * 0.4) * S); ctx.lineTo((f.x + Math.cos(a) * 0.24) * S, (f.y + Math.sin(a) * 0.24) * S); }
         ctx.stroke(); ctx.globalAlpha = 1; ctx.restore();
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04); ctx.lineJoin = "round"; ctx.stroke(pp); ctx.lineJoin = "miter";
+      } else if (f.type === "cavein") { // a hall choked with fallen rock: a heap of stones filling the square
+        const jr = RNG(map.seed + "|cavein|" + f.x + "," + f.y), cx = (f.x + 0.5) * S, cy = (f.y + 0.5) * S;
+        const heap = new Path2D(); for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, rad = S * jr.range(0.5, 0.62); const px = cx + Math.cos(a) * rad, py = cy + Math.sin(a) * rad; k ? heap.lineTo(px, py) : heap.moveTo(px, py); } heap.closePath();
+        ctx.fillStyle = pal.floorAlt; ctx.fill(heap);
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03); ctx.lineJoin = "round"; ctx.fillStyle = pal.floor;
+        for (let k = 0; k < 11; k++) { const sx = cx + jr.range(-0.36, 0.36) * S, sy = cy + jr.range(-0.36, 0.36) * S, r0 = S * jr.range(0.07, 0.15); ctx.beginPath();
+          for (let a = 0; a < 6; a++) { const an = a / 6 * Math.PI * 2 + jr.f(), rd = r0 * jr.range(0.7, 1.2); a ? ctx.lineTo(sx + Math.cos(an) * rd, sy + Math.sin(an) * rd) : ctx.moveTo(sx + Math.cos(an) * rd, sy + Math.sin(an) * rd); } ctx.closePath(); ctx.fill(); ctx.stroke(); }
+        ctx.lineJoin = "miter";
+      } else if (f.type === "web") { // a cobweb across a corner: spokes from the corner, sagging threads between
+        const jr = RNG(map.seed + "|web|" + f.x + "," + f.y), cx = f.x * S, cy = f.y * S, n = 5;
+        ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.lineCap = "round"; ctx.beginPath();
+        const ang = k => (f.qx > 0 ? 0 : Math.PI) + (f.qx > 0 === f.qy > 0 ? 1 : -1) * (k / (n - 1)) * Math.PI / 2;
+        for (let k = 0; k < n; k++) { const a = ang(k); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * f.r * S, cy + Math.sin(a) * f.r * S); }
+        for (const t of [0.35, 0.62, 0.9]) for (let k = 0; k < n - 1; k++) { const a0 = ang(k), a1 = ang(k + 1), am = (a0 + a1) / 2, rr0 = f.r * t * S;
+          ctx.moveTo(cx + Math.cos(a0) * rr0, cy + Math.sin(a0) * rr0); ctx.quadraticCurveTo(cx + Math.cos(am) * rr0 * 0.82, cy + Math.sin(am) * rr0 * 0.82, cx + Math.cos(a1) * rr0, cy + Math.sin(a1) * rr0); }
+        ctx.stroke(); ctx.lineCap = "butt";
+      } else if (f.type === "bones") { // a skull and a pair of crossed bones
+        const cx = f.x * S, cy = f.y * S, u = S * 0.1;
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(f.a);
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.fillStyle = pal.floor; ctx.lineCap = "round";
+        for (const s2 of [-1, 1]) { ctx.beginPath(); ctx.moveTo(-u * 2.2, -u * 1.4 * s2); ctx.lineTo(u * 2.2, u * 1.4 * s2); ctx.stroke();
+          for (const e of [-1, 1]) { ctx.beginPath(); ctx.arc(e * u * 2.2, e * u * 1.4 * s2, u * 0.35, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); } }
+        ctx.beginPath(); ctx.arc(0, -u * 0.3, u * 1.1, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = pal.ink; for (const e of [-1, 1]) { ctx.beginPath(); ctx.arc(e * u * 0.42, -u * 0.35, u * 0.24, 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore(); ctx.lineCap = "butt";
+      } else if (f.type === "crack") { // a crack across the floor
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.7, S * 0.022); ctx.lineJoin = "round"; ctx.beginPath();
+        f.pts.forEach(([x, y], k) => k ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S)); ctx.stroke();
+        if (f.pts.length > 5) { const [bx, by] = f.pts[3], [ex, ey] = f.pts[5]; ctx.beginPath(); ctx.moveTo(bx * S, by * S); ctx.lineTo((bx + (ey - by) * 0.9) * S, (by - (ex - bx) * 0.9) * S); ctx.stroke(); }
+        ctx.lineJoin = "miter";
       } else if (f.type === "gallery" || f.type === "catwalk") { // the floor under a gallery or catwalk lies in its shade
         ctx.fillStyle = pal.shadow; ctx.beginPath();
         for (const [x, y, w, h] of f.bands) ctx.rect(x * S, y * S, w * S, h * S);
@@ -4850,7 +4950,8 @@ function renderMap(canvas, map, st, S) {
     const shown = f => st.decor || LAYOUT.has(f.type);
     const OVER = new Set(["gallery", "catwalk"]);
     for (const f of map.features) if (FLOOR.has(f.type) || OVER.has(f.type)) { if (shown(f)) drawFeature(f); }
-    for (const f of map.features) if (!FLOOR.has(f.type) && !OVER.has(f.type) && f.type !== "chimney" && f.type !== "upper" && shown(f)) drawFeature(f);
+    for (const f of map.features) if (f.type === "cavein") drawFeature(f);
+    for (const f of map.features) if (!FLOOR.has(f.type) && !OVER.has(f.type) && f.type !== "chimney" && f.type !== "upper" && f.type !== "cavein" && shown(f)) drawFeature(f);
     // overhead: drawn dashed, as plans show anything above the floor you stand on
     ctx.strokeStyle = pal.ink; ctx.lineCap = "butt"; ctx.setLineDash([S * 0.22, S * 0.14]);
     for (const f of map.features) {
@@ -5176,6 +5277,7 @@ function renderMap(canvas, map, st, S) {
     else if (kind === "chasm") { ctx.fillStyle = pal.chasm || "#1d1a17"; ctx.fillRect(0, S * 0.25, S, S * 0.5); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); ctx.moveTo(0, S * 0.25); ctx.lineTo(S, S * 0.25); ctx.moveTo(0, S * 0.75); ctx.lineTo(S, S * 0.75); ctx.stroke(); }
     else if (kind === "water" || kind === "bridge") { ctx.fillStyle = pal.water; ctx.fillRect(0, S * 0.2, S, S * 0.6); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.moveTo(0, S * 0.2); ctx.lineTo(S, S * 0.2); ctx.moveTo(0, S * 0.8); ctx.lineTo(S, S * 0.8); ctx.stroke();
       if (kind === "bridge") { ctx.fillStyle = pal.floor; ctx.fillRect(S * 0.3, 0, S * 0.4, S); ctx.lineWidth = Math.max(1, S * 0.02); ctx.beginPath(); for (let t = 0.15; t < 1; t += 0.17) { ctx.moveTo(S * 0.3, S * t); ctx.lineTo(S * 0.7, S * t); } ctx.stroke(); ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); ctx.moveTo(S * 0.3, 0); ctx.lineTo(S * 0.3, S); ctx.moveTo(S * 0.7, 0); ctx.lineTo(S * 0.7, S); ctx.stroke(); } }
+    else if (kind === "cavein") keyFeature && keyFeature({ type: "cavein", x: 0, y: 0 });
     else if (kind === "exit") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.beginPath(); ctx.moveTo(S * 0.18, S * 0.5); ctx.lineTo(S * 0.82, S * 0.5); ctx.moveTo(S * 0.6, S * 0.3); ctx.lineTo(S * 0.82, S * 0.5); ctx.lineTo(S * 0.6, S * 0.7); ctx.stroke(); }
     ctx.restore();
   }
@@ -5188,7 +5290,7 @@ function renderMap(canvas, map, st, S) {
    UI wiring
    ================================================================ */
 const $ = id => document.getElementById(id);
-const layoutIds = ["seed", "rooms", "layout", "symmetry", "paths", "mix", "hallMin", "hallMax", "hallShape", "minSize", "maxSize", "shapes", "clusters", "niches", "water", "river", "chasms", "elevation", "entrances", "loops", "doors", "oneway"];
+const layoutIds = ["seed", "rooms", "layout", "symmetry", "paths", "mix", "hallMin", "hallMax", "hallShape", "minSize", "maxSize", "shapes", "clusters", "niches", "water", "river", "chasms", "elevation", "entrances", "loops", "doors", "oneway", "ruin"];
 const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights", "mapKey"];
 const SEED_WORDS = ["moss", "ember", "salt", "rook", "veil", "brass", "cinder", "hollow", "lark", "ossuary", "marrow", "tallow", "wick", "flint", "gloam", "barrow", "quill", "rust"];
 let map = null;
@@ -5206,7 +5308,7 @@ function layoutOpts() {
     seed: $("seed").value.trim() || "dungeon",
     rooms: +$("rooms").value, layout: $("layout").value, mix: +$("mix").value / 100,
     hallMin, hallMax, hallShape: $("hallShape").value, minSize, maxSize,
-    loops: +$("loops").value / 100, doors: $("doors").value, oneway: $("oneway").value,
+    loops: +$("loops").value / 100, doors: $("doors").value, oneway: $("oneway").value, ruin: +$("ruin").value / 100,
     symmetry: $("symmetry").value, paths: $("paths").value,
     clusters: +$("clusters").value / 100, entrances: +$("entrances").value, river: $("river").value, chasms: $("chasms").value, elevation: $("elevation").value,
     shapes: $("shapes").value, niches: +$("niches").value / 100, water: +$("water").value / 100
@@ -5223,7 +5325,7 @@ function lookOpts() {
 function syncOutputs() {
   const sq = v => +(v / 100).toFixed(3) + " sq";
   const compass = v => ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"][Math.round(v / 22.5) % 16];
-  const fmt = { clusters: v => v + "%", niches: v => v + "%", water: v => v + "%", light: v => compass(+v) + " · " + v + "°", shadowLen: v => (+v).toFixed(2).replace(/0$/, "") + " sq", mix: v => v + "%", loops: v => v + "%", weight: v => v + "%", cluster: sq, strokeGap: sq, depth: v => v + " sq" };
+  const fmt = { ruin: v => v + "%", clusters: v => v + "%", niches: v => v + "%", water: v => v + "%", light: v => compass(+v) + " · " + v + "°", shadowLen: v => (+v).toFixed(2).replace(/0$/, "") + " sq", mix: v => v + "%", loops: v => v + "%", weight: v => v + "%", cluster: sq, strokeGap: sq, depth: v => v + " sq" };
   document.querySelectorAll("output[for]").forEach(out => { const id = out.htmlFor.value; const v = $(id).value; out.textContent = fmt[id] ? fmt[id](v) : v; });
   const lay = $("layout").value;
   $("mixRow").hidden = lay !== "mixed";
