@@ -2697,6 +2697,8 @@ function addElevation(map, o, axC) {
   // platform), anything overhead (a gallery) is dashed, a void is dark. Every raised or sunken area has a way up or down.
   const doorMids = map.doors.map(d => d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]);
   const nearDoor = (x, y, rad) => doorMids.some(([a, b]) => Math.hypot(a - x, b - y) < rad);
+  // in a doorway's lane: within reach of the doorway (either side of it) and in line with it
+  const inDoorLane = (x, y, reach = 2.3) => map.doors.some(d => d.o === "v" ? Math.abs(y - d.y - 0.5) < 0.45 && Math.abs(x - d.x) < reach : Math.abs(x - d.x - 0.5) < 0.45 && Math.abs(y - d.y) < reach);
   const occupied = (x, y, pad) => feats.some(f => {
     if (f.type === "stairs") return x > f.x - pad && x < f.x + 1 + pad && y > f.y - pad && y < f.y + 1 + pad;
     if (f.type === "flight") { const [dx, dy] = DIRS[f.d]; for (let k = 0; k < f.len; k++) if (Math.abs(x - f.x - dx * k) < 0.5 + pad && Math.abs(y - f.y - dy * k) < 0.5 + pad) return true; return false; }
@@ -2800,7 +2802,11 @@ function addElevation(map, o, axC) {
         for (const f of flights) add({ ...f, room: r.id }, r);
         if (g.supports) for (const [x0, y0, x1, y1] of edges) { // columns hold the gallery up, every two squares and at its corners
           const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L;
-          for (let t = 1; t < L - 0.5; t += 2) {
+          // the room's own columns already stand under this edge: they hold it up
+          if (feats.some(f => f.type === "column" && Math.abs((f.x - x0) * uy - (f.y - y0) * ux) < 0.3 && (f.x - x0) * ux + (f.y - y0) * uy > -0.3 && (f.x - x0) * ux + (f.y - y0) * uy < L + 0.3)) continue;
+          const lay = colonnade(0, L, { ks: [1, 1.5, 2], ss: [2, 3], bad: t => (nearDoor(x0 + ux * t, y0 + uy * t, 1.1) || inDoorLane(x0 + ux * t, y0 + uy * t) ? 1 : 0) }); // equal bays along the gallery's edge
+          for (const t of lay ? lay.pos : []) {
+            if (inDoorLane(x0 + ux * t, y0 + uy * t)) continue;
             const px = x0 + ux * t, py = y0 + uy * t;
             if (occupied(px, py, 0.25) || nearDoor(px, py, 1.1) || Math.hypot(px - r.lx, py - r.ly) < 0.8 || feats.some(f => f.type === "column" && Math.hypot(f.x - px, f.y - py) < 0.6)) continue;
             add({ type: "column", x: px, y: py, room: r.id }, r);
@@ -3328,6 +3334,7 @@ function addRuin(map, o, firstId) {
     const es = run.edges.slice(start, start + len);
     const mids = es.map(([x, y]) => run.o === "v" ? [x, y + 0.5] : [x + 0.5, y]);
     if (mids.some(([mx, my]) => nearDoor(mx, my, 1.6) || busy(mx, my, 0.45) || feats.some(q => q.type === "breach" && Math.hypot(q.x - mx, q.y - my) < 5))) continue;
+    if (mids.some(([mx, my]) => feats.some(q => q.type === "column" && (run.o === "h" ? Math.abs(q.x - mx) < 0.5 && Math.abs(q.y - my) < 2.3 : Math.abs(q.y - my) < 0.5 && Math.abs(q.x - mx) < 2.3)))) continue; // never onto a column
     pairsDone.add(run.pair);
     for (const [x, y] of es) map.doors.push({ o: run.o, x, y, type: "breach" });
     const [x0, y0] = es[0], horiz = run.o === "h";
@@ -3812,6 +3819,36 @@ function addRails(map) {
   map.rails = { dirs, ends, rooms: railRooms };
 }
 
+/* Columns in a row from a to b (squares, along one axis), as classical builders set them out: equal bays, the same
+   setback from both ends (within tol, for a row that stops short of a dais), every column on the grid (on a grid line,
+   or mid-square where the setback is a half). Spacing near o.spacing (2 by default) from o.ss; setback from o.ks.
+   o.bad(pos) counts the doorways a column at pos would stand in front of; a layout that faces a door onto a column
+   is taken only when there is no other. Returns { pos: [...], bad } or null. */
+function colonnade(a, b, o = {}) {
+  const span = b - a, pref = o.spacing || 2, tol = o.tol || 0, ks = o.ks || [1, 1.5, 2], ss = o.ss || [2, 3], kPref = o.k !== undefined ? o.k : ks[0];
+  let best = null;
+  for (const k of ks) for (const s of ss) for (const kEnd of [k, k + 0.5, k - 0.5, k + 1, k - 1]) {
+    if (kEnd < 0.5 || Math.abs(kEnd - k) > tol + 1e-9) continue;
+    const inner = span - k - kEnd, n = inner / s; if (inner < -1e-9 || Math.abs(n - Math.round(n)) > 1e-6) continue;
+    const pos = []; for (let i = 0; i <= Math.round(n); i++) pos.push(a + k + i * s);
+    if (o.min && pos.length < o.min) continue;
+    const bad = o.bad ? pos.reduce((t, p) => t + o.bad(p), 0) : 0;
+    const score = bad * 10 + Math.abs(s - pref) * 1.5 + Math.abs(k - kPref) + Math.abs(kEnd - k) * 2 - pos.length * 0.05;
+    if (!best || score < best.score) best = { pos, bad, score };
+  }
+  return best;
+}
+// Evenly round a ring of n columns, turned so that every doorway faces a gap between two columns.
+// ringFit picks the count too (from ns): the one whose gaps best meet the doorways, the first on a tie.
+function ringFit(ns, doorAngles) { let best = null; for (const n of ns) { const off = ringTurn(n, doorAngles), gap = ringGap(n, off, doorAngles); if (!best || gap > best.gap + 0.05) best = { n, off, gap }; } return best; }
+function ringGap(n, off, doorAngles) { return doorAngles.length ? Math.min(...doorAngles.map(a => { let m = Infinity; for (let i = 0; i < n; i++) m = Math.min(m, Math.abs(((a - off - i / n * Math.PI * 2) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI)); return m; })) : 1; }
+function ringTurn(n, doorAngles) {
+  let best = 0, bestGap = -1;
+  for (const off of [0, Math.PI / n]) { const gap = doorAngles.length ? Math.min(...doorAngles.map(a => { let m = Infinity; for (let i = 0; i < n; i++) { let d = Math.abs(((a - off - i / n * Math.PI * 2) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI); m = Math.min(m, d); } return m; })) : 1;
+    if (gap > bestGap + 1e-9) { bestGap = gap; best = off; } }
+  return best;
+}
+
 /* ================================================================
    Furnishings: stairs, columns, rubble. Seeded separately so they
    don't disturb the layout.
@@ -3856,6 +3893,13 @@ function furnish(map, seed, o = {}) {
   const placed = []; // rectangles already used by role furnishings
   const doorMids = r => doors.map(d => d.o === "v" ? [d.x, d.y + 0.5, d] : [d.x + 0.5, d.y, d]).filter(([, , d]) => {
     const a = d.o === "v" ? [at(d.x - 1, d.y), at(d.x, d.y)] : [at(d.x, d.y - 1), at(d.x, d.y)]; return a.includes(r.id); });
+  // doorways into r with the way in (mx, my: the doorway's middle; nx, ny: pointing into the room)
+  const doorsIn = r => doorMids(r).map(([mx, my, d]) => { const own = at(d.x, d.y) === r.id; return [mx, my, d.o === "v" ? (own ? 1 : -1) : 0, d.o === "h" ? (own ? 1 : -1) : 0]; });
+  // how many doorways (px, py) stands in front of: in the approach, reach squares in from the doorway and a square wide
+  const facesDoor = (r, px, py, reach = 2.3, half = 0.45) => doorsIn(r).filter(([mx, my, nx, ny]) => { const a = (px - mx) * nx + (py - my) * ny, c = Math.abs((px - mx) * -ny + (py - my) * nx); return a > -0.3 && a < reach && c < half; }).length;
+  const doorCost = (r, px, py) => facesDoor(r, px, py) + facesDoor(r, px, py, 2.3, 0.9) * 0.1; // in the doorway's lane, or (a little) at its jamb
+  const voidNear = (px, py) => !!(map.wetNear && map.wetNear(px, py, 0.3)) || feats.some(st => st.type === "stairs" && Math.abs(px - st.x - 0.5) < 0.85 && Math.abs(py - st.y - 0.5) < 0.85); // water, a chasm or stairs under a column
+  const doorAngles = r => { const cx = r.x + r.w / 2, cy = r.y + r.h / 2; return doorsIn(r).map(([mx, my]) => Math.atan2(my - cy, mx - cx)); };
   const farOf = r => {
     if (r.far !== undefined) return r.far;
     const dm = doorMids(r)[0]; if (!dm) return 3;
@@ -3885,18 +3929,22 @@ function furnish(map, seed, o = {}) {
     switch (r.role) {
       case "great": case "nave": case "gallery": {
         const plan = r.cols || (r.role === "gallery" ? "none" : "rows2"), stop = r.daisEnd ? 2.6 : r.role === "great" || r.altar ? 2.2 : 1.2, mids = doorMids(r);
-        const ok = (px, py) => Math.hypot(px - r.lx, py - r.ly) > 0.8 && inRoom(r, px, py) && mids.every(([a, b]) => Math.hypot(a - px, b - py) > 1.1);
-        const col = (u, v, type = "column") => { const [px, py] = at2(u, v); if (ok(px, py)) feats.push({ type, x: px, y: py }); };
+        const ok = (px, py) => Math.hypot(px - r.lx, py - r.ly) > 0.8 && inRoom(r, px, py) && mids.every(([a, b]) => Math.hypot(a - px, b - py) > 1.1) && !facesDoor(r, px, py) && !voidNear(px, py);
+        // Rows are set out in equal bays (colonnade) and mirrored across the hall's long axis: a column that would stand in
+        // a doorway's approach or on the room number goes with its partner across the hall, so the rows stay matched.
+        const row = (us, vs, type = "column") => { for (const u of us) { const pts = vs.map(v => at2(u, v)); if (pts.every(([px, py]) => ok(px, py))) for (const [px, py] of pts) feats.push({ type, x: px, y: py }); } };
+        const badAt = vs => u => vs.reduce((s, v) => s + doorCost(r, ...at2(u, v)), 0);
+        const naveEnd = stop > 1.2 ? farU - stop + 1 : farU; // the rows stop short of the dais or altar; a plain hall's run the full length
         if (plan === "rows2" || plan === "rows4") {
           const inset = Wd >= 7 ? 2 : 1, vs = plan === "rows4" && Wd >= 9 ? [-Wd / 2 + 1, -Wd / 2 + 3, Wd / 2 - 3, Wd / 2 - 1] : [-Wd / 2 + inset, Wd / 2 - inset];
-          for (let u = -L / 2 + 2; u <= farU - stop; u += 2) for (const v of vs) col(u, v);
+          const lay = colonnade(-L / 2, naveEnd, { ks: [2, 1.5, 1], ss: [2, 3], tol: stop > 1.2 ? 0.5 : 0, bad: badAt(vs) }); if (lay) row(lay.pos, vs);
         } else if (plan === "ring") {
-          for (let u = -L / 2 + 1; u <= farU - 1; u += 2) for (const v of [-Wd / 2 + 1, Wd / 2 - 1]) col(u, v);
-          for (let v = -Wd / 2 + 3; v <= Wd / 2 - 3; v += 2) for (const u of [-L / 2 + 1, farU - 1]) col(u, v);
+          const vs = [-Wd / 2 + 1, Wd / 2 - 1], us = colonnade(-L / 2, farU, { ks: [1], ss: [2, 3], bad: badAt(vs) }), cross = colonnade(-Wd / 2, Wd / 2, { ks: [1], ss: [2, 3], bad: v => doorCost(r, ...at2(-L / 2 + 1, v)) + doorCost(r, ...at2(farU - 1, v)) });
+          if (us && cross) { row(us.pos, vs); const inner = cross.pos.slice(1, -1); for (const v of inner) { const pts = [at2(-L / 2 + 1, v), at2(farU - 1, v), at2(-L / 2 + 1, -v), at2(farU - 1, -v)]; if (pts.every(([px, py]) => ok(px, py))) for (const [px, py] of pts.slice(0, v === 0 ? 2 : 4)) if (!feats.some(f => f.type === "column" && Math.hypot(f.x - px, f.y - py) < 0.1)) feats.push({ type: "column", x: px, y: py }); } }
         } else if (plan === "pilasters") { // engaged columns down both long walls
-          for (let u = -L / 2 + 1.5; u <= farU - 1; u += 2) for (const v of [-Wd / 2 + 0.3, Wd / 2 - 0.3]) col(u, v);
+          const vs = [-Wd / 2 + 0.3, Wd / 2 - 0.3], lay = colonnade(-L / 2, farU, { ks: [1.5, 1, 2], ss: [2, 3], bad: badAt(vs) }); if (lay) row(lay.pos, vs);
         } else if (plan === "statues" || plan === "braziers") {
-          for (let u = -L / 2 + 2; u <= farU - stop; u += 2.5) for (const v of [-Wd / 2 + 0.75, Wd / 2 - 0.75]) col(u, v, plan === "statues" ? "statue" : "brazier");
+          const vs = [-Wd / 2 + 0.75, Wd / 2 - 0.75], lay = colonnade(-L / 2, naveEnd, { ks: [2, 1.5], ss: [3, 2], spacing: 2.5, tol: 0.5, bad: badAt(vs) }); if (lay) row(lay.pos, vs, plan === "statues" ? "statue" : "brazier");
         }
         if (r.altar) { // a hall that ends in a dais: the altar stands on it
           const [px, py] = at2(farU - 0.8, 0);
@@ -3973,15 +4021,19 @@ function furnish(map, seed, o = {}) {
         const k = r.centre || "none", ccx = r.x + r.w / 2, ccy = r.y + r.h / 2, rad = Math.min(r.w, r.h) / 2;
         if (r.shape.pool) { feats.push({ type: "pool", x: ccx, y: ccy, r: r.shape.pool }); placed.push([ccx - r.shape.pool, ccy - r.shape.pool, ccx + r.shape.pool, ccy + r.shape.pool]); }
         if (k === "cloister") {
-          for (let x = r.x + 1; x <= r.x + r.w - 1; x += 2) for (const y of [r.y + 1, r.y + r.h - 1]) feats.push({ type: "column", x, y });
-          for (let y = r.y + 3; y <= r.y + r.h - 3; y += 2) for (const x of [r.x + 1, r.x + r.w - 1]) feats.push({ type: "column", x, y });
+          // a ring a square in from the walls, corners shared, equal bays on each side; no column in front of a doorway
+          const xs = colonnade(r.x, r.x + r.w, { ks: [1], ss: [2, 3], bad: x => doorCost(r, x, r.y + 1) + doorCost(r, x, r.y + r.h - 1) }),
+                ys = colonnade(r.y, r.y + r.h, { ks: [1], ss: [2, 3], bad: y => doorCost(r, r.x + 1, y) + doorCost(r, r.x + r.w - 1, y) });
+          const ring = []; if (xs && ys) { for (const x of xs.pos) for (const y of [r.y + 1, r.y + r.h - 1]) ring.push([x, y]); for (const y of ys.pos.slice(1, -1)) for (const x of [r.x + 1, r.x + r.w - 1]) ring.push([x, y]); }
+          const mir = ([x, y]) => [[x, y], [2 * r.x + r.w - x, y], [x, 2 * r.y + r.h - y], [2 * r.x + r.w - x, 2 * r.y + r.h - y]];
+          for (const c of ring) if (!mir(c).some(([x, y]) => facesDoor(r, x, y) || voidNear(x, y))) feats.push({ type: "column", x: c[0], y: c[1] });
         } else if (k === "pool" && !r.shape.pool) { const bw = Math.max(1.5, r.w - 4.4), bh = Math.max(1.5, r.h - 4.4); feats.push({ type: "basin", x: ccx, y: ccy, w: bw, h: bh }); placed.push([ccx - bw / 2, ccy - bh / 2, ccx + bw / 2, ccy + bh / 2]); }
         else if (k === "statue" || k === "well") feats.push({ type: k, x: ccx, y: ccy });
         else if (k === "font") piece(r, "font", ccx, ccy, 1.0, 1.0);
         if (k === "braziers") for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; feats.push({ type: "brazier", x: ccx + Math.cos(a) * 1.3, y: ccy + Math.sin(a) * 1.3 }); }
         if (k === "columns" || (r.shape.pool && rng.chance(0.5))) {
-          const n = rad >= 4.5 ? 8 : 6, R = r.shape.pool ? (rad + r.shape.pool) / 2 + 0.1 : rad - 1.1;
-          for (let i = 0; i < n; i++) { const a = Math.PI / n + i / n * Math.PI * 2; feats.push({ type: "column", x: ccx + Math.cos(a) * R, y: ccy + Math.sin(a) * R }); }
+          const R = r.shape.pool ? (rad + r.shape.pool) / 2 + 0.1 : rad - 1.1, { n, off } = ringFit(rad >= 4.5 ? [8, 6] : [6, 8], doorAngles(r));
+          for (let i = 0; i < n; i++) { const a = off + i / n * Math.PI * 2; feats.push({ type: "column", x: ccx + Math.cos(a) * R, y: ccy + Math.sin(a) * R }); }
         }
         return true;
       }
@@ -4044,8 +4096,8 @@ function furnish(map, seed, o = {}) {
         return true;
       }
       case "bath": {
-        if (r.shape.pool) { feats.push({ type: "pool", x: cx, y: cy, r: r.shape.pool }); const n = r.w >= 9 ? 8 : 6, R = (r.w / 2 + r.shape.pool) / 2 + 0.1;
-          for (let i = 0; i < n; i++) { const a = Math.PI / n + i / n * Math.PI * 2; feats.push({ type: "column", x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R }); } return true; }
+        if (r.shape.pool) { feats.push({ type: "pool", x: cx, y: cy, r: r.shape.pool }); const R = (r.w / 2 + r.shape.pool) / 2 + 0.1, { n, off } = ringFit(r.w >= 9 ? [8, 6] : [6, 8], doorAngles(r));
+          for (let i = 0; i < n; i++) { const a = off + i / n * Math.PI * 2; feats.push({ type: "column", x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R }); } return true; }
         const bw = Math.max(1.5, r.w - 3.2), bh = Math.max(1.5, r.h - 3.2);
         feats.push({ type: "basin", x: cx, y: cy, w: bw, h: bh }); placed.push([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2]);
         return true;
@@ -4484,16 +4536,17 @@ function furnish(map, seed, o = {}) {
       const [fx, fy] = t === "keyhole" ? [r.lx, r.ly + 1.2] : [r.x + r.w / 2, r.y + r.h / 2 + 1.2];
       feats.push({ type: rng.chance(0.5) ? "statue" : "well", x: fx, y: fy });
     } else if (t === "circle" && r.w >= 7 && rng.chance(r.shape.pool ? 0.85 : 0.6)) {
-      const n = r.w >= 9 ? 8 : 6, R = r.shape.pool ? (r.w / 2 + r.shape.pool) / 2 + 0.1 : r.w / 2 - 1.1, off = rng.chance(0.5) ? Math.PI / n : 0;
+      const R = r.shape.pool ? (r.w / 2 + r.shape.pool) / 2 + 0.1 : r.w / 2 - 1.1, { n, off } = ringFit(r.w >= 9 ? [8, 6] : [6, 8], doorAngles(r)); // doorways face gaps
       for (let i = 0; i < n; i++) { const a = off + i / n * Math.PI * 2; feats.push({ type: "column", x: r.x + r.w / 2 + Math.cos(a) * R, y: r.y + r.h / 2 + Math.sin(a) * R }); }
     } else if ((t === "rect" || (t === "chamfer" && r.shape.c === 1)) && r.w >= 5 && r.h >= 5 && rng.chance(THEME.columns || 0.45)) {
-      const along = r.w >= r.h ? "x" : "y";
-      const len = along === "x" ? r.w : r.h;
-      const count = Math.max(2, Math.floor((len - 2) / 2) + 1);
-      for (let i = 0; i < count; i++) {
-        const t = 1 + (len - 2) * (count === 1 ? 0.5 : i / (count - 1));
-        if (along === "x") { feats.push({ type: "column", x: r.x + t, y: r.y + 1 }); feats.push({ type: "column", x: r.x + t, y: r.y + r.h - 1 }); }
-        else { feats.push({ type: "column", x: r.x + 1, y: r.y + t }); feats.push({ type: "column", x: r.x + r.w - 1, y: r.y + t }); }
+      // two rows down the long walls, set out in equal bays (colonnade), clear of every doorway's approach
+      const along = r.w >= r.h ? "x" : "y", len = along === "x" ? r.w : r.h, wid = along === "x" ? r.h : r.w, kA = wid >= 8 ? 2 : 1;
+      const P = (t, v) => along === "x" ? [r.x + t, r.y + v] : [r.x + v, r.y + t];
+      const lay = colonnade(0, len, { ks: [1, 1.5, 2], ss: [2, 3], min: 2, bad: t => [kA, wid - kA].reduce((s, v) => s + doorCost(r, ...P(t, v)), 0) });
+      if (lay) for (const t of lay.pos) {
+        const pair = [[t, kA], [t, wid - kA], [len - t, kA], [len - t, wid - kA]]; // a column, and its mirror images, stay or go together
+        if (pair.some(([u, v]) => { const [px, py] = P(u, v); return facesDoor(r, px, py) || voidNear(px, py) || Math.hypot(px - r.lx, py - r.ly) < 0.8; })) continue;
+        for (const v of [kA, wid - kA]) { const [px, py] = P(t, v); feats.push({ type: "column", x: px, y: py }); }
       }
     } else if (r.w >= 3 && r.h >= 3 && rng.chance(0.18)) {
       // a statue or well tucked into a corner
