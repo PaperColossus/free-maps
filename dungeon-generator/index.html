@@ -5898,13 +5898,15 @@ function renderMap(canvas, map, st, S) {
       } else if (f.type === "coffin") { // a coffin, wide at the shoulders and narrow at head and foot; closed with a cross on the lid, or open with its lid slid aside
         const L = f.len || 1.5, Wc = f.wid || 0.6, [hx, hy] = DIRS[f.head === undefined ? 3 : f.head], vx = -hy, vy = hx;
         const P = (u, v, ox = 0, oy = 0) => [(f.x + ox + hx * u + vx * v) * S, (f.y + oy + hy * u + vy * v) * S];
-        const shape = (k, ox, oy) => [[L / 2 * k, -Wc * 0.3 * k], [L / 2 * k, Wc * 0.3 * k], [L * 0.2 * k, Wc / 2 * k], [-L / 2 * k, Wc * 0.27 * k], [-L / 2 * k, -Wc * 0.27 * k], [L * 0.2 * k, -Wc / 2 * k]].map(([u, v]) => P(u, v, ox, oy));
+        const shape = (k, ou = 0, ov = 0, rot = 0) => [[L / 2 * k, -Wc * 0.3 * k], [L / 2 * k, Wc * 0.3 * k], [L * 0.2 * k, Wc / 2 * k], [-L / 2 * k, Wc * 0.27 * k], [-L / 2 * k, -Wc * 0.27 * k], [L * 0.2 * k, -Wc / 2 * k]]
+          .map(([u, v]) => [u * Math.cos(rot) - v * Math.sin(rot) + ou, u * Math.sin(rot) + v * Math.cos(rot) + ov]).map(([u, v]) => P(u, v));
         const poly = pts => { ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(...q) : ctx.moveTo(...q)); ctx.closePath(); };
         ctx.strokeStyle = pal.ink; ctx.lineJoin = "miter"; ctx.lineWidth = Math.max(1, S * 0.035); ctx.fillStyle = pal.floorAlt;
-        poly(shape(1, 0, 0)); ctx.fill(); ctx.stroke();
-        if (f.open) { poly(shape(0.8, 0, 0)); ctx.fillStyle = pal.ink; ctx.globalAlpha = 0.65; ctx.fill(); ctx.globalAlpha = 1;
-          const ox = vx * Wc * 0.55, oy = vy * Wc * 0.55; poly(shape(0.97, ox, oy)); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.stroke(); } // the lid, pushed half off
-        else { ctx.lineWidth = Math.max(0.7, S * 0.02); poly(shape(0.8, 0, 0)); ctx.stroke(); ctx.beginPath(); ctx.moveTo(...P(L * 0.34, 0)); ctx.lineTo(...P(-L * 0.12, 0)); ctx.moveTo(...P(L * 0.2, -Wc * 0.16)); ctx.lineTo(...P(L * 0.2, Wc * 0.16)); ctx.stroke(); }
+        poly(shape(1)); ctx.fill(); ctx.stroke();
+        if (f.open) { poly(shape(0.8)); ctx.fillStyle = pal.ink; ctx.globalAlpha = 0.7; ctx.fill(); ctx.globalAlpha = 1; // the dark inside, open at the head
+          poly(shape(0.96, -L * 0.36, Wc * 0.12, 0.2)); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.stroke(); // the lid slid down toward the foot, askew
+          ctx.lineWidth = Math.max(0.7, S * 0.02); poly(shape(0.76, -L * 0.36, Wc * 0.12, 0.2)); ctx.stroke(); }
+        else { ctx.lineWidth = Math.max(0.7, S * 0.02); poly(shape(0.8)); ctx.stroke(); ctx.beginPath(); ctx.moveTo(...P(L * 0.34, 0)); ctx.lineTo(...P(-L * 0.12, 0)); ctx.moveTo(...P(L * 0.2, -Wc * 0.16)); ctx.lineTo(...P(L * 0.2, Wc * 0.16)); ctx.stroke(); }
       } else if (f.type === "statue" || f.type === "plinth" || f.type === "gargoyle") {
         // a plinth: a square block with a bevelled top; on it a statue (a figure seen from above, facing f.d), a gargoyle
         // (crouched, wings folded back), or what f.holds (an urn, a bust, an orb, a casket); a gargoyle may sit on the floor
