@@ -2,7 +2,8 @@
 // Checks that every gallery has a flight up to it, that no height edge crosses a doorway, a room number or a
 // furnishing, that pits keep clear of doors, that symmetric maps get matching heights on both sides, and that
 // every map renders with height labels on. Chasms and flooded halls: each room's dry floor (with its spans) stays
-// in one piece, every doorway opens onto dry floor, every chasm has a crossing, nothing stands in a void, and
+// in one piece (a chasm left without a bridge must leave every dry square reachable another way), every doorway
+// opens onto dry floor, nothing stands in a void, and
 // symmetric maps keep their voids on the axis. Routes at gallery height: an upper chamber has exactly one door,
 // marked as at gallery height, in a wall its gallery runs along (and that gallery has a flight up); a catwalk joins
 // two facing galleries of its room.
@@ -13,7 +14,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + require('path').resolve(__dirname, '..', 'index.html')); await p.waitForTimeout(800);
   const res = await p.evaluate(() => {
-    const out = { maps: 0, features: {}, galleryNoFlight: 0, edgeOnDoor: 0, edgeOnLabel: 0, edgeOnFurniture: 0, pitNearDoor: 0, asymmetric: 0, renderErrors: 0, voids: {}, voidSplit: 0, voidDoor: 0, chasmNoSpan: 0, inVoid: 0, voidAsym: 0, upperBad: 0, catwalkBad: 0, examples: [] };
+    const out = { maps: 0, features: {}, galleryNoFlight: 0, edgeOnDoor: 0, edgeOnLabel: 0, edgeOnFurniture: 0, pitNearDoor: 0, asymmetric: 0, renderErrors: 0, voids: {}, voidSplit: 0, voidDoor: 0, unreachedDry: 0, inVoid: 0, voidAsym: 0, upperBad: 0, catwalkBad: 0, examples: [] };
     const note = (k, seed, at) => { out[k]++; if (out.examples.length < 8) out.examples.push(k + ' ' + seed + ' ' + JSON.stringify(at)); };
     for (let i = 0; i < 120; i++) {
       const o = layoutOpts();
@@ -54,14 +55,26 @@ const { chromium } = require('playwright');
         const onEdge = ([x, y]) => g && g.edges.some(([a0, b0, a1, b1]) => Math.abs((a1 - a0) * (y - b0) - (b1 - b0) * (x - a0)) < 1e-6 && x >= Math.min(a0, a1) - 1e-6 && x <= Math.max(a0, a1) + 1e-6 && y >= Math.min(b0, b1) - 1e-6 && y <= Math.max(b0, b1) + 1e-6);
         if (!ends.every(onEdge)) note('catwalkBad', o.seed, c.room);
       }
+      // every dry square reachable from the entrance, walking through doorways, caves and spans
+      const W0 = m.W, H0 = m.H, caves = new Set(m.rooms.filter(r => r.shape.type === 'cave').map(r => r.id)), dset = new Set(m.doors.map(d => d.o + d.x + ',' + d.y));
+      const walkable = j => m.cells[j] !== 0 && m.cells[j] !== -2 && !(m.wet && m.wet[j] === 1) && !(m.void && m.void[j] === 1);
+      const seenAll = new Uint8Array(W0 * H0); { const r1 = m.rooms.find(r => r.num === 1); let s = -1; for (let j = 0; j < m.cells.length && s < 0; j++) if (m.cells[j] === r1.id && walkable(j)) s = j;
+        const q = [s]; seenAll[s] = 1;
+        while (q.length) { const j = q.pop(), x = j % W0, y = (j - x) / W0;
+          for (const [dx, dy, k, h, ex, ey] of [[1, 0, j + 1, 0, x + 1, y], [-1, 0, j - 1, 0, x, y], [0, 1, j + W0, 1, x, y + 1], [0, -1, j - W0, 1, x, y]]) {
+            const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W0 || ny >= H0 || seenAll[k] || !walkable(k)) continue;
+            const a = m.cells[j], c = m.cells[k];
+            const ok = a === c || (caves.has(a) && caves.has(c)) || (a === -1 && caves.has(c) && m.tunnels[j]) || (c === -1 && caves.has(a) && m.tunnels[k]) || dset.has((h ? 'h' : 'v') + ex + ',' + ey);
+            if (ok) { seenAll[k] = 1; q.push(k); } } } }
       for (const v of m.voids || []) {
         out.voids[v.kind] = (out.voids[v.kind] || 0) + 1;
-        if (v.kind === 'chasm' && !v.spans.length) note('chasmNoSpan', o.seed, v.room);
+        if (v.kind === 'chasm') for (const s of v.spans.length ? v.spans : [{ kind: 'none' }]) out.voids['chasm ' + s.kind] = (out.voids['chasm ' + s.kind] || 0) + 1;
+        { const r0 = m.rooms.find(r => r.id === v.room); for (let y = r0.y - 1; y <= r0.y + r0.h; y++) for (let x = r0.x - 1; x <= r0.x + r0.w; x++) { const j = y * m.W + x; if (m.cells[j] === r0.id && walkable(j) && !seenAll[j]) { note('unreachedDry', o.seed, v.room); y = 1e9; break; } } }
         const r = m.rooms.find(q => q.id === v.room), W = m.W, dry = [];
         for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) { const j = y * W + x; if (m.cells[j] === r.id && m.void[j] !== 1) dry.push(j); }
         const seen = new Set([dry[0]]), q = [dry[0]];
         while (q.length) { const j = q.pop(), x = j % W, y = (j - x) / W; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (y + dy) * W + x + dx; if (!seen.has(k) && m.cells[k] === r.id && m.void[k] !== 1) { seen.add(k); q.push(k); } } }
-        if (seen.size !== dry.length) note('voidSplit', o.seed, v.room);
+        if (v.spans.length && seen.size !== dry.length) note('voidSplit', o.seed, v.room); // bridged voids keep the room in one piece
         for (const d of m.doors) { const [a, c] = d.o === 'v' ? [d.y * W + d.x - 1, d.y * W + d.x] : [(d.y - 1) * W + d.x, d.y * W + d.x]; if ([a, c].some(j => m.cells[j] === r.id && m.void[j] === 1)) note('voidDoor', o.seed, v.room); }
         for (const f of m.features) if (f.type !== 'stairs' && m.voidAt && m.voidAt(f.x, f.y) && m.cells[Math.floor(f.y) * W + Math.floor(f.x)] === r.id) note('inVoid', o.seed, [f.type, v.room]);
         if (o.symmetry === 'full' && !r.axis) note('voidAsym', o.seed, v.room);

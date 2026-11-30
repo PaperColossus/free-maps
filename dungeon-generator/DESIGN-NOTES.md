@@ -217,7 +217,7 @@ Each type picks one of several plans, then varies sizes, shapes, door types and 
 ### Built (phase 3: chasms and flooded halls)
 
 - **`addVoids`** runs after the river and before furnishing, seeded separately. It marks `map.void` (1 impassable, 2 a span) and lists `map.voids` with each one's room, kind, drawn outline and spans. The placement helpers (`wetAt`, `wetNear`) count voids as water, so stairs, furnishings, lakes, heights and room numbers keep off them without further changes.
-- **Chasms**: a ragged band two or so squares wide crossing one plain room or cave the short way, at most 30% of its floor, never within reach of a doorway. One bridge crosses it near the middle (planked, with rails, in built rooms; a natural rock span in caves), on the axis in symmetric rooms. Drawn dark, with a firm ragged rim and short light strokes down the cliff. The Chasms setting (None, Sometimes, Always) defaults to Sometimes: about 40% of maps get one; Always gives one or two.
+- **Chasms**: a ragged band two or so squares wide crossing one plain room or cave the short way, at most 30% of its floor, never within reach of a doorway. Where both sides already have their own way in (every dry square of every room stays reachable from the entrance without it), the chasm usually has no bridge at all. Otherwise one crossing goes near the middle (on the axis in symmetric rooms): a wooden or a stone bridge in built rooms, a natural rock span in caves. Drawn dark, with a firm ragged rim and short light strokes down the cliff. The Chasms setting (None, Sometimes, Always) defaults to Sometimes: about 40% of maps get one; Always gives one or two.
 - **Flooded halls**: a rectangular room under water with a walkway a square wide round its walls, often with a causeway across the long way (on the axis in symmetric rooms). Their number follows the Water slider.
 - **Rules every try must pass**: the room's dry floor and spans stay in one piece; every doorway opens onto dry floor; the first room, rooms with stairs off the level, group rooms and mirrored pairs are left alone; rooms the river already crosses are skipped. A try that fails is dropped.
 - **Drawing**: voids are clipped to their room's own outline, so walls trim them; spans share one drawing routine with river bridges and fords.
@@ -229,4 +229,15 @@ Each type picks one of several plans, then varies sizes, shapes, door types and 
 - **Catwalks**: where a room has galleries on two facing walls, an overhead walk a square wide may cross between them (dashed and shaded like the galleries), kept off the room number; on the axis in symmetric rooms.
 - **Why this keeps every room reachable**: an upper chamber already hung off the gallery room by that one door, so no route is lost; the change is that the way in now runs up the gallery's flight. Catwalks add a second way across a room at height without touching the floor routes.
 - **Checks**: `check-levels.js` confirms each upper chamber has exactly one door, marked as at gallery height, in a wall its gallery runs along, with a flight up to that gallery; each catwalk ends on its room's gallery edges; and symmetric maps match side for side.
+
+### Crossings
+
+Rivers and chasms are crossed only where the map needs it: a river gets a crossing only where it cuts parts of the dungeon off from each other, and a chasm goes without one when both its sides have their own way in. Four kinds:
+
+- **Wooden bridge** (built rooms and halls): planks across, rails along both sides.
+- **Stone bridge** (built rooms and halls): a paved deck between stone parapet walls, with posts at the ends of each parapet and midway on a long one.
+- **Natural span** (caverns, over a river or a chasm): rock floor between two ragged edges.
+- **Ford** (caverns, rivers only): stepping stones.
+
+Built crossings are wooden or stone at even odds, cavern rivers a ford or a span; in symmetric maps a mirrored crossing takes the same kind.
 

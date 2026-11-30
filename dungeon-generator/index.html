@@ -2853,6 +2853,24 @@ function addVoids(map, o, firstId, axC) {
   };
   const nearDoor = (x, y, rad) => doorMids.some(([a, b]) => Math.hypot(a - x, b - y) < rad);
   const sym = r => axC !== null && r.axis;
+  const wholeDoors = (r, mask) => doorMids.every(([a, b]) => {
+    const isV = Math.abs(a - Math.round(a)) < 0.01, cs = isV ? [[Math.round(a) - 1, Math.floor(b)], [Math.round(a), Math.floor(b)]] : [[Math.floor(a), Math.round(b) - 1], [Math.floor(a), Math.round(b)]];
+    return cs.every(([x, y]) => cells[y * W + x] !== r.id || mask[y * W + x] !== 1); });
+  // can every dry square of every room still be reached from the first room, with these voids?
+  const caveIds = new Set(rooms.filter(r => r.shape.type === "cave").map(r => r.id)), doorSet = new Set(map.doors.map(d => d.o + d.x + "," + d.y));
+  const allReached = mask => {
+    const walk = i => cells[i] !== 0 && cells[i] !== -2 && !(map.wet && map.wet[i] === 1) && mask[i] !== 1 && voidMask[i] !== 1;
+    const pass = (i, j, h, x, y) => { const a = cells[i], b = cells[j]; if (a === b || (caveIds.has(a) && caveIds.has(b))) return true;
+      if ((a === -1 && caveIds.has(b) && map.tunnels[i]) || (b === -1 && caveIds.has(a) && map.tunnels[j])) return true; return doorSet.has(h ? "h" + x + "," + y : "v" + x + "," + y); };
+    let s = -1; for (let i = 0; i < cells.length && s < 0; i++) if (cells[i] === firstId && walk(i)) s = i;
+    if (s < 0) return false;
+    const seen = new Uint8Array(W * H), q = [s]; seen[s] = 1;
+    while (q.length) { const i = q.pop(), x = i % W, y = (i - x) / W;
+      for (const [dx, dy, j, h, ex, ey] of [[1, 0, i + 1, false, x + 1, y], [-1, 0, i - 1, false, x, y], [0, 1, i + W, true, x, y + 1], [0, -1, i - W, true, x, y]]) {
+        const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H || seen[j] || !walk(j) || !pass(i, j, h, ex, ey)) continue; seen[j] = 1; q.push(j); } }
+    for (let i = 0; i < cells.length; i++) if (cells[i] > 0 && walk(i) && !seen[i]) return false;
+    return true;
+  };
   // ---- chasms ----
   const want = o.chasms === "always" ? (rng.chance(0.4) ? 2 : 1) : o.chasms === "some" ? (rng.chance(0.4) ? 1 : 0) : 0;
   const cands = rng.shuffle(rooms.filter(r => okRoom(r) && Math.min(r.w, r.h) >= 5 && r.w * r.h >= 30));
@@ -2872,12 +2890,14 @@ function addVoids(map, o, firstId, axC) {
       for (const i of rc) { const x = i % W, y = (i - x) / W, u = runAlongX ? x + 0.5 : y + 0.5, v = runAlongX ? y + 0.5 : x + 0.5; if (Math.abs(v - centre(u)) < half(u)) { mask[i] = 1; nVoid++; } }
       if (nVoid < 3 || nVoid > rc.length * 0.3) continue;
       if (rc.some(i => mask[i] === 1 && nearDoor(i % W + 0.5, Math.floor(i / W) + 0.5, 1.3))) continue;
-      // a bridge straight across, near the middle (on the axis in symmetric rooms)
+      // no bridge where both sides already have their own way in (now and then); otherwise one straight across
+      // near the middle (on the axis in symmetric rooms)
       const spans = [], order = [];
+      const bridgeless = rng.chance(0.65) && allReached(mask);
       for (let u = Math.floor(L0); u < L1; u++) order.push(u);
       const mid = sym(r) ? axC : Math.floor((L0 + L1) / 2);
       order.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
-      for (const u of order) {
+      for (const u of bridgeless ? [] : order) {
         if (sym(r) && u !== axC) break;
         const col = []; for (let v = Math.floor(M0) - 1; v <= M1; v++) { const [x, y] = runAlongX ? [u, v] : [v, u]; if (x >= 0 && y >= 0 && x < W && y < H) col.push([v, y * W + x]); }
         const run = col.filter(([, i]) => mask[i] === 1); if (!run.length || run.length > 3) continue;
@@ -2887,10 +2907,10 @@ function addVoids(map, o, firstId, axC) {
         if (!a || !b || cells[a[1]] !== r.id || cells[b[1]] !== r.id || mask[a[1]] || mask[b[1]]) continue;
         for (const [, i] of run) mask[i] = 2;
         const [x0, y0] = runAlongX ? [u, v0] : [v0, u], [x1, y1] = runAlongX ? [u + 1, v1 + 1] : [v1 + 1, u + 1];
-        spans.push({ x0, y0, x1, y1, horiz: runAlongX, kind: cave ? "span" : "bridge" });
+        spans.push({ x0, y0, x1, y1, horiz: runAlongX, kind: cave ? "span" : rng.chance(0.5) ? "bridge" : "stone" });
         break;
       }
-      if (!spans.length || !whole(r, mask)) continue;
+      if (bridgeless ? !wholeDoors(r, mask) : (!spans.length || !whole(r, mask))) continue;
       // the drawn edge: the band, a little ragged, carried past the room so the walls trim it
       const left = [], right = [], rr = RNG(o.seed + "|chasm|" + r.id);
       for (let u = L0 - 1.5; u <= L1 + 1.5; u += 0.2) { const c = centre(u), h = half(u); left.push(runAlongX ? [u, c - h - rr.range(0, 0.12)] : [c - h - rr.range(0, 0.12), u]); right.push(runAlongX ? [u, c + h + rr.range(0, 0.12)] : [c + h + rr.range(0, 0.12), u]); }
@@ -2994,7 +3014,7 @@ function addRiver(map, o, firstId, axC) {
         let same = true; for (let t = v0; t < v; t++) if (cells[idx(u, t)] !== id) same = false;
         if (!same) continue;
         const run = []; for (let t = v0; t < v; t++) run.push(idx(u, t));
-        cands.push({ a, b, run, u, v0, v1: v, kind: caveIds.has(id) || (id === -1 && map.tunnels[a]) ? "ford" : "bridge" });
+        cands.push({ a, b, run, u, v0, v1: v, natural: caveIds.has(id) || (id === -1 && map.tunnels[a]) });
       }
     }
     rng.shuffle(cands);
@@ -3003,8 +3023,10 @@ function addRiver(map, o, firstId, axC) {
     for (const c of cands) {
       if (find(c.a) === find(c.b)) continue;
       if (chosen.some(q => Math.abs(q.u - c.u) < 3 && find(q.a) === find(c.a))) continue;
+      // caverns are crossed by stepping stones or a natural rock span; built rooms and halls by a wooden or stone bridge
+      c.kind = c.natural ? (rng.chance(0.5) ? "ford" : "span") : (rng.chance(0.5) ? "bridge" : "stone");
       chosen.push(c); unite(c.a, c.b);
-      const m = mirrorOf(c); if (m && m !== c && !chosen.includes(m)) { chosen.push(m); unite(m.a, m.b); }
+      const m = mirrorOf(c); if (m && m !== c && !chosen.includes(m)) { m.kind = c.kind; chosen.push(m); unite(m.a, m.b); }
     }
     // every room must still be reachable from the first entrance
     let root = -1;
@@ -3890,6 +3912,24 @@ function renderMap(canvas, map, st, S) {
         if (along) { ctx.moveTo(bx0, by0); ctx.lineTo(bx0, by1); ctx.moveTo(bx1, by0); ctx.lineTo(bx1, by1); }
         else { ctx.moveTo(bx0, by0); ctx.lineTo(bx1, by0); ctx.moveTo(bx0, by1); ctx.lineTo(bx1, by1); }
         ctx.stroke();
+      } else if (c.kind === "stone") { // a stone bridge: a paved deck between parapet walls, with posts at the ends
+        const ins = S * 0.06, bx0 = along ? x0 + ins : x0, bx1 = along ? x1 - ins : x1, by0 = along ? y0 : y0 + ins, by1 = along ? y1 : y1 - ins;
+        const pw = S * 0.13, len = along ? by1 - by0 : bx1 - bx0;
+        ctx.fillStyle = pal.floorAlt; ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.018); ctx.beginPath(); // paving joints across the deck
+        for (let t = S * 0.25; t < len - 1; t += S * 0.25) { if (along) { ctx.moveTo(bx0 + pw, by0 + t); ctx.lineTo(bx1 - pw, by0 + t); } else { ctx.moveTo(bx0 + t, by0 + pw); ctx.lineTo(bx0 + t, by1 - pw); } }
+        ctx.stroke();
+        const walls = along ? [[bx0, by0, pw, len], [bx1 - pw, by0, pw, len]] : [[bx0, by0, len, pw], [bx0, by1 - pw, len, pw]];
+        ctx.fillStyle = pal.wallFill; ctx.lineWidth = Math.max(1, S * 0.035);
+        for (const [x, y, w, h] of walls) { ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h); }
+        ctx.lineWidth = Math.max(0.8, S * 0.018); ctx.beginPath(); // the parapets' blocks
+        for (const [x, y, w, h] of walls) for (let t = S * 0.3; t < len - 1; t += S * 0.3) { if (along) { ctx.moveTo(x, y + t); ctx.lineTo(x + w, y + t); } else { ctx.moveTo(x + t, y); ctx.lineTo(x + t, y + h); } }
+        ctx.stroke();
+        const ps = S * 0.22, posts = []; // posts at both ends of each parapet, and midway on a long one
+        for (const [x, y, w, h] of walls) { const ends = along ? [[x + w / 2, y], [x + w / 2, y + h]] : [[x, y + h / 2], [x + w, y + h / 2]]; posts.push(...ends);
+          if (len > S * 2.4) posts.push(along ? [x + w / 2, y + h / 2] : [x + w / 2, y + h / 2]); }
+        ctx.fillStyle = pal.wallFill; ctx.lineWidth = Math.max(1, S * 0.035);
+        for (const [px, py] of posts) { ctx.fillRect(px - ps / 2, py - ps / 2, ps, ps); ctx.strokeRect(px - ps / 2, py - ps / 2, ps, ps); }
       } else if (c.kind === "span" || c.kind === "causeway") { // solid rock: floor between two firm edges (ragged for a natural span)
         const jr = RNG(map.seed + "|span|" + c.x0 + "," + c.y0), e = c.kind === "span" ? 0.08 : 0;
         const a0 = along ? x0 + S * 0.1 : y0 + S * 0.1, a1 = along ? x1 - S * 0.1 : y1 - S * 0.1, t0 = along ? y0 : x0, t1 = along ? y1 : x1;
