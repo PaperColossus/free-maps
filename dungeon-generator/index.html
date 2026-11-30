@@ -327,6 +327,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
         <label><input id="grit" type="checkbox"> Cave grit</label>
         <label><input id="heights" type="checkbox"> Height labels</label>
         <label><input id="mapKey" type="checkbox" checked> Scale, compass and key</label>
+        <label><input id="zoneNames" type="checkbox" checked> Zone names</label>
+        <label><input id="zoneTint" type="checkbox"> Zone tint</label>
       </div>
     </fieldset>
 
@@ -2405,6 +2407,7 @@ function generate(o) {
   if (SYM !== "none") mirrorDecor(map, AX - ox);
   addElevation(map, o, SYM !== "none" ? AX - ox : null);
   addRuin(map, o, rooms[0] ? rooms[0].id : 1);
+  addZones(map, o);
   map.title = dungeonName(o.seed);
   return map;
 }
@@ -3151,6 +3154,56 @@ function addRuin(map, o, firstId) {
         break; }
     }
   }
+}
+
+/* Zones: the map read as a few areas of rising danger. Rooms are grouped by how deep they lie from the entrance
+   (2 to 4 zones by size; a planned group stays in one zone), each named for what it holds and how deep it is,
+   and numbered by tier. map.zones = [{ name, tier, rooms, label: [x, y] | null }]. Seeded on its own. */
+function addZones(map, o) {
+  const rng = RNG(o.seed + "|zones"), rooms = map.rooms.slice().sort((a, b) => a.depth - b.depth || a.num - b.num);
+  const n = rooms.length <= 9 ? 2 : rooms.length <= 18 ? 3 : 4, zoneOf = new Map();
+  // units: a planned group, or a single room; ordered by how deep they start, then dealt into zones of even size
+  const inGroup = new Map(); for (const c of map.clusters || []) for (const id of c.rooms) inGroup.set(id, c);
+  const units = [], done = new Set();
+  for (const r of rooms) { if (done.has(r.id)) continue; const c = inGroup.get(r.id), ids = c ? c.rooms : [r.id]; ids.forEach(id => done.add(id)); units.push(ids); }
+  let count = 0;
+  for (const ids of units) { const z = Math.min(n - 1, Math.floor((count + ids.length / 2) * n / rooms.length)); ids.forEach(id => zoneOf.set(id, z)); count += ids.length; }
+  const ROLE_NOUN = { great: "Temple", nave: "Basilica", sanctum: "Temple", chapel: "Chapels", shrine: "Shrines", crypt: "Crypts", tomb: "Tombs", ossuary: "Ossuaries",
+    barracks: "Barracks", mess: "Barracks", officer: "Barracks", armory: "Armouries", gate: "Gatehouse", passage: "Gatehouse", yard: "Gatehouse", keep: "Keep",
+    stacks: "Library", reading: "Library", scriptorium: "Scriptorium", archive: "Archives", bath: "Baths", hot: "Baths", vault: "Vaults", strongroom: "Vaults",
+    chamber: "Apartments", bedroom: "Apartments", cell: "Cells", warden: "Prison", court: "Cloister", hub: "Rotunda", gallery: "Galleries" };
+  const zones = [], usedAdj = new Set();
+  const pickAdj = list => { const free = list.filter(a => !usedAdj.has(a)); const a = rng.pick(free.length ? free : list); usedAdj.add(a); return a; };
+  for (let z = 0; z < n; z++) {
+    const rs = map.rooms.filter(r => zoneOf.get(r.id) === z); if (!rs.length) continue;
+    const tally = {}; for (const r of rs) { const k = ROLE_NOUN[r.role]; if (k) tally[k] = (tally[k] || 0) + r.w * r.h; }
+    const caves = rs.filter(r => r.shape.type === "cave").length, wet = rs.some(r => (map.voids || []).some(v => v.room === r.id && v.kind === "flood")) || (map.river && rs.some(r => { for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (map.wet && map.wet[y * map.W + x]) return true; return false; }));
+    const rift = rs.some(r => (map.voids || []).some(v => v.room === r.id && v.kind === "chasm"));
+    let noun = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
+    noun = noun ? noun[0] : caves > rs.length / 2 ? "Caverns" : rng.pick(["Halls", "Cellars", "Passages", "Chambers", "Vaults"]);
+    if (caves > rs.length / 2 && noun !== "Caverns" && !tally[noun]) noun = "Caverns";
+    let adj = wet ? pickAdj(["Drowned", "Flooded", "Sunken", "Weeping"]) : rift ? pickAdj(["Broken", "Riven", "Sundered"]) : null;
+    if (!adj) adj = z === 0 ? pickAdj(["Outer", "Upper", "Fore"]) : z === n - 1 ? pickAdj(["Deep", "Inner", "Lowest", "Forgotten"]) : pickAdj(["Middle", "Lower", "Old", "Silent", "Hollow"]);
+    let name = "The " + adj + " " + noun;
+    if (zones.some(q => q.name === name)) name = "The " + ["Second", "Lesser", "Far"][z % 3] + " " + noun;
+    zones.push({ name, tier: z + 1, rooms: rs.map(r => r.id).sort((a, b) => a - b), label: null });
+    for (const r of rs) r.zone = zones.length - 1;
+  }
+  // a place for each name: clear rock beside the area, as near its middle as can be found
+  const { W, H, cells } = map, taken = [];
+  const clear = (x0, y0, x1, y1) => { if (x0 < 0.3 || y0 < 0.3 || x1 > W - 0.3 || y1 > H - 0.3) return false;
+    for (let y = Math.floor(y0 - 0.3); y <= Math.floor(y1 + 0.3); y++) for (let x = Math.floor(x0 - 0.3); x <= Math.floor(x1 + 0.3); x++) if (cells[y * W + x] !== 0) return false;
+    return !taken.some(([a, b, c, d]) => x0 < c + 0.5 && a < x1 + 0.5 && y0 < d + 0.5 && b < y1 + 0.5); };
+  const m = document.createElement("canvas").getContext("2d"); m.font = `600 100px "Alegreya SC", Georgia, serif`;
+  for (const zn of zones) {
+    const rs = zn.rooms.map(id => map.rooms.find(r => r.id === id)), cx = rs.reduce((s, r) => s + r.x + r.w / 2, 0) / rs.length, cy = rs.reduce((s, r) => s + r.y + r.h / 2, 0) / rs.length;
+    const w = m.measureText(zn.name.toUpperCase()).width / 100 * 0.5 * 1.18 + 0.4, h = 0.75; let best = null;
+    for (let y = 0.5; y < H - h; y += 0.5) for (let x = 0.5; x < W - w; x += 0.5) {
+      const d = Math.hypot(x + w / 2 - cx, y + h / 2 - cy); if (best && d >= best[0]) continue;
+      if (clear(x, y, x + w, y + h)) best = [d, x, y]; }
+    if (best && best[0] < Math.max(W, H) * 0.6) { zn.label = [best[1] + w / 2, best[2] + h / 2]; taken.push([best[1], best[2], best[1] + w, best[2] + h]); }
+  }
+  map.zones = zones;
 }
 
 /* Rivers: a meandering band of water across the whole map, cutting
@@ -4048,7 +4101,8 @@ function mapFrame(map, st) {
   const rows = [], avail = Math.max(8, map.W - 2); let row = [], used = 0;
   for (const it of items) { if (used + it.w > avail && row.length) { rows.push(row); row = []; used = 0; } row.push(it); used += it.w; }
   if (row.length) rows.push(row);
-  return { top, bottom: 0.5 + 1.9 + rows.length * 0.95 + 0.5, rows };
+  const zoneLines = st.zoneNames && map.zones ? map.zones.length : 0;
+  return { top, bottom: 0.5 + 1.9 + rows.length * 0.95 + (zoneLines ? 0.4 + zoneLines * 0.62 : 0) + 0.5, rows };
 }
 function renderMap(canvas, map, st, S) {
   const pal = PALETTES[st.palette];
@@ -4667,6 +4721,14 @@ function renderMap(canvas, map, st, S) {
 
   map._runs = runs; // inner wall segments (squares), kept for exports
 
+  // ---- zone tint (optional): a faint wash over each zone's rooms ----
+  if (st.zoneTint && map.zones) {
+    const tints = ["rgba(200,140,60,.10)", "rgba(70,130,170,.10)", "rgba(150,80,150,.10)", "rgba(80,150,90,.10)"];
+    ctx.save(); ctx.clip(floorPath);
+    for (const r of map.rooms) { if (r.zone === undefined) continue; ctx.fillStyle = tints[r.zone % 4]; for (const p of r.poly || roomPoly(r)) { const pp = new Path2D(); tracePoly(pp, p, S); ctx.fill(pp); } }
+    ctx.restore();
+  }
+
   // ---- shadows ----
   if (st.shadow !== "none") {
     const layer = shadowLayer(map, st, runs, wallW / S, k, pal);
@@ -5208,6 +5270,17 @@ function renderMap(canvas, map, st, S) {
     ctx.stroke();
   }
 
+  // ---- zone names, in the rock beside each area ----
+  if (st.zoneNames && map.zones) {
+    ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+    ctx.font = `600 ${S * 0.5}px "Alegreya SC", Georgia, serif`; if ("letterSpacing" in ctx) ctx.letterSpacing = `${S * 0.08}px`;
+    for (const zn of map.zones) if (zn.label) {
+      const t = zn.name.toUpperCase(), [x, y] = zn.label;
+      ctx.lineWidth = S * 0.22; ctx.strokeStyle = st.outside === "solid" ? pal.rock : pal.bg; ctx.strokeText(t, x * S, y * S);
+      ctx.fillStyle = st.outside === "solid" ? pal.floor : pal.ink; ctx.fillText(t, x * S, y * S);
+    }
+    ctx.restore();
+  }
   // ---- room numbers ----
   if (st.numbers) {
     ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
@@ -5247,6 +5320,19 @@ function renderMap(canvas, map, st, S) {
       let rx = 1.2;
       for (const it of row) { drawKeyIcon(it.kind, rx, ry); ctx.fillStyle = ink; ctx.font = `italic 400 ${S * 0.42}px Alegreya, Georgia, serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(it.label, (rx + 1.2) * S, (ry + 0.42) * S); rx += it.w; }
       ry += 0.95;
+    }
+    if (st.zoneNames && map.zones) { // the areas, in order of danger
+      ry += 0.4; const roman = ["I", "II", "III", "IV", "V"];
+      for (const zn of map.zones) {
+        const nums = zn.rooms.map(id => map.rooms.find(r => r.id === id).num).sort((a, b) => a - b), span = [];
+        for (const v of nums) { const last = span[span.length - 1]; if (last && v === last[1] + 1) last[1] = v; else span.push([v, v]); }
+        const list = span.map(([a, b]) => a === b ? String(a) : a + "\u2013" + b).join(", ");
+        ctx.fillStyle = ink; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.font = `700 ${S * 0.42}px "Alegreya SC", Georgia, serif`; ctx.fillText(roman[zn.tier - 1] || String(zn.tier), 1.2 * S, (ry + 0.3) * S);
+        ctx.font = `600 ${S * 0.42}px "Alegreya SC", Georgia, serif`; ctx.fillText(zn.name, 2.0 * S, (ry + 0.3) * S);
+        const nw = ctx.measureText(zn.name).width; ctx.font = `italic 400 ${S * 0.4}px Alegreya, Georgia, serif`; ctx.fillText("rooms " + list, 2.0 * S + nw + S * 0.4, (ry + 0.3) * S);
+        ry += 0.62;
+      }
     }
     ctx.restore();
   }
@@ -5291,7 +5377,7 @@ function renderMap(canvas, map, st, S) {
    ================================================================ */
 const $ = id => document.getElementById(id);
 const layoutIds = ["seed", "rooms", "layout", "symmetry", "paths", "mix", "hallMin", "hallMax", "hallShape", "minSize", "maxSize", "shapes", "clusters", "niches", "water", "river", "chasms", "elevation", "entrances", "loops", "doors", "oneway", "ruin"];
-const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights", "mapKey"];
+const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights", "mapKey", "zoneNames", "zoneTint"];
 const SEED_WORDS = ["moss", "ember", "salt", "rook", "veil", "brass", "cinder", "hollow", "lark", "ossuary", "marrow", "tallow", "wick", "flint", "gloam", "barrow", "quill", "rust"];
 let map = null;
 
@@ -5319,7 +5405,7 @@ function lookOpts() {
     walls: $("walls").value, weight: +$("weight").value, floor: $("floor").value, grid: $("grid").value,
     outside: $("outside").value, depth: +$("depth").value,
     cluster: +$("cluster").value / 100, strokeGap: +$("strokeGap").value / 100, palette: $("palette").value,
-    shadow: $("shadow").value, light: +$("light").value, shadowLen: +$("shadowLen").value, numbers: $("numbers").checked, decor: $("decor").checked, title: $("showTitle").checked, grit: $("grit").checked, heights: $("heights").checked, mapKey: $("mapKey").checked
+    shadow: $("shadow").value, light: +$("light").value, shadowLen: +$("shadowLen").value, numbers: $("numbers").checked, decor: $("decor").checked, title: $("showTitle").checked, grit: $("grit").checked, heights: $("heights").checked, mapKey: $("mapKey").checked, zoneNames: $("zoneNames").checked, zoneTint: $("zoneTint").checked
   };
 }
 function syncOutputs() {
