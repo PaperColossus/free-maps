@@ -569,9 +569,13 @@ function doorOK(r, x, y, d) {
 // Cave room: a core circle grown outward with overlapping lumpy circles
 // (each new one centred on existing floor, as in Brogue's chunky rooms),
 // plus smooth "mouth" lobes touching the sides so halls and doors can attach.
-function makeCave(rng, w, h) {
+// Angular caves (a mine's chambers, cut with picks) are the same lumps drawn as a few flat, uneven faces.
+function makeCave(rng, w, h, angular) {
   const circles = [];
-  const lumpy = (cx, cy, r) => { const rad = []; let v = 0; for (let i = 0; i < 28; i++) { v = v * 0.55 + rng.range(-0.09, 0.07); rad.push(r * (1 + v)); } circles.push({ x: cx, y: cy, r, rad }); };
+  const lumpy = (cx, cy, r) => { const rad = []; let v = 0;
+    if (angular) for (let i = 0; i < 8; i++) rad.push(r * (1 + rng.range(-0.16, 0.05)));
+    else for (let i = 0; i < 28; i++) { v = v * 0.55 + rng.range(-0.09, 0.07); rad.push(r * (1 + v)); }
+    circles.push({ x: cx, y: cy, r, rad }); };
   const inFloor = (px, py) => circles.some(c => (px - c.x) ** 2 + (py - c.y) ** 2 < (c.r * 0.8) ** 2);
   lumpy(w / 2, h / 2, Math.max(1.2, Math.min(w, h) / 2 - 0.8));
   const want = rng.int(3, 3 + Math.round(w * h / 9));
@@ -590,7 +594,10 @@ function makeCave(rng, w, h) {
       const [cx, cy] = side === 0 ? [w - r, m] : side === 2 ? [r, m] : side === 1 ? [m, h - r] : [m, r];
       if (cx - r < -1e-9 || cy - r < -1e-9 || cx + r > w + 1e-9 || cy + r > h + 1e-9) continue;
       if (!circles.some(c => Math.hypot(c.x - cx, c.y - cy) < c.r + r - 0.9)) continue;
-      circles.push({ x: cx, y: cy, r, rad: null });
+      // a mouth touches its side; an angular one has a flat face along that side (doors need the wall flush there), rough faces elsewhere
+      let rad = null;
+      if (angular) { const k0 = [0, 3, 6, 9][side]; rad = []; for (let i = 0; i < 12; i++) { const off = Math.min((i - k0 + 12) % 12, (k0 - i + 12) % 12); rad.push(off === 0 ? r : off === 1 ? r / Math.cos(Math.PI / 6) : r * (1 - rng.range(0, 0.14))); } }
+      circles.push({ x: cx, y: cy, r, rad });
       break;
     }
   }
@@ -633,7 +640,7 @@ function pickShape(rng, w, h, variety, first) {
     if (!THEME.caveAll && (!rng.chance(0.8) || Math.min(w, h) < 4)) return rect;
     if (THEME.caveAll && Math.min(w, h) < 4) { w = Math.max(w, 4); h = Math.max(h, 4); }
     const cw = w + rng.int(1, 3), ch = h + rng.int(1, 3);
-    return [cw, ch, makeCave(rng, cw, ch)];
+    return [cw, ch, makeCave(rng, cw, ch, THEME.tunnels === "mine")];
   }
   if (first || variety === "rect" || !rng.chance((variety === "many" ? 0.65 : 0.33) * (THEME.rectBias ? 1 - THEME.rectBias * 0.5 : 1) * (THEME.shapes ? 1.3 : 1))) return rect;
   const opts = [];
@@ -651,7 +658,7 @@ function pickShape(rng, w, h, variety, first) {
     const pool = n >= 7 && rng.chance(0.4) ? Math.max(1, Math.floor((n - 5) / 2)) : 0;
     return [n, n, { type: "circle", pool }];
   }
-  if (t === "cave") return [w + 1, h + 1, makeCave(rng, w + 1, h + 1)];
+  if (t === "cave") return [w + 1, h + 1, makeCave(rng, w + 1, h + 1, THEME.tunnels === "mine")];
   if (t === "hewn") return [w, h, makeHewn(rng, w, h, false)];
   if (t === "capsule") { // long and narrow: span odd so doors can sit mid-end
     let span = Math.min(w, h); if (span % 2 === 0) span++; span = Math.max(3, Math.min(span, 7));
@@ -762,7 +769,8 @@ function buildGeometry(map) {
     for (let i = 0; i < cells.length; i++) if (map.tunnels[i]) width[i] = tr.range(0.5, 0.66);
     const blob = (cx, cy, r0) => {
       const pts = []; let v = 0;
-      for (let k = 0; k < 18; k++) { v = v * 0.5 + tr.range(-0.05, 0.05); const a = k / 18 * Math.PI * 2; pts.push([cx + Math.cos(a) * r0 * (1 + v), cy + Math.sin(a) * r0 * (1 + v)]); }
+      const nb = map.theme === "mine" ? 7 : 18; // a mine's drifts are hacked out in flat faces
+      for (let k = 0; k < nb; k++) { v = map.theme === "mine" ? tr.range(-0.1, 0.06) : v * 0.5 + tr.range(-0.05, 0.05); const a = k / nb * Math.PI * 2 + (map.theme === "mine" ? tr.range(0, 0.55) : 0); pts.push([cx + Math.cos(a) * r0 * (1 + v), cy + Math.sin(a) * r0 * (1 + v)]); }
       polys.push(orient(pts));
     };
     const caveIds = new Set(rooms.filter(r => r.shape.type === "cave").map(r => r.id));
@@ -1319,10 +1327,11 @@ THEMES.temple = { name: "Temple complex",
   purposes: ["chapel", "vestry", "dining", "kitchen", "dormitory", "study", "belltower", "reliquary", "storeroom", "quarters", "chapel"], filler: ["quarters", "storeroom", "study", "chapel"],
   names: { place: ["Abbey", "Temple", "Priory", "Cathedral", "Sanctuary", "Cloisters", "Minster"], adj: ["Silent", "Gilded", "Hallowed", "Fallen", "Ashen", "Seven-Bell", "Sunken", "Starlit"], noun: ["Saint Varro", "the Dawn", "the Veiled Mother", "Saint Ilsabet", "the Last Light", "the Lantern"] },
   zoneNoun: ["Cloisters", "Chapels", "Halls", "Sanctum"] };
+// A mine is cut from the living rock: rough chambers (caves) joined by rough drifts (natural tunnels), no masonry.
 THEMES.mine = { name: "Mine", tunnels: "mine",
-  shapes: { hewn: 6, chamfer: 1, cave: 2 }, rectBias: 0.3, layout: "halls", hallShape: "winding", hallLonger: 2,
-  clusters: { barracks: 3, vault: 2 }, ruinMin: 0.35, pits: 4, chasms: 1.3,
-  doors: [["door", 0.45], ["arch", 0.4], ["locked", 0.1], ["secret", 0.05]],
+  forceShapes: "caves", caveAll: true, clustersOff: true, cavePurposes: true, layout: "halls", hallShape: "winding", hallLonger: 2,
+  ruinMin: 0.35, pits: 4, chasms: 1.3,
+  doors: [["arch", 0.55], ["door", 0.3], ["locked", 0.1], ["secret", 0.05]],
   purposes: ["foreman", "dormitory", "dining", "kitchen", "toolstore", "powder", "sorting", "forge", "stable", "treasury", "storeroom"], filler: ["storeroom", "toolstore", "sorting"],
   names: { place: ["Mine", "Diggings", "Delvings", "Workings", "Shafts", "Lode"], adj: ["Collapsed", "Flooded", "Abandoned", "Silver", "Copper", "Deep", "Cursed", "Lost"], noun: ["Pick", "Old Sevrin", "the Black Vein", "the Iron Crown", "Mother Lode"] },
   zoneNoun: ["Workings", "Galleries", "Drifts", "Shafts"] };
@@ -1550,9 +1559,10 @@ function generateLevel(o) {
     return ds.map(d => d.type);
   }
   function makeRoot() {
-    let [w0, h0] = roomSize();
+    let [w0, h0] = roomSize(), sh0 = { type: "rect" };
+    if (THEME.caveAll && o.shapes === "caves") { [w0, h0, sh0] = pickShape(rng, w0, h0, "caves", true); if (SYM !== "none") [w0, h0, sh0] = axisShape(w0, h0, sh0); } // a cave theme starts in a cave too
     if (SYM !== "none" && w0 % 2 === 0) w0++;
-    const r0 = { x: AX - (w0 >> 1), y: AX - (h0 >> 1), w: w0, h: h0, shape: { type: "rect" }, axis: SYM !== "none" };
+    const r0 = { x: AX - (w0 >> 1), y: AX - (h0 >> 1), w: w0, h: h0, shape: sh0, axis: SYM !== "none" };
     r0.poly = roomPoly(r0);
     return addRoom(r0);
   }
@@ -3947,7 +3957,8 @@ function furnish(map, seed, o = {}) {
   const byIdR = new Map(rooms.map(r => [r.id, r]));
   const doorRooms = d => d.o === "v" ? [at(d.x - 1, d.y), at(d.x, d.y)] : [at(d.x, d.y - 1), at(d.x, d.y)];
   const neighbours = r => { const s = new Set(); for (const d of doors) { const [a, b] = doorRooms(d); if (a === r.id && b > 0) s.add(b); if (b === r.id && a > 0) s.add(a); } return [...s].map(id => byIdR.get(id)); };
-  const area = r => r.w * r.h;
+  const floorN = new Map(); for (let i = 0; i < map.cells.length; i++) if (map.cells[i] > 0) floorN.set(map.cells[i], (floorN.get(map.cells[i]) || 0) + 1);
+  const area = r => r.shape.type === "cave" ? floorN.get(r.id) || 0 : r.w * r.h; // a cave's own floor, not its bounding box
   const plain = rooms.filter(r => !r.role && (r.shape.type !== "cave" || THEME.cavePurposes) && !r.shape.pool && !r.shape.hole && !(map.voids || []).some(v => v.room === r.id) && !(r.mirror && r.twin));
   const maxDepth = Math.max(1, ...rooms.map(r => r.depth || 0)), deepness = r => (r.depth || 0) / maxDepth;
   const free = new Set(plain); const take = (r, p) => { r.purpose = p; free.delete(r); };
@@ -3966,7 +3977,7 @@ function furnish(map, seed, o = {}) {
       ["prison", r => area(r) >= 9 && deepness(r) >= 0.5 && plain.length >= 8 ? deepness(r) * 3 + prng.f() : null],
       ["torture", r => area(r) >= 9 && area(r) <= 30 && neighbours(r).some(n => n && n.purpose === "prison") ? 5 + prng.f() : null],
       ["laboratory", r => area(r) >= 9 && deepness(r) >= 0.55 && plain.length >= 9 ? deepness(r) * 2 + prng.f() : null],
-      ["treasury", r => area(r) <= 20 && area(r) >= 4 ? deepness(r) * 4 + prng.f() : null],
+      ["treasury", r => area(r) <= (THEME.caveAll ? 32 : 20) && area(r) >= 4 ? deepness(r) * 4 + prng.f() : null],
       ["workshop", r => area(r) >= 9 && plain.length >= 10 ? 1 + prng.f() : null],
       ["stable", r => area(r) >= 16 && deepness(r) <= 0.3 && plain.length >= 10 ? 2 + prng.f() : null],
       ["audience", r => area(r) >= 30 && deepness(r) >= 0.6 && !rooms.some(q => q.role === "great") && plain.length >= 10 ? area(r) * 0.05 + prng.f() : null],
@@ -3991,7 +4002,7 @@ function furnish(map, seed, o = {}) {
       // mines
       ["foreman", r => area(r) >= 9 && area(r) <= 25 ? (1 - deepness(r)) * 4 + prng.f() : null],
       ["toolstore", r => area(r) >= 6 ? 1 + prng.f() : null],
-      ["powder", r => area(r) >= 6 && area(r) <= 20 ? deepness(r) * 2 + prng.f() : null],
+      ["powder", r => area(r) >= 6 && area(r) <= (THEME.caveAll ? 32 : 20) ? deepness(r) * 2 + prng.f() : null],
       ["sorting", r => area(r) >= 15 ? 2 + prng.f() : null],
       // sewers
       ["junction", r => area(r) >= 9 ? 1 + prng.f() : null],
@@ -5937,7 +5948,7 @@ function renderMap(canvas, map, st, S) {
     };
     keyFeature = drawFeature; // the key draws its symbols with the same code as the map
     if (map.theme === "mine" || map.theme === "sewer") { // the tunnels themselves: rails and props in a mine, channels in a sewer
-      const isHall = (x, y) => at(x, y) === -1 && !(map.tunnels && map.tunnels[y * W + x]) && !(map.wet && map.wet[y * W + x]);
+      const isHall = (x, y) => at(x, y) === -1 && (map.theme === "mine" || !(map.tunnels && map.tunnels[y * W + x])) && !(map.wet && map.wet[y * W + x]);
       const segs = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isHall(x, y)) { if (isHall(x + 1, y)) segs.push([x + 0.5, y + 0.5, x + 1.5, y + 0.5]); if (isHall(x, y + 1)) segs.push([x + 0.5, y + 0.5, x + 0.5, y + 1.5]); }
       const degree = (x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => isHall(x + dx, y + dy)).length;
       if (map.theme === "mine") {
@@ -6088,7 +6099,20 @@ function renderMap(canvas, map, st, S) {
     clearLayer();
     const T = wallW / S, edgeSq = Math.max(1.4, S * 0.05 * k) / S, joint = Math.max(1.1, S * 0.03) / S, inner = Math.max(0.04, T - 2 * edgeSq), sr = RNG(map.seed + "|masonry");
     const marks = [];
+    // Walls of caves and natural tunnels (and a mine's hacked-out workings) are the living rock, not laid stone: there the
+    // wall is one rough pale band, no joints and no corner blocks, with the odd crack.
+    const natCell = new Uint8Array(W * H); { const cv = new Set(map.rooms.filter(r => r.shape.type === "cave").map(r => r.id));
+      for (let i = 0; i < W * H; i++) natCell[i] = cv.has(map.cells[i]) || (map.tunnels && map.tunnels[i]) ? 1 : map.cells[i] !== 0 && map.cells[i] !== -2 ? 2 : 0; }
+    const natural = (cx, cy) => { let nat = 0, built = 0; const R = T / 2 + 0.35;
+      for (let q = 0; q < 8; q++) { const a = q / 8 * Math.PI * 2, x = Math.floor(cx + Math.cos(a) * R), y = Math.floor(cy + Math.sin(a) * R);
+        if (x < 0 || y < 0 || x >= W || y >= H) continue; const v = natCell[y * W + x]; if (v === 1) nat++; else if (v === 2) built++; }
+      return nat > 0 && built === 0; };
     const block = (cx, cy, ang, len, hgt) => { // one stone, centred at (cx, cy) in squares, along direction ang
+      if (natural(cx, cy)) { // living rock: the band filled through, with now and then a crack across it
+        lg.save(); lg.translate(cx * S, cy * S); lg.rotate(ang); const w2 = (len + joint * 1.5) * S, h2 = (hgt + joint) * S;
+        lg.fillStyle = stoneFill; lg.fillRect(-w2 / 2, -h2 / 2, w2, h2);
+        if (sr.chance(0.35)) marks.push({ m: lg.getTransform(), kind: 0, sx: sr.range(-0.3, 0.3) * w2, sy: sr.range(-0.2, 0.2) * h2, l: h2 * sr.range(0.5, 0.9), a: sr.range(1.5, 3) });
+        lg.restore(); return; }
       lg.save(); lg.translate(cx * S, cy * S); lg.rotate(ang + sr.range(-0.015, 0.015));
       const w2 = Math.max(0.02, len - joint) * S, h2 = hgt * S, r2 = Math.min(w2, h2) * sr.range(0.08, 0.2);
       lg.beginPath(); if (lg.roundRect) lg.roundRect(-w2 / 2, -h2 / 2, w2, h2, r2); else lg.rect(-w2 / 2, -h2 / 2, w2, h2);
@@ -6132,7 +6156,8 @@ function renderMap(canvas, map, st, S) {
     const corner = (x, y, ang, sz) => block(x, y, ang, sz + joint, sz);
     for (const ring of outlineRings) for (let i = 0; i < ring.length; i++) { const [px, py] = ring[(i - 1 + ring.length) % ring.length], [x, y] = ring[i], [nx, ny] = ring[(i + 1) % ring.length];
       const a1 = Math.atan2(y - py, x - px), a2 = Math.atan2(ny - y, nx - x); let d = Math.abs(a2 - a1); if (d > Math.PI) d = 2 * Math.PI - d;
-      if (d > 0.5) { lg.save(); lg.fillStyle = pal.ink; lg.translate(x * S, y * S); lg.rotate(a1); const z = (inner + joint * 2) * S; lg.fillRect(-z / 2, -z / 2, z, z); lg.restore(); corner(x, y, a1, inner); } }
+      if (d > 0.5 && natural(x, y)) { lg.beginPath(); lg.arc(x * S, y * S, T * 1.3 * S, 0, Math.PI * 2); lg.fillStyle = stoneFill; lg.fill(); } // rock: the cusp filled right out (the mask trims it to the wall)
+      else if (d > 0.5) { lg.save(); lg.fillStyle = pal.ink; lg.translate(x * S, y * S); lg.rotate(a1); const z = (inner + joint * 2) * S; lg.fillRect(-z / 2, -z / 2, z, z); lg.restore(); corner(x, y, a1, inner); } }
     for (const [x0, y0, x1, y1, wm] of runs) { const sz = T * (wm || 1) - 2 * edgeSq; for (const [x, y] of [[x0, y0], [x1, y1]]) {
       lg.save(); lg.fillStyle = pal.ink; lg.translate(x * S, y * S); const z = (sz + joint * 2) * S; lg.fillRect(-z / 2, -z / 2, z, z); lg.restore(); corner(x, y, x0 === x1 ? Math.PI / 2 : 0, sz); } }
     // keep it all inside the wall, inside the heavy face lines
