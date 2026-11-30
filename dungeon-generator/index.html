@@ -811,9 +811,9 @@ function buildGeometry(map) {
   // anything within rad of (x, y) on water, a void, or a crossing or span?
   map.wetNear = (x, y, rad) => (!!map.river || !!map.voids) && [[0, 0], [rad, 0], [-rad, 0], [0, rad], [0, -rad], [rad * 0.7, rad * 0.7], [-rad * 0.7, rad * 0.7], [rad * 0.7, -rad * 0.7], [-rad * 0.7, -rad * 0.7]]
     .some(([a, b]) => { const px = x + a, py = y + b; return (map.river && (inPoly(map.river.poly, px, py) || map.onCrossing(px, py))) || voidCell(px, py) > 0 || inVoidPoly(px, py); });
-  for (const e of map.exits || []) { // carry exit passages past the edge so they open off the map
-    const [dx, dy] = DIRS[e.d], x0 = e.x + Math.min(0, dx) * 3, y0 = e.y + Math.min(0, dy) * 3;
-    polys.push(orient([[x0, y0], [x0 + 1 + Math.abs(dx) * 3, y0], [x0 + 1 + Math.abs(dx) * 3, y0 + 1 + Math.abs(dy) * 3], [x0, y0 + 1 + Math.abs(dy) * 3]]));
+  for (const e of map.exits || []) { // carry exit passages past the edge so they open off the map (both rows of a wide one)
+    const [dx, dy] = DIRS[e.d], [wx, wy] = e.wide || [0, 0], x0 = e.x + Math.min(0, dx) * 3 + Math.min(0, wx), y0 = e.y + Math.min(0, dy) * 3 + Math.min(0, wy), ww = 1 + Math.abs(wx) + Math.abs(dx) * 3, hh = 1 + Math.abs(wy) + Math.abs(dy) * 3;
+    polys.push(orient([[x0, y0], [x0 + ww, y0], [x0 + ww, y0 + hh], [x0, y0 + hh]]));
   }
   map.polys = polys; map.holes = holes;
   map.inHole = (x, y) => holes.some(hp => inPoly(hp, x, y));
@@ -2540,9 +2540,11 @@ function generateLevel(o) {
   const map = { W, H, cells, tunnels, rooms: outRooms, doors: outDoors, niches: outNiches, seed: o.seed };
   map.clusters = clusterLog.map(c => ({ type: c.type, variant: c.variant, name: CLUSTERS[c.type].name, rooms: c.rooms }));
   addEntrances(map, o, rooms[0] ? rooms[0].id : 1);
-  addRiver(map, o, rooms[0] ? rooms[0].id : 1, SYM !== "none" ? AX - ox : null);
-  addVoids(map, o, rooms[0] ? rooms[0].id : 1, SYM !== "none" ? AX - ox : null);
-  dressDoors(map, o, rooms[0] ? rooms[0].id : 1, SYM !== "none" ? AX - ox : null);
+  if (map.entryRoom && rooms[0] && map.entryRoom !== rooms[0].id) renumberFrom(map, map.entryRoom); // a mine's adit came in elsewhere: that chamber is room 1
+  const entryId = map.entryRoom || (rooms[0] ? rooms[0].id : 1);
+  addRiver(map, o, entryId, SYM !== "none" ? AX - ox : null);
+  addVoids(map, o, entryId, SYM !== "none" ? AX - ox : null);
+  dressDoors(map, o, entryId, SYM !== "none" ? AX - ox : null);
   buildGeometry(map);
   // move a room number off water, a chasm or a span, onto plain dry floor
   const wetLabel = (x, y) => map.wetNear(x, y, 0.55) || map.wetAt(x - 0.6, y) || map.wetAt(x + 0.6, y);
@@ -2558,12 +2560,13 @@ function generateLevel(o) {
   }
   map.linkKinds = [...linkKind.values()];
   if (cycle && rooms[cycle.goal - 1]) { map.cycle = cycle; map.goal = cycle.goal; map.keyRoom = cycle.keyRoom; }
+  if (THEME.tunnels === "mine") addRails(map);
   map.features = furnish(map, o.seed, o);
   map.lakes = addLakes(map, o.seed, o.water);
   if (SYM !== "none") mirrorDecor(map, AX - ox);
   addElevation(map, o, SYM !== "none" ? AX - ox : null);
-  addRuin(map, o, rooms[0] ? rooms[0].id : 1);
-  addDrops(map, o, rooms[0] ? rooms[0].id : 1);
+  addRuin(map, o, entryId);
+  addDrops(map, o, entryId);
   addZones(map, o);
   addLights(map, o);
   return map;
@@ -2612,9 +2615,11 @@ function addElevation(map, o, axC) {
     const t = twinOfRoom(room); if (!t) return;
     feats.push(mirrorFeat(f, t.id));
   };
+  const railRoom = r => !!(map.rails && map.rails.rooms.has(r.id)); // the mine's track runs level through its chambers
   for (const r of rooms) {
     if (axC !== null && r.mirror && r.twin) continue; // gets its twin's
     if ((map.voids || []).some(v => v.room === r.id)) continue; // a chasm or flood is height enough
+    if (railRoom(r)) continue;
     const t = r.shape.type;
     // ---- daises ----
     if ((t === "rect" || t === "roundrect" || (t === "chamfer" && r.shape.c === 1) || t === "apse") && !r.shape.hole && Math.min(r.w, r.h) >= 5
@@ -2735,7 +2740,7 @@ function addElevation(map, o, axC) {
   const roomsInOrder = rooms.filter(r => !(axC !== null && r.mirror && r.twin));
   const voidRoom = r => (map.voids || []).some(v => v.room === r.id);
   for (const r of roomsInOrder) {
-    if (hasHeight(r) || !axisOK(r) || voidRoom(r)) continue;
+    if (hasHeight(r) || !axisOK(r) || voidRoom(r) || railRoom(r)) continue;
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, mn = Math.min(r.w, r.h);
     // ---- galleries: a walk one or two squares deep along some walls, overhead (dashed), reached by a flight ----
     let g = null;
@@ -2962,6 +2967,7 @@ function addElevation(map, o, axC) {
         const px = x + 0.5, py = y + 0.5;
         if (!all || nearDoor(px, py, 1.8) || Math.hypot(px - r.lx, py - r.ly) < 1.4 || occupied(px, py, 0.55) || inHeight(px, py) || (axC !== null && r.axis && Math.abs(px - (axC + 0.5)) > 0.01)) continue;
         if (feats.some(f => f.type === "ledge" && f.room === r.id && f.pts.some(([a, b]) => Math.hypot(a - px, b - py) < 0.9))) continue;
+        if (map.rails && [-1, 0, 1].some(dy => [-1, 0, 1].some(dx => map.rails.dirs[(y + dy) * W + x + dx]))) continue;
         cand.push([px, py]);
       }
       if (!cand.length) continue;
@@ -3600,14 +3606,36 @@ function addRiver(map, o, firstId, axC) {
   }
 }
 
+/* Number the rooms again in walking order from room `id` (the way in): rooms joined by a doorway, an open cave mouth
+   or a passage between them are neighbours. num and depth follow; nothing else moves. */
+function renumberFrom(map, id) {
+  const { W, H, cells, rooms } = map, N = W * H, caves = new Set(rooms.filter(r => r.shape.type === "cave").map(r => r.id));
+  const door = new Set(map.doors.map(d => d.o + d.x + "," + d.y));
+  const edge = (x, y, d) => { const [dx, dy] = DIRS[d]; return dx ? "v" + (dx > 0 ? x + 1 : x) + "," + y : "h" + x + "," + (dy > 0 ? y + 1 : y); };
+  const comp = new Int32Array(N).fill(-1); let nc = 0; // passages (with their doors) as pieces
+  for (let i = 0; i < N; i++) { if (cells[i] !== -1 || comp[i] >= 0) continue; const q = [i]; comp[i] = nc;
+    while (q.length) { const j = q.pop(), x = j % W, y = (j - x) / W; for (const [dx, dy] of DIRS) { const k = (y + dy) * W + x + dx; if (x + dx < 0 || y + dy < 0 || x + dx >= W || y + dy >= H || cells[k] !== -1 || comp[k] >= 0) continue; comp[k] = nc; q.push(k); } } nc++; }
+  const adj = new Map(rooms.map(r => [r.id, new Set()])), viaComp = Array.from({ length: nc }, () => new Set());
+  for (let i = 0; i < N; i++) { const a = cells[i]; if (a <= 0) continue; const x = i % W, y = (i - x) / W;
+    for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d], k = (y + dy) * W + x + dx; if (x + dx < 0 || y + dy < 0 || x + dx >= W || y + dy >= H) continue; const b = cells[k];
+      const open = door.has(edge(x, y, d)) || (caves.has(a) && (caves.has(b) || (b === -1 && map.tunnels[k])));
+      if (!open) continue; if (b > 0 && b !== a) { adj.get(a).add(b); adj.get(b).add(a); } else if (b === -1) viaComp[comp[k]].add(a); } }
+  for (const s of viaComp) for (const a of s) for (const b of s) if (a !== b) adj.get(a).add(b);
+  const byId = new Map(rooms.map(r => [r.id, r])), depth = new Map([[id, 0]]), order = [id];
+  for (let n = 0; n < order.length; n++) for (const b of [...adj.get(order[n])].sort((p, q) => byId.get(p).num - byId.get(q).num)) if (!depth.has(b)) { depth.set(b, depth.get(order[n]) + 1); order.push(b); }
+  for (const r of rooms.slice().sort((p, q) => p.num - q.num)) if (!depth.has(r.id)) { depth.set(r.id, 0); order.push(r.id); }
+  order.forEach((rid, n) => { const r = byId.get(rid); r.num = n + 1; r.depth = depth.get(rid); });
+}
+
 /* Extra entrances (Dyson Logos: "a good dungeon has at LEAST two entrances").
    Each is a passage from an outer room straight off the edge of the map,
    or failing that a stair up from a room far from the first entrance. */
 function addEntrances(map, o, firstId) {
   map.exits = []; map.upRooms = [];
   const want = (o.entrances || 1) - 1;
-  if (want <= 0) return;
   const rng = RNG(o.seed + "|entrances");
+  const adit = THEME.tunnels === "mine"; // a mine is entered by an adit driven in from the hillside, not a stair
+  if (want <= 0 && !adit) return;
   const { W, H, cells, rooms } = map;
   const at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
   const first = rooms.find(r => r.id === firstId) || rooms[0];
@@ -3617,44 +3645,70 @@ function addEntrances(map, o, firstId) {
   const doorKeys = new Set(map.doors.map(d => d.o + d.x + "," + d.y));
   const used = new Set([first.id]);
   for (const r of rooms) if (!r.poly) r.poly = roomPoly(r);
-  const edgeRoute = r => {
+  // wide: two squares wide (a main adit), the second row beside the first along the wall
+  const edgeRoute = (r, wide) => {
     let best = null;
-    for (let d = 0; d < 4; d++) {
-      const [dx, dy] = DIRS[d], tx = -dy, ty = dx;
+    for (let d = 0; d < 4; d++) for (const s of wide ? [1, -1] : [1]) {
+      const [dx, dy] = DIRS[d], tx = Math.abs(dy) * s, ty = Math.abs(dx) * s, k = wide ? 1 : 0;
       for (let i = 0; i < (dx ? r.h : r.w); i++) {
         const sx = dx > 0 ? r.x + r.w - 1 : dx < 0 ? r.x : r.x + i, sy = dy > 0 ? r.y + r.h - 1 : dy < 0 ? r.y : r.y + i;
         if (at(sx, sy) !== r.id || !doorOK(r, sx, sy, d)) continue;
+        if (wide && (at(sx + tx, sy + ty) !== r.id || !inRoom(r, sx + tx * 0.65 + 0.5 + dx * 0.38, sy + ty * 0.65 + 0.5 + dy * 0.38))) continue; // the second row opens beside the first
         const path = [];
         let x = sx + dx, y = sy + dy, ok = true;
         while (x >= 0 && y >= 0 && x < W && y < H) {
-          if (at(x, y) !== 0 || at(x + tx, y + ty) !== 0 || at(x - tx, y - ty) !== 0) { ok = false; break; }
+          if (at(x, y) !== 0 || at(x + tx * k, y + ty * k) !== 0 || at(x + tx * (k + 1), y + ty * (k + 1)) !== 0 || at(x - tx, y - ty) !== 0) { ok = false; break; }
           path.push([x, y]); x += dx; y += dy;
         }
         if (!ok || path.length < 2 || path.length > 10) continue;
         if (best && best.path.length <= path.length) continue;
-        best = { sx, sy, d, path };
+        best = { sx, sy, d, path, wide: wide ? [tx, ty] : null };
       }
     }
     return best;
   };
+  const cut = (r, route, extra) => { // carve the passage (and its doorway) and record the exit
+    const cave = r.shape.type === "cave", rows = route.wide ? [[0, 0], route.wide] : [[0, 0]];
+    for (const [ox, oy] of rows) {
+      for (const [x, y] of route.path) { cells[(y + oy) * W + x + ox] = -1; if (cave) map.tunnels[(y + oy) * W + x + ox] = 1; }
+      const d0 = route.d0 !== undefined ? route.d0 : route.d; // the way out of the room (a bent adit turns after)
+      const [fx, fy] = [route.path[0][0] + ox, route.path[0][1] + oy], sx = route.sx + ox, sy = route.sy + oy, key = d0 % 2 === 0 ? "v" + Math.max(sx, fx) + "," + fy : "h" + fx + "," + Math.max(sy, fy);
+      if (!doorKeys.has(key)) {
+        const type = cave ? "open" : rng.pick(["door", "door", "arch", "bars"]);
+        map.doors.push(d0 % 2 === 0 ? { o: "v", x: Math.max(sx, fx), y: fy, type } : { o: "h", x: fx, y: Math.max(sy, fy), type });
+      }
+    }
+    const [ex, ey] = route.path[route.path.length - 1];
+    map.exits.push({ x: ex, y: ey, d: route.d, room: r.id, wide: route.wide, cells: rows.flatMap(([ox, oy]) => route.path.map(([x, y]) => (y + oy) * W + x + ox)), ...extra });
+  };
+  // failing a straight run, an adit may bend on its way out: the straightest way through solid rock that keeps a square
+  // of rock between it and every other room and passage
+  const bentRoute = r => {
+    const solid = (x, y) => at(x, y) === 0 && DIRS.every(([dx, dy]) => { const v = at(x + dx, y + dy); return v === 0 || v === r.id; });
+    const dist = new Map(), prev = new Map(), q = [];
+    for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d];
+      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) { if (at(x, y) !== r.id || at(x + dx, y + dy) !== 0 || !doorOK(r, x, y, d) || !solid(x + dx, y + dy)) continue;
+        const k = ((y + dy) * W + x + dx) * 4 + d; dist.set(k, 0); prev.set(k, [x, y]); q.push([0, k]); } }
+    while (q.length) { q.sort((a, b) => a[0] - b[0]); const [c, k] = q.shift(); if (c > dist.get(k)) continue; const i = k >> 2, h = k & 3, x = i % W, y = (i - x) / W;
+      if (x === 0 || y === 0 || x === W - 1 || y === H - 1) { const d = x === 0 ? 2 : y === 0 ? 3 : x === W - 1 ? 0 : 1; if (d !== h) continue;
+        const path = []; let t = k; while (typeof prev.get(t) === "number") { path.push([(t >> 2) % W, Math.floor((t >> 2) / W)]); t = prev.get(t); } path.push([(t >> 2) % W, Math.floor((t >> 2) / W)]);
+        path.reverse(); const [sx, sy] = prev.get(t); return path.length <= 60 ? { sx, sy, d0: t & 3, d, path } : null; }
+      for (let d = 0; d < 4; d++) { if (d === (h + 2) % 4) continue; const [dx, dy] = DIRS[d], nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const onEdge = nx === 0 || ny === 0 || nx === W - 1 || ny === H - 1; if (at(nx, ny) !== 0 || (!onEdge && !solid(nx, ny))) continue;
+        const nk = (ny * W + nx) * 4 + d, nc = c + 1 + (d === h ? 0 : 3); if (nc < (dist.has(nk) ? dist.get(nk) : Infinity)) { dist.set(nk, nc); prev.set(nk, k); q.push([nc, nk]); } } }
+    return null; };
+  if (adit) { // the entrance chamber, or failing that (boxed in by the rest) the nearest chamber that can reach daylight
+    for (const r of [first].concat(rooms.filter(q => q !== first && !PRIVATE_ROLES.has(q.role)).sort((p, q) => p.depth - q.depth || p.num - q.num))) {
+      const route = (rng.chance(0.6) && edgeRoute(r, true)) || edgeRoute(r, false) || bentRoute(r);
+      if (route) { cut(r, route, { main: true }); map.entryRoom = r.id; used.add(r.id); break; } } }
   for (const r of order) {
-    if (map.exits.length + map.upRooms.length >= want) break;
+    if (map.exits.filter(e => !e.main).length + map.upRooms.length >= want) break;
     if (used.has(r.id) || [...used].some(u => { const q = rooms.find(z => z.id === u); return Math.hypot(q.x - r.x, q.y - r.y) < 6; })) continue;
-    let route = (map.exits.length <= map.upRooms.length || rng.chance(0.6)) ? edgeRoute(r) : null;
+    let route = (map.exits.filter(e => !e.main).length <= map.upRooms.length || rng.chance(0.6)) ? edgeRoute(r, adit && rng.chance(0.3)) || edgeRoute(r) : null;
     // keep exits well apart and on different sides where possible
     if (route) { const [ex, ey] = route.path[route.path.length - 1];
       if (map.exits.some(e => e.d === route.d || Math.hypot(e.x - ex, e.y - ey) < Math.max(W, H) / 3)) route = null; }
-    if (route) {
-      const cave = r.shape.type === "cave";
-      for (const [x, y] of route.path) { cells[y * W + x] = -1; if (cave) map.tunnels[y * W + x] = 1; }
-      const [fx, fy] = route.path[0], key = route.d % 2 === 0 ? "v" + Math.max(route.sx, fx) + "," + fy : "h" + fx + "," + Math.max(route.sy, fy);
-      if (!doorKeys.has(key)) {
-        const type = cave ? "open" : rng.pick(["door", "door", "arch", "bars"]);
-        map.doors.push(route.d % 2 === 0 ? { o: "v", x: Math.max(route.sx, fx), y: fy, type } : { o: "h", x: fx, y: Math.max(route.sy, fy), type });
-      }
-      const [ex, ey] = route.path[route.path.length - 1];
-      map.exits.push({ x: ex, y: ey, d: route.d, room: r.id, cells: route.path.map(([x, y]) => y * W + x) });
-    } else map.upRooms.push(r.id);
+    if (route) cut(r, route); else map.upRooms.push(r.id);
     used.add(r.id);
   }
 }
@@ -3688,6 +3742,74 @@ function mirrorDecor(map, axC) {
     lakes.push(l);
   }
   map.lakes = lakes;
+}
+
+/* Mine rails: one track network laid through the whole mine. Every chamber and every drift is a region; the ways
+   between regions (open cave mouths, tunnels running into chambers, doorways that aren't secret or one-way, and the
+   adits out to the surface) are its ports. Inside each region the ports are joined by the straightest track the floor
+   allows (a turn costs extra; in chambers the track keeps off the walls and away from the room number), so a track
+   runs through every chamber it reaches. A chamber or drift with one way in gets a spur to its far end and a buffer
+   stop. map.rails.dirs[i] holds the cell's track directions as bits (1 << d, DIRS order); bit 4 runs off the map. */
+function addRails(map) {
+  const { W, H, cells, rooms } = map;
+  const N = W * H, at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
+  const caves = new Set(rooms.filter(r => r.shape.type === "cave").map(r => r.id)), byId = new Map(rooms.map(r => [r.id, r]));
+  const dry = i => { const c = cells[i]; if (c === 0 || c === -2) return false; const x = i % W, y = (i - x) / W;
+    return !(map.wetAt && [[0.5, 0.5], [0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]].some(([a, b]) => map.wetAt(x + a, y + b))) && (c < 0 || inRoom(byId.get(c), x + 0.5, y + 0.5)); };
+  const ok = new Uint8Array(N); for (let i = 0; i < N; i++) ok[i] = dry(i) ? 1 : 0;
+  const door = new Map(map.doors.map(d => [d.o + d.x + "," + d.y, d]));
+  const edgeKey = (x, y, d) => { const [dx, dy] = DIRS[d]; return dx ? "v" + (dx > 0 ? x + 1 : x) + "," + y : "h" + x + "," + (dy > 0 ? y + 1 : y); };
+  const railDoor = t => !/secret|one-way/.test(t);
+  // regions: rooms by id; drifts split into pieces at any doorway across them
+  const reg = new Int32Array(N).fill(0); let nReg = 0; const regRoom = [0];
+  for (let i = 0; i < N; i++) { if (!ok[i] || reg[i]) continue; const c = cells[i]; nReg++; regRoom.push(c > 0 ? c : 0); const q = [i]; reg[i] = nReg;
+    while (q.length) { const j = q.pop(), x = j % W, y = (j - x) / W;
+      for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d], nx = x + dx, ny = y + dy, k = ny * W + nx; if (nx < 0 || ny < 0 || nx >= W || ny >= H || !ok[k] || reg[k] || cells[k] !== c) continue;
+        if (c < 0 && door.has(edgeKey(x, y, d))) continue; reg[k] = nReg; q.push(k); } } }
+  // ports: one crossing per pair of regions (the middle one of a wide opening)
+  const pairs = new Map();
+  for (let i = 0; i < N; i++) { if (!ok[i]) continue; const x = i % W, y = (i - x) / W;
+    for (const d of [0, 1]) { const [dx, dy] = DIRS[d], k = (y + dy) * W + x + dx; if (x + dx >= W || y + dy >= H || !ok[k] || reg[k] === reg[i]) continue;
+      const a = cells[i], b = cells[k], dr = door.get(edgeKey(x, y, d));
+      const open = dr ? railDoor(dr.type) : (caves.has(a) && caves.has(b)) || (a === -1 && caves.has(b) && map.tunnels[i]) || (b === -1 && caves.has(a) && map.tunnels[k]);
+      if (!open) continue;
+      const pk = Math.min(reg[i], reg[k]) + "-" + Math.max(reg[i], reg[k]); if (!pairs.has(pk)) pairs.set(pk, []); pairs.get(pk).push([i, k, d]); } }
+  const dirs = new Uint8Array(N), ports = new Map(); // region -> [cell]
+  const addPort = (g, i) => { if (!ports.has(g)) ports.set(g, []); if (!ports.get(g).includes(i)) ports.get(g).push(i); };
+  for (const list of pairs.values()) { const mx = list.reduce((s, [i]) => s + i % W, 0) / list.length, my = list.reduce((s, [i]) => s + Math.floor(i / W), 0) / list.length;
+    const [i, k, d] = list.slice().sort((p, q) => Math.hypot(p[0] % W - mx, Math.floor(p[0] / W) - my) - Math.hypot(q[0] % W - mx, Math.floor(q[0] / W) - my))[0];
+    dirs[i] |= 1 << d; dirs[k] |= 1 << ((d + 2) % 4); addPort(reg[i], i); addPort(reg[k], k); }
+  for (const e of map.exits || []) { const i = e.y * W + e.x; if (!ok[i]) continue; dirs[i] |= 16; addPort(reg[i], i); }
+  // within a region: join its ports by the straightest way (Dijkstra over square and heading)
+  const ends = [];
+  const route = (g, from, targets) => { // from: set of cells already on track; returns path to the nearest target
+    const room = regRoom[g] ? byId.get(regRoom[g]) : null, lab = room ? Math.floor(room.ly) * W + Math.floor(room.lx) : -1;
+    const step = j => { const x = j % W, y = (j - x) / W; let c = 1; if (j === lab) c += 40;
+      if (room) { let edge = 0; for (const [dx, dy] of DIRS) { const k = (y + dy) * W + x + dx; if (!ok[k] || reg[k] !== g) edge++; } c += edge ? 1.2 : 0; } return c; };
+    const dist = new Map(), prev = new Map(), heap = [];
+    const push = (c, s) => { heap.push([c, s]); let n = heap.length - 1; while (n) { const p = (n - 1) >> 1; if (heap[p][0] <= heap[n][0]) break; [heap[p], heap[n]] = [heap[n], heap[p]]; n = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let n = 0; for (;;) { const l = 2 * n + 1, r = l + 1; let m = n; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === n) break; [heap[m], heap[n]] = [heap[n], heap[m]]; n = m; } } return top; };
+    for (const s of from) for (let h = 0; h < 4; h++) { const key = s * 4 + h; dist.set(key, 0); push(0, key); }
+    while (heap.length) { const [c, s] = pop(); if (c > dist.get(s)) continue; const j = s >> 2, h = s & 3;
+      if (targets.has(j)) { const path = [j]; let t = s; while (prev.has(t)) { t = prev.get(t); path.push(t >> 2); } return path.reverse(); }
+      const x = j % W, y = (j - x) / W;
+      for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d], k = (y + dy) * W + x + dx; if (!ok[k] || reg[k] !== g) continue;
+        const nc = c + step(k) + (d === h ? 0 : 2.5), key = k * 4 + d; if (nc < (dist.has(key) ? dist.get(key) : Infinity)) { dist.set(key, nc); prev.set(key, s); push(nc, key); } } }
+    return null; };
+  const lay = path => { for (let n = 1; n < path.length; n++) { const a = path[n - 1], b = path[n], d = b - a === 1 ? 0 : b - a === W ? 1 : b - a === -1 ? 2 : 3; dirs[a] |= 1 << d; dirs[b] |= 1 << ((d + 2) % 4); } };
+  for (const [g, ps] of ports) {
+    const tree = new Set([ps[0]]), left = new Set(ps.slice(1));
+    while (left.size) { const p = route(g, tree, left); if (!p) break; lay(p); for (const j of p) tree.add(j); left.delete(p[p.length - 1]); }
+    if (ps.length === 1) { // a dead end: a spur to the far end, or the middle of a chamber, then a buffer stop
+      const seen = new Map([[ps[0], 0]]), q = [ps[0]]; let far = ps[0];
+      while (q.length) { const j = q.shift(), x = j % W, y = (j - x) / W; for (const [dx, dy] of DIRS) { const k = (y + dy) * W + x + dx; if (!ok[k] || reg[k] !== g || seen.has(k)) continue;
+        let inner = true; if (regRoom[g]) for (const [ex, ey] of DIRS) { const m = (y + dy + ey) * W + x + dx + ex; if (!ok[m] || reg[m] !== g) inner = false; }
+        const rm = regRoom[g] && byId.get(regRoom[g]), nearLab = rm && Math.abs(x + dx + 0.5 - rm.lx) < 1.6 && Math.abs(y + dy + 0.5 - rm.ly) < 1.1; // the buffer keeps off the room number
+        seen.set(k, seen.get(j) + 1); q.push(k); if (inner && !nearLab && seen.get(k) > seen.get(far)) far = k; } }
+      if (far !== ps[0] && seen.get(far) >= 2) { const p = route(g, new Set([ps[0]]), new Set([far])); if (p) { lay(p); ends.push(far); } } }
+  }
+  const railRooms = new Set(); for (let i = 0; i < N; i++) if (dirs[i] && cells[i] > 0) railRooms.add(cells[i]);
+  map.rails = { dirs, ends, rooms: railRooms };
 }
 
 /* ================================================================
@@ -3725,7 +3847,9 @@ function furnish(map, seed, o = {}) {
     feats.push({ type: "stairs", x, y, d, down });
   }
   const first = rooms.find(r => r.num === 1);
-  if (first) stairsIn(first, false);
+  const onRail = (x, y) => !!(map.rails && map.rails.dirs[y * W + x]); // squares the mine's track runs over stay clear
+  if (map.rails) for (let i = 0; i < cells.length; i++) if (map.rails.dirs[i]) used.add((i % W) + "," + Math.floor(i / W));
+  if (first && !(map.exits || []).some(e => e.main)) stairsIn(first, false); // (a mine's adit is its way in)
   for (const id of map.upRooms || []) { const r = rooms.find(q => q.id === id); if (r) stairsIn(r, false); }
   const deepest = (map.goal && rooms.find(r => r.id === map.goal && r.num !== 1)) || rooms.filter(r => r.num !== 1).sort((a, b) => b.depth - a.depth || b.num - a.num)[0];
   if (deepest) stairsIn(deepest, true);
@@ -3745,6 +3869,7 @@ function furnish(map, seed, o = {}) {
     if (r.lx > x0 - 0.55 && r.lx < x1 + 0.55 && r.ly > y0 - 0.4 && r.ly < y1 + 0.4) return false;
     if (placed.some(q => x0 < q[2] + 0.1 && q[0] < x1 + 0.1 && y0 < q[3] + 0.1 && q[1] < y1 + 0.1)) return false;
     if (feats.some(f => f.type === "stairs" && f.x + 1 > x0 - 0.1 && f.x < x1 + 0.1 && f.y + 1 > y0 - 0.1 && f.y < y1 + 0.1)) return false;
+    if (map.rails) for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) if (onRail(x, y)) return false;
     placed.push([x0, y0, x1, y1]);
     feats.push({ type, x: cx, y: cy, w, h, ...extra });
     return true;
@@ -4075,7 +4200,7 @@ function furnish(map, seed, o = {}) {
     const claim = cs0 => { if (!axisOK(cs0)) return false;
       // on the axis the left half will mirror the right: claim both, so the lanes are checked as they will be
       const cs = axisMid === null ? cs0 : [...new Map(cs0.concat(cs0.map(([x, y]) => [Math.round(2 * axisMid - x - 1), y])).map(c => [key(...c), c])).values()];
-      if (!cs.every(([x, y]) => inR.has(key(x, y)) && !taken.has(key(x, y)) && !must.has(key(x, y)))) return false;
+      if (!cs.every(([x, y]) => inR.has(key(x, y)) && !taken.has(key(x, y)) && !must.has(key(x, y)) && !onRail(x, y))) return false;
       if (cs.some(([x, y]) => Math.hypot(x + 0.5 - r.lx, y + 0.5 - r.ly) < 0.75)) return false;
       cs.forEach(([x, y]) => taken.add(key(x, y))); if (joined()) return true; cs.forEach(([x, y]) => taken.delete(key(x, y))); return false; };
     const blocks = (move, sight) => ({ block: { move, sight } });
@@ -4287,7 +4412,8 @@ function furnish(map, seed, o = {}) {
         break; }
       case "sorting": { // the sorting floor: benches for picking ore, carts waiting, heaps of spoil
         many(Math.round(2 * density), () => put(2, undefined, (cs, d) => wallPiece("bench", cs, d, 0.62, blocks(true, false))));
-        for (const c of prng.shuffle(centreCells()).slice(0, Math.round(2 * density))) if (claim([c])) feats.push({ type: "cart", x: c[0] + 0.5, y: c[1] + 0.5, horiz: prng.chance(0.5), ...blocks(true, false) });
+        { const tracks = prng.shuffle(cellsR.filter(([x, y]) => { const b = map.rails ? map.rails.dirs[y * W + x] : 0; return b === 5 || b === 10; })); // carts waiting on the track
+          for (const c of tracks.slice(0, Math.round(2 * density))) feats.push({ type: "cart", x: c[0] + 0.5, y: c[1] + 0.5, horiz: map.rails.dirs[c[1] * W + c[0]] === 5 }); }
         for (const c of prng.shuffle(cornerCell()).slice(0, 2)) if (claim([c])) feats.push({ type: "spoil", x: c[0] + 0.5, y: c[1] + 0.5, r: 0.42, s: prng.f() });
         break; }
       case "junction": { // a junction chamber: a great grate in the floor, a ladder up to the street now and then
@@ -4384,9 +4510,8 @@ function furnish(map, seed, o = {}) {
     }
   }
   // ore carts left on the mine's tracks, on straight runs of tunnel
-  if (THEME.tunnels === "mine") for (let i = 0; i < cells.length; i++) { if (cells[i] !== -1 || !prng.chance(0.03)) continue; const x = i % W, y = (i - x) / W;
-    const ew = at(x - 1, y) === -1 && at(x + 1, y) === -1, ns = at(x, y - 1) === -1 && at(x, y + 1) === -1; if (ew === ns) continue;
-    if (feats.some(f => Math.hypot((f.x || 0) - x - 0.5, (f.y || 0) - y - 0.5) < 2)) continue; feats.push({ type: "cart", x: x + 0.5, y: y + 0.5, horiz: ew }); }
+  if (map.rails) for (let i = 0; i < cells.length; i++) { const b = map.rails.dirs[i]; if (cells[i] !== -1 || (b !== 5 && b !== 10) || !prng.chance(0.04)) continue; const x = i % W, y = (i - x) / W;
+    if (feats.some(f => Math.hypot((f.x || 0) - x - 0.5, (f.y || 0) - y - 0.5) < 2)) continue; feats.push({ type: "cart", x: x + 0.5, y: y + 0.5, horiz: b === 5 }); }
   // claw marks scored into the floor of the lair's tunnels
   if (THEME === THEMES.lair) for (let i = 0; i < cells.length; i++) if (cells[i] === -1 && prng.chance(0.06)) feats.push({ type: "claws", x: (i % W) + prng.range(0.3, 0.7), y: Math.floor(i / W) + prng.range(0.3, 0.7), a: prng.range(0, Math.PI) });
   // guardian statues just inside some doorways (tombs; now and then in a dwarven hold)
@@ -5951,18 +6076,44 @@ function renderMap(canvas, map, st, S) {
       const isHall = (x, y) => at(x, y) === -1 && (map.theme === "mine" || !(map.tunnels && map.tunnels[y * W + x])) && !(map.wet && map.wet[y * W + x]);
       const segs = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isHall(x, y)) { if (isHall(x + 1, y)) segs.push([x + 0.5, y + 0.5, x + 1.5, y + 0.5]); if (isHall(x, y + 1)) segs.push([x + 0.5, y + 0.5, x + 0.5, y + 1.5]); }
       const degree = (x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => isHall(x + dx, y + dy)).length;
-      if (map.theme === "mine") {
-        ctx.strokeStyle = pal.ink; ctx.lineCap = "butt"; ctx.lineWidth = Math.max(0.7, S * 0.02); ctx.beginPath(); // sleepers, then the two rails
-        for (const [x0, y0, x1, y1] of segs) { const hz = y0 === y1; for (let t = 0.125; t < 1; t += 0.25) { const x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t; if (hz) { ctx.moveTo(x * S, (y - 0.24) * S); ctx.lineTo(x * S, (y + 0.24) * S); } else { ctx.moveTo((x - 0.24) * S, y * S); ctx.lineTo((x + 0.24) * S, y * S); } } }
-        ctx.stroke(); ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.beginPath();
-        for (const [x0, y0, x1, y1] of segs) for (const o2 of [-0.15, 0.15]) { if (y0 === y1) { ctx.moveTo(x0 * S, (y0 + o2) * S); ctx.lineTo(x1 * S, (y1 + o2) * S); } else { ctx.moveTo((x0 + o2) * S, y0 * S); ctx.lineTo((x1 + o2) * S, y1 * S); } }
+      if (map.theme === "mine" && map.rails) {
+        // The track, square by square from map.rails: straight through where it runs on, a quarter curve (centred on the
+        // square's corner) where it turns, a curve off each side where a branch joins a straight, a buffer stop where
+        // it ends, and straight on past the map's edge out of an adit. Sleepers first, then the two rails over them.
+        const RD = map.rails.dirs, G2 = 0.15, SL = 0.24;
+        const straights = [], arcs = [], stops = [];
+        for (let i = 0; i < RD.length; i++) { let b = RD[i]; if (!b) continue; const x = i % W, y = (i - x) / W, cx = x + 0.5, cy = y + 0.5;
+          let ext = null; if (b & 16) { const e = (map.exits || []).find(q => q.y * W + q.x === i); if (e) { b |= 1 << e.d; ext = e.d; } }
+          const has = d => !!(b & (1 << d)), pair = [0, 1].filter(d => has(d) && has(d + 2));
+          for (const d of pair) { const [dx, dy] = DIRS[d]; straights.push([cx - dx * 0.5, cy - dy * 0.5, cx + dx * 0.5, cy + dy * 0.5, pair.length === 2 && d === 1]); }
+          if (ext !== null) { const [dx, dy] = DIRS[ext]; straights.push([cx + dx * 0.5, cy + dy * 0.5, cx + dx * 4, cy + dy * 4, false]); }
+          const lone = [0, 1, 2, 3].filter(d => has(d) && !has((d + 2) % 4));
+          for (const d of lone) { const perp = [0, 1, 2, 3].filter(p => has(p) && p % 2 !== d % 2);
+            if (!perp.length) { const [dx, dy] = DIRS[d]; straights.push([cx, cy, cx + dx * 0.5, cy + dy * 0.5, false]); stops.push([cx, cy, d]); continue; }
+            for (const p of perp) { if (lone.includes(p) && p < d) continue; // each lone pair once
+              const [dx, dy] = DIRS[d], [px, py] = DIRS[p], ox = cx + (dx + px) * 0.5, oy = cy + (dy + py) * 0.5;
+              const a1 = Math.atan2(-py, -px); let sw = Math.atan2(-dy, -dx) - a1; while (sw > Math.PI) sw -= 2 * Math.PI; while (sw < -Math.PI) sw += 2 * Math.PI;
+              arcs.push([ox, oy, a1, sw, pair.length > 0]); } } }
+        ctx.strokeStyle = pal.ink; ctx.lineCap = "butt"; ctx.lineWidth = Math.max(0.7, S * 0.02); ctx.beginPath();
+        for (const [x0, y0, x1, y1, skip] of straights) { if (skip) continue; const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L;
+          for (let t = 0.125; t < L; t += 0.25) { const x = x0 + ux * t, y = y0 + uy * t; ctx.moveTo((x - uy * SL) * S, (y + ux * SL) * S); ctx.lineTo((x + uy * SL) * S, (y - ux * SL) * S); } }
+        for (const [ox, oy, a1, sw, junction] of arcs) { if (junction) continue; for (const f of [1 / 6, 0.5, 5 / 6]) { const a = a1 + sw * f, c = Math.cos(a), s = Math.sin(a);
+          ctx.moveTo((ox + c * (0.5 - SL)) * S, (oy + s * (0.5 - SL)) * S); ctx.lineTo((ox + c * (0.5 + SL)) * S, (oy + s * (0.5 + SL)) * S); } }
         ctx.stroke();
+        ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.beginPath();
+        for (const [x0, y0, x1, y1] of straights) { const L = Math.hypot(x1 - x0, y1 - y0), nx = -(y1 - y0) / L, ny = (x1 - x0) / L;
+          for (const o2 of [-G2, G2]) { ctx.moveTo((x0 + nx * o2) * S, (y0 + ny * o2) * S); ctx.lineTo((x1 + nx * o2) * S, (y1 + ny * o2) * S); } }
+        for (const [ox, oy, a1, sw] of arcs) for (const R of [0.5 - G2, 0.5 + G2]) { ctx.moveTo((ox + Math.cos(a1) * R) * S, (oy + Math.sin(a1) * R) * S); ctx.arc(ox * S, oy * S, R * S, a1, a1 + sw, sw < 0); }
+        ctx.stroke();
+        ctx.fillStyle = mixHex(pal.floorAlt, "#8a6a42", 0.45); ctx.lineWidth = Math.max(0.8, S * 0.025);
+        for (const [cx, cy, d] of stops) { const [dx, dy] = DIRS[d], w2 = dx ? 0.16 : 0.6, h2 = dx ? 0.6 : 0.16, bx = cx - dx * 0.05; const by = cy - dy * 0.05; // a timber buffer across the end
+          ctx.fillRect((bx - w2 / 2) * S, (by - h2 / 2) * S, w2 * S, h2 * S); ctx.strokeRect((bx - w2 / 2) * S, (by - h2 / 2) * S, w2 * S, h2 * S); }
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (!isHall(x, y) || (x * 3 + y * 5) % 4) continue; // timber props every few squares on straight runs: a post at each wall, the cap beam overhead
           const ew = isHall(x - 1, y) && isHall(x + 1, y) && !isHall(x, y - 1) && !isHall(x, y + 1), ns = isHall(x, y - 1) && isHall(x, y + 1) && !isHall(x - 1, y) && !isHall(x + 1, y); if (!ew && !ns) continue;
           ctx.fillStyle = mixHex(pal.floorAlt, "#8a6a42", 0.45); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.025);
           for (const s2 of [-1, 1]) { const px = ns ? x + 0.5 + s2 * 0.37 : x + 0.5, py = ew ? y + 0.5 + s2 * 0.37 : y + 0.5; ctx.fillRect((px - 0.09) * S, (py - 0.09) * S, 0.18 * S, 0.18 * S); ctx.strokeRect((px - 0.09) * S, (py - 0.09) * S, 0.18 * S, 0.18 * S); }
           ctx.setLineDash([S * 0.1, S * 0.07]); ctx.beginPath(); if (ew) { ctx.moveTo((x + 0.5) * S, (y + 0.15) * S); ctx.lineTo((x + 0.5) * S, (y + 0.85) * S); } else { ctx.moveTo((x + 0.15) * S, (y + 0.5) * S); ctx.lineTo((x + 0.85) * S, (y + 0.5) * S); } ctx.stroke(); ctx.setLineDash([]); }
-      } else { // sewer: a channel of water down the middle of each tunnel, walkways either side
+      } else if (map.theme === "sewer") { // sewer: a channel of water down the middle of each tunnel, walkways either side
         ctx.lineCap = "round"; ctx.strokeStyle = pal.ink; ctx.lineWidth = S * 0.44; ctx.beginPath(); for (const [x0, y0, x1, y1] of segs) { ctx.moveTo(x0 * S, y0 * S); ctx.lineTo(x1 * S, y1 * S); } ctx.stroke();
         ctx.strokeStyle = pal.water; ctx.lineWidth = S * 0.36; ctx.stroke();
         ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.lineCap = "butt"; ctx.beginPath();
