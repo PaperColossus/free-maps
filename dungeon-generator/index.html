@@ -225,6 +225,13 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
           <option value="secret">Secretive</option>
         </select>
       </div>
+      <div class="row"><label for="oneway">One-way doors</label>
+        <select id="oneway">
+          <option value="none">None</option>
+          <option value="some" selected>Some</option>
+          <option value="lots">Lots</option>
+        </select>
+      </div>
     </fieldset>
 
     <fieldset>
@@ -2374,6 +2381,7 @@ function generate(o) {
   addEntrances(map, o, rooms[0] ? rooms[0].id : 1);
   addRiver(map, o, rooms[0] ? rooms[0].id : 1, SYM !== "none" ? AX - ox : null);
   addVoids(map, o, rooms[0] ? rooms[0].id : 1, SYM !== "none" ? AX - ox : null);
+  dressDoors(map, o, rooms[0] ? rooms[0].id : 1, SYM !== "none" ? AX - ox : null);
   buildGeometry(map);
   // move a room number off water, a chasm or a span, onto plain dry floor
   const wetLabel = (x, y) => map.wetNear(x, y, 0.55) || map.wetAt(x - 0.6, y) || map.wetAt(x + 0.6, y);
@@ -3009,6 +3017,71 @@ function addVoids(map, o, firstId, axC) {
     voids.push({ room: r.id, kind: "flood", poly: orient([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]), spans });
   }
   if (voids.length) { map.void = voidMask; map.voids = voids; }
+}
+
+/* Walking the finished map, honouring one-way doors (a door with `dir` may only be passed moving in that direction).
+   reverse: walk the map backwards (who can reach the start). Returns a Uint8Array of reached squares. */
+// the square to start a walk from: the dry, central square of a room (not water, a void or a scrap of bank)
+function startCell(map, id) {
+  const r = map.rooms.find(q => q.id === id), banks = new Set(((map.river && map.river.banks) || []).map(([x, y]) => y * map.W + x));
+  let best = -1, bd = Infinity;
+  for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) { const i = y * map.W + x;
+    if (map.cells[i] !== id || (map.wet && map.wet[i] === 1) || (map.void && map.void[i] === 1) || banks.has(i)) continue;
+    const dd = Math.hypot(x + 0.5 - r.x - r.w / 2, y + 0.5 - r.y - r.h / 2); if (dd < bd) { bd = dd; best = i; } }
+  return best;
+}
+function walkMap(map, start, reverse) {
+  const { W, H, cells } = map, caves = new Set(map.rooms.filter(r => r.shape.type === "cave").map(r => r.id));
+  const doorAt = new Map(map.doors.map(d => [d.o + d.x + "," + d.y, d]));
+  const ok = i => cells[i] !== 0 && cells[i] !== -2 && !(map.wet && map.wet[i] === 1) && !(map.void && map.void[i] === 1);
+  const seen = new Uint8Array(W * H); if (start < 0) return seen; seen[start] = 1; const q = [start];
+  while (q.length) { const i = q.pop(), x = i % W, y = (i - x) / W;
+    for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d], nx = x + dx, ny = y + dy, j = ny * W + nx;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H || seen[j] || !ok(j)) continue;
+      const a = cells[i], b = cells[j], key = dx ? "v" + Math.max(x, nx) + "," + y : "h" + x + "," + Math.max(y, ny), door = doorAt.get(key);
+      const open = a === b || (caves.has(a) && caves.has(b)) || (a === -1 && caves.has(b) && map.tunnels[i]) || (b === -1 && caves.has(a) && map.tunnels[j]) || !!door;
+      if (!open) continue;
+      if (door && door.dir !== undefined && (reverse ? (d + 2) % 4 : d) !== door.dir) continue; // the wrong way through a one-way door
+      seen[j] = 1; q.push(j); } }
+  return seen;
+}
+/* Door dressing, seeded on its own: double doors between large rooms and into grand halls; and one-way doors (a
+   door with an arrow, a door barred from one side, a secret door that only opens from one side), placed only where
+   there is another way back: every square stays reachable from the entrance and the entrance from every square. */
+function dressDoors(map, o, firstId, axC) {
+  const rng = RNG(o.seed + "|doors"), { W, cells, rooms } = map;
+  const roomOf = id => rooms.find(r => r.id === id);
+  const sides = d => d.o === "v" ? [d.y * W + d.x - 1, d.y * W + d.x] : [(d.y - 1) * W + d.x, d.y * W + d.x];
+  const grand = new Set(["great", "nave", "narthex", "hub", "court", "yard", "gate", "forecourt", "mess", "gallery"]);
+  const mirrorOf = d => axC === null ? null : map.doors.find(q => q.o === d.o && q.y === d.y && q.x === (d.o === "v" ? 2 * axC + 1 - d.x : 2 * axC - d.x));
+  const mD = d => d === 0 ? 2 : d === 2 ? 0 : d;
+  // double doors
+  for (const d of map.doors) {
+    if (d.type !== "door" || d.upper) continue;
+    const [a, b] = sides(d).map(i => roomOf(cells[i]));
+    const big = r => r && (grand.has(r.role) || Math.min(r.w, r.h) >= 7);
+    if (big(a) && big(b) || ((big(a) || big(b)) && rng.chance(0.35))) { const m = mirrorOf(d); d.type = "double"; if (m && m !== d && m.type === "door") m.type = "double"; }
+  }
+  // one-way doors
+  const want = o.oneway === "lots" ? 4 : o.oneway === "some" ? rng.int(1, 2) : 0;
+  if (!want) return;
+  const s = startCell(map, firstId);
+  const allBothWays = () => { const f = walkMap(map, s, false), r = walkMap(map, s, true);
+    for (let i = 0; i < cells.length; i++) if (cells[i] > 0 && !(map.wet && map.wet[i] === 1) && !(map.void && map.void[i] === 1) && !(map.river && (map.river.banks || []).some(([bx, by]) => by * W + bx === i)) && (!f[i] || !r[i])) return false;
+    return true; };
+  let made = 0;
+  for (const d of rng.shuffle(map.doors.slice())) {
+    if (made >= want) break;
+    if (d.dir !== undefined || d.upper || !["door", "secret", "locked"].includes(d.type)) continue;
+    const [ia, ib] = sides(d); if (cells[ia] === firstId || cells[ib] === firstId) continue;
+    if (axC !== null && (d.o === "v" ? d.x <= axC : d.x < axC)) continue; // symmetric maps: placed on the right, mirrored
+    const dir = d.o === "v" ? (rng.chance(0.5) ? 0 : 2) : (rng.chance(0.5) ? 1 : 3); // the way you may pass
+    const kind = d.type === "secret" ? "secret" : rng.pick(["oneway", "barred", "barred"]);
+    const m = mirrorOf(d), was = [d.type, m && m.type];
+    d.dir = dir; d.type = kind; if (m && m !== d) { m.dir = mD(dir); m.type = kind; }
+    if (allBothWays()) { made++; continue; }
+    d.type = was[0]; delete d.dir; if (m && m !== d) { m.type = was[1]; delete m.dir; } // that would strand someone: put it back
+  }
 }
 
 /* Rivers: a meandering band of water across the whole map, cutting
@@ -3878,6 +3951,10 @@ function legendFor(map, st) {
   if (dt.has("locked")) add("locked", "Locked door");
   if (dt.has("secret")) add("secret", "Secret door");
   if (dt.has("bars")) add("bars", "Portcullis");
+  if (dt.has("double")) add("double", "Double door");
+  if (dt.has("oneway")) add("oneway", "One-way door");
+  if (dt.has("barred")) add("barred", "Door barred on one side");
+  if (map.doors.some(d => d.type === "secret" && d.dir !== undefined)) add("secret1", "One-way secret door");
   if (map.features.some(f => f.type === "stairs" && !f.down)) add("up", "Stairs up");
   if (map.features.some(f => f.type === "stairs" && f.down)) add("down", "Stairs down");
   if (has("steps") || has("flight") || has("ledge")) add("steps", "Steps");
@@ -4976,9 +5053,16 @@ function renderMap(canvas, map, st, S) {
     const cx = v ? d.x * S + shift : (d.x + 0.5) * S, cy = v ? (d.y + 0.5) * S : d.y * S + shift;
     const along = S * 0.62, across = Math.max(S * 0.28, wallW + S * 0.1);
     const rw = v ? across : along, rh = v ? along : across;
-    if (d.type === "door" || d.type === "locked") {
+    if (d.type === "door" || d.type === "locked" || d.type === "double" || d.type === "oneway" || d.type === "barred") {
       ctx.fillStyle = pal.floor; ctx.strokeStyle = pal.ink; ctx.lineWidth = dw;
       ctx.fillRect(cx - rw / 2, cy - rh / 2, rw, rh); ctx.strokeRect(cx - rw / 2, cy - rh / 2, rw, rh);
+      if (d.type === "double") { ctx.beginPath(); if (v) { ctx.moveTo(cx - rw / 2, cy); ctx.lineTo(cx + rw / 2, cy); } else { ctx.moveTo(cx, cy - rh / 2); ctx.lineTo(cx, cy + rh / 2); } ctx.stroke(); } // two leaves meeting
+      if (d.type === "barred") { // the bar, on the side it opens from
+        const [bx, by] = DIRS[(d.dir + 2) % 4], o2 = (v ? rw : rh) / 2 + S * 0.1, half = (v ? rh : rw) / 2 + S * 0.08;
+        ctx.lineWidth = Math.max(1.5, S * 0.07); ctx.beginPath();
+        if (v) { ctx.moveTo(cx + bx * o2, cy - half); ctx.lineTo(cx + bx * o2, cy + half); } else { ctx.moveTo(cx - half, cy + by * o2); ctx.lineTo(cx + half, cy + by * o2); }
+        ctx.stroke();
+      }
       if (d.type === "locked") {
         ctx.beginPath();
         if (v) { ctx.moveTo(cx - rw / 2 - S * 0.12, cy); ctx.lineTo(cx + rw / 2 + S * 0.12, cy); }
@@ -4989,7 +5073,8 @@ function renderMap(canvas, map, st, S) {
     } else if (d.type === "secret") {
       ctx.font = `700 ${S * 0.5}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.lineWidth = S * 0.12; ctx.strokeStyle = pal.floor; ctx.lineJoin = "round";
-      const ox = v ? S * 0.36 : 0, oy = v ? 0 : S * 0.36;
+      let ox = v ? S * 0.36 : 0, oy = v ? 0 : S * 0.36;
+      if (d.dir !== undefined) { const [ax, ay] = DIRS[(d.dir + 2) % 4]; ox = ax * S * 0.36; oy = ay * S * 0.36; } // the S on the side it opens from
       ctx.strokeText("S", cx + ox, cy + oy); ctx.fillStyle = pal.ink; ctx.fillText("S", cx + ox, cy + oy);
       ctx.lineJoin = "miter";
     } else if (d.type === "bars") {
@@ -5002,6 +5087,14 @@ function renderMap(canvas, map, st, S) {
     }
   }
 
+  // one-way doors: a small arrow through the door, the way you may pass
+  for (const d of map.doors) if (d.dir !== undefined && (d.type === "oneway" || d.type === "secret")) {
+    const v = d.o === "v", cx = v ? d.x * S : (d.x + 0.5) * S, cy = v ? (d.y + 0.5) * S : d.y * S, [dx, dy] = DIRS[d.dir], a = S * 0.2;
+    const tip = [cx + dx * S * 0.5, cy + dy * S * 0.5], back = [cx + dx * S * 0.25, cy + dy * S * 0.25];
+    ctx.fillStyle = pal.ink; ctx.strokeStyle = pal.floor; ctx.lineWidth = S * 0.06; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(...tip); ctx.lineTo(back[0] - dy * a * 0.7, back[1] + dx * a * 0.7); ctx.lineTo(back[0] + dy * a * 0.7, back[1] - dx * a * 0.7); ctx.closePath(); ctx.stroke(); ctx.fill();
+    ctx.lineJoin = "miter";
+  }
   // ---- entrances off the map: an arrow pointing out ----
   for (const e of map.exits || []) {
     const [dx, dy] = DIRS[e.d], cx = (e.x + 0.5 - dx * 0.6) * S, cy = (e.y + 0.5 - dy * 0.6) * S, a = S * 0.22;
@@ -5064,6 +5157,10 @@ function renderMap(canvas, map, st, S) {
     const wall = (gap) => { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.lineCap = "butt"; ctx.beginPath(); if (gap) { ctx.moveTo(0, S * 0.5); ctx.lineTo(S * 0.18, S * 0.5); ctx.moveTo(S * 0.82, S * 0.5); ctx.lineTo(S, S * 0.5); } else { ctx.moveTo(0, S * 0.5); ctx.lineTo(S, S * 0.5); } ctx.stroke(); };
     const doorBox = () => { ctx.fillStyle = pal.floor; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.fillRect(S * 0.19, S * 0.36, S * 0.62, S * 0.28); ctx.strokeRect(S * 0.19, S * 0.36, S * 0.62, S * 0.28); };
     if (kind === "door") { wall(true); doorBox(); }
+    else if (kind === "double") { wall(true); doorBox(); ctx.beginPath(); ctx.moveTo(S * 0.5, S * 0.36); ctx.lineTo(S * 0.5, S * 0.64); ctx.stroke(); }
+    else if (kind === "oneway" || kind === "secret1") { wall(kind === "oneway"); if (kind === "oneway") doorBox(); else { ctx.font = `700 ${S * 0.5}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = pal.ink; ctx.fillText("S", S * 0.5, S * 0.16); }
+      ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.moveTo(S * 0.5, S * 0.98); ctx.lineTo(S * 0.36, S * 0.76); ctx.lineTo(S * 0.64, S * 0.76); ctx.closePath(); ctx.fill(); }
+    else if (kind === "barred") { wall(true); doorBox(); ctx.lineWidth = Math.max(1.5, S * 0.07); ctx.beginPath(); ctx.moveTo(S * 0.11, S * 0.25); ctx.lineTo(S * 0.89, S * 0.25); ctx.stroke(); }
     else if (kind === "arch") wall(true);
     else if (kind === "locked") { wall(true); doorBox(); ctx.beginPath(); ctx.moveTo(S * 0.5, S * 0.24); ctx.lineTo(S * 0.5, S * 0.76); ctx.lineWidth = Math.max(1, S * 0.07); ctx.stroke(); ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(S * 0.5, S * 0.5, S * 0.06, 0, Math.PI * 2); ctx.fill(); }
     else if (kind === "secret") { wall(false); ctx.font = `700 ${S * 0.5}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineWidth = S * 0.12; ctx.strokeStyle = pal.floor; ctx.lineJoin = "round"; ctx.strokeText("S", S * 0.5, S * 0.84); ctx.fillStyle = pal.ink; ctx.fillText("S", S * 0.5, S * 0.84); }
@@ -5091,7 +5188,7 @@ function renderMap(canvas, map, st, S) {
    UI wiring
    ================================================================ */
 const $ = id => document.getElementById(id);
-const layoutIds = ["seed", "rooms", "layout", "symmetry", "paths", "mix", "hallMin", "hallMax", "hallShape", "minSize", "maxSize", "shapes", "clusters", "niches", "water", "river", "chasms", "elevation", "entrances", "loops", "doors"];
+const layoutIds = ["seed", "rooms", "layout", "symmetry", "paths", "mix", "hallMin", "hallMax", "hallShape", "minSize", "maxSize", "shapes", "clusters", "niches", "water", "river", "chasms", "elevation", "entrances", "loops", "doors", "oneway"];
 const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights", "mapKey"];
 const SEED_WORDS = ["moss", "ember", "salt", "rook", "veil", "brass", "cinder", "hollow", "lark", "ossuary", "marrow", "tallow", "wick", "flint", "gloam", "barrow", "quill", "rust"];
 let map = null;
@@ -5109,7 +5206,7 @@ function layoutOpts() {
     seed: $("seed").value.trim() || "dungeon",
     rooms: +$("rooms").value, layout: $("layout").value, mix: +$("mix").value / 100,
     hallMin, hallMax, hallShape: $("hallShape").value, minSize, maxSize,
-    loops: +$("loops").value / 100, doors: $("doors").value,
+    loops: +$("loops").value / 100, doors: $("doors").value, oneway: $("oneway").value,
     symmetry: $("symmetry").value, paths: $("paths").value,
     clusters: +$("clusters").value / 100, entrances: +$("entrances").value, river: $("river").value, chasms: $("chasms").value, elevation: $("elevation").value,
     shapes: $("shapes").value, niches: +$("niches").value / 100, water: +$("water").value / 100
