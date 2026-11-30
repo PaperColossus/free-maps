@@ -3947,25 +3947,20 @@ function renderMap(canvas, map, st, S) {
         { // the flight of steps in the gap
           const [ax, ay] = pts[g0], [bx, by] = pts[g1], l = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / l, uy = (by - ay) / l, nx = -uy * f.low, ny = ux * f.low;
           ctx.lineWidth = Math.max(1, S * 0.03); ctx.beginPath();
-          for (let k = 0; k <= 3; k++) { const o2 = -0.15 + k * 0.15; ctx.moveTo((ax + nx * o2) * S, (ay + ny * o2) * S); ctx.lineTo((bx + nx * o2) * S, (by + ny * o2) * S); }
+          for (let k = 0; k <= 3; k++) { // treads shorten toward the low side, like every flight
+            const o2 = -0.15 + k * 0.15, s = Math.min(0.3, k * 0.09) * l / 2;
+            ctx.moveTo((ax + ux * s + nx * o2) * S, (ay + uy * s + ny * o2) * S); ctx.lineTo((bx - ux * s + nx * o2) * S, (by - uy * s + ny * o2) * S); }
           ctx.stroke();
         }
-      } else if (f.type === "steps") {
+      } else if (f.type === "steps") { // a flight within the level: treads narrowing toward the low end (d points down it)
         const x = f.x * S, y = f.y * S, [dx, dy] = DIRS[f.d];
         ctx.fillStyle = pal.floor; ctx.fillRect(x + S * 0.12, y + S * 0.12, S * 0.76, S * 0.76);
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03); ctx.lineCap = "butt"; ctx.beginPath();
-        for (let k = 0; k < 5; k++) { // treads across the hall
-          const t = 0.18 + k * 0.16;
-          if (dx) { ctx.moveTo(x + S * t, y + S * 0.14); ctx.lineTo(x + S * t, y + S * 0.86); } else { ctx.moveTo(x + S * 0.14, y + S * t); ctx.lineTo(x + S * 0.86, y + S * t); }
+        for (let k = 0; k < 5; k++) {
+          const u = k / 4, t = 0.5 + (u - 0.5) * 0.64 * ((dx || dy) > 0 ? 1 : -1), pinch = 0.14 + 0.22 * u; // u = 0 at the top of the flight
+          if (dx) { ctx.moveTo(x + S * t, y + S * pinch); ctx.lineTo(x + S * t, y + S * (1 - pinch)); } else { ctx.moveTo(x + S * pinch, y + S * t); ctx.lineTo(x + S * (1 - pinch), y + S * t); }
         }
         ctx.stroke();
-        // arrow pointing down the flight
-        const cx = x + S * 0.5, cy = y + S * 0.5, a = S * 0.18;
-        ctx.lineWidth = Math.max(1, S * 0.035); ctx.lineCap = "round"; ctx.beginPath();
-        ctx.moveTo(cx - dx * a * 1.4, cy - dy * a * 1.4); ctx.lineTo(cx + dx * a * 1.4, cy + dy * a * 1.4);
-        ctx.moveTo(cx + dx * a * 1.4 - (dx * a + dy * a), cy + dy * a * 1.4 - (dy * a - dx * a)); ctx.lineTo(cx + dx * a * 1.4, cy + dy * a * 1.4);
-        ctx.lineTo(cx + dx * a * 1.4 - (dx * a - dy * a), cy + dy * a * 1.4 - (dy * a + dx * a));
-        ctx.fillStyle = pal.floor; ctx.stroke();
       } else if (f.type === "stairs") {
         // kept clear of the walls: they are centred on the grid lines, so half their thickness lies inside this square
         const e = Math.max(0.04, wallW / S / 2 + 0.05), sp = 1 - 2 * e, x = f.x * S, y = f.y * S;
@@ -3983,6 +3978,15 @@ function renderMap(canvas, map, st, S) {
           else { const ly = dy > 0 ? y + S * (1 - e - t * sp) : y + S * (e + t * sp); ctx.moveTo(x + S * pinch, ly); ctx.lineTo(x + S * (1 - pinch), ly); }
         }
         ctx.stroke();
+        { // these leave the level: an arrow toward the wall, the way off the map, with a halo so it reads over the treads
+          const cx = x + S * 0.5, cy = y + S * 0.5, a = S * 0.3 * sp, h = a * 0.55, px2 = -dy, py2 = dx;
+          const tip = [cx + dx * a, cy + dy * a], tail = [cx - dx * a, cy - dy * a], back = [tip[0] - dx * h, tip[1] - dy * h];
+          const path = () => { ctx.beginPath(); ctx.moveTo(...tail); ctx.lineTo(...tip); ctx.moveTo(back[0] + px2 * h, back[1] + py2 * h); ctx.lineTo(...tip); ctx.lineTo(back[0] - px2 * h, back[1] - py2 * h); };
+          ctx.lineCap = "round"; ctx.lineJoin = "round";
+          path(); ctx.strokeStyle = pal.floor; ctx.lineWidth = Math.max(3, S * 0.12); ctx.stroke();
+          path(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.045); ctx.stroke();
+          ctx.lineCap = "butt"; ctx.lineJoin = "miter";
+        }
       } else if (f.type === "rubble") {
         const n = 2 + Math.floor(f.s * 3);
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.025); ctx.fillStyle = pal.floorAlt;
