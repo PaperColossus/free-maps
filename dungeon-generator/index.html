@@ -352,7 +352,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
         </select>
       </div>
       <button id="export" class="primary" type="button">Export PNG</button>
-      <p class="hint">One grid square is 5 ft. The same seed and layout settings always give the same dungeon.</p>
+      <p class="hint">One grid square is 5 ft. The same seed and layout settings always give the same dungeon. Click a door on the map to change its type.</p>
     </fieldset>
   </aside>
 
@@ -5546,6 +5546,7 @@ function drawScreen() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   renderMap(c, map, st, cssS * dpr);
   c.style.width = (c.width / dpr) + "px"; c.style.height = (c.height / dpr) + "px";
+  c._view = { S: cssS, top: mapFrame(map, st).top };
   $("dname").textContent = map.title;
   const halls = map.cells.reduce((n, v) => n + (v === -1 ? 1 : 0), 0);
   const loopNote = map.cycle ? (layoutOpts().paths === "mixed" ? " · one loop" : " · main loop") + ({ lock: ", locked route and key", secret: " with a secret route", open: "" }[map.cycle.kind] || "") : "";
@@ -5553,7 +5554,15 @@ function drawScreen() {
   const grp = map.clusters && map.clusters.length ? ` · ${map.clusters.length} planned ${map.clusters.length === 1 ? "group" : "groups"}` : "";
   $("dmeta").textContent = `${map.rooms.length} rooms${grp} · ${ents} ${ents === 1 ? "entrance" : "entrances"} · ${map.doors.length} doorways · ${halls * 5} ft of halls${loopNote} · ${map.W} × ${map.H} squares`;
 }
-function regenerate() { map = generate(layoutOpts()); drawScreen(); }
+// Hand edits: a click on a door cycles its type. Edits are kept per layout (the full layout settings), so changing the
+// look keeps them, and going back to a layout brings its edits back.
+const doorEdits = new Map(), DOOR_CYCLE = ["door", "double", "locked", "secret", "bars", "arch"];
+const layoutKey = () => JSON.stringify(layoutOpts());
+function applyEdits() {
+  const ed = doorEdits.get(layoutKey()); if (!ed || !map) return;
+  for (const d of map.doors) { const t = ed.get(d.o + d.x + "," + d.y); if (t) { d.type = t; delete d.dir; } }
+}
+function regenerate() { map = generate(layoutOpts()); applyEdits(); drawScreen(); }
 
 let pending = 0, pendingLayout = false;
 function schedule(layoutChanged) {
@@ -5591,6 +5600,23 @@ $("export").addEventListener("click", () => {
     $("exportInfo").textContent = `${c.width} × ${c.height} px at ${S} px per square. If Download does nothing here, right-click or long-press the image to save it.`;
     $("overlay").hidden = false;
   }, "image/png");
+});
+$("map").addEventListener("click", e => { // click a door to change it
+  const c = $("map"); if (!map || !c._view) return;
+  const b = c.getBoundingClientRect(), x = (e.clientX - b.left) / c._view.S, y = (e.clientY - b.top) / c._view.S - c._view.top;
+  let best = null, bd = 0.6;
+  for (const d of map.doors) { const [mx, my] = d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y], dd = Math.hypot(mx - x, my - y); if (dd < bd) { bd = dd; best = d; } }
+  if (!best) return;
+  const i = DOOR_CYCLE.indexOf(best.type), next = DOOR_CYCLE[(i + 1) % DOOR_CYCLE.length];
+  best.type = next; delete best.dir;
+  const k = layoutKey(); if (!doorEdits.has(k)) doorEdits.set(k, new Map());
+  doorEdits.get(k).set(best.o + best.x + "," + best.y, next);
+  drawScreen();
+});
+$("map").addEventListener("mousemove", e => { // a pointer over doors, so it is clear they can be clicked
+  const c = $("map"); if (!map || !c._view) return;
+  const b = c.getBoundingClientRect(), x = (e.clientX - b.left) / c._view.S, y = (e.clientY - b.top) / c._view.S - c._view.top;
+  c.style.cursor = map.doors.some(d => { const [mx, my] = d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]; return Math.hypot(mx - x, my - y) < 0.6; }) ? "pointer" : "";
 });
 $("closeOverlay").addEventListener("click", () => { $("overlay").hidden = true; });
 $("overlay").addEventListener("click", e => { if (e.target === $("overlay")) $("overlay").hidden = true; });
