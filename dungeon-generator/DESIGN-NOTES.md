@@ -62,7 +62,7 @@ Built:
 
 - **Rivers (Winter Tombs' barriers):** a meandering band of water across the whole map, through rooms, halls and rock (a hatched channel), flowing off both edges. Crossings go only where they join parts the river has cut off, so the river works as a barrier: a bridge in built rooms and halls, a ford of stepping stones in caves and tunnels. Every dry part of every room must stay reachable or the river is tried elsewhere (up to 14 times, so "Always" occasionally gives none). In symmetric maps the meander and its crossings are mirrored. Doors that would open straight into the water are removed, and room numbers and furnishings keep to dry floor.
 
-- **Elevation within a level:** raised daises against a doorless, nicheless wall of built rooms (one or two squares deep, half the wall wide, with step lines along the front), or filling the curved end of an apse; ledges across larger caves (a firm line with tick marks on the low side and a flight of carved steps through it); and short flights of steps partway along straight halls, with an arrow pointing down. None change where you can walk. They stay clear of stairs, furnishings, water and room numbers, and are mirrored in symmetric maps. The Elevation setting (None, Some, Lots) defaults to Some.
+- **Elevation within a level:** raised daises against a doorless, nicheless wall of built rooms (one or two squares deep, half the wall wide, with step lines along the front), or filling the curved end of an apse; ledges across larger caves (a firm line with tick marks on the low side and a flight of carved steps through it); and short flights of steps partway along straight halls. Every flight is drawn as a wedge narrowing toward its low end; only stairs that leave the level carry an arrow (toward the wall, the way off the map). None change where you can walk. They stay clear of stairs, furnishings, water and room numbers, and are mirrored in symmetric maps. The Elevation setting (None, Some, Lots) defaults to Some.
 
 Not built: passages that run over or under each other (needs layout support for crossing halls that don't connect), and a side-view inset.
 
@@ -149,3 +149,55 @@ Each type picks one of several plans, then varies sizes, shapes, door types and 
 - New furnishings for the new roles: a throne, long mess tables (chairs scale with table length), writing desks, wall shelving, lockers, a great sarcophagus, a hot plunge pool.
 - Rivers may not swallow a room: each room keeps at least 40% of its floor dry.
 - Room numbers in altar and treasure rooms sit toward the entrance, leaving the far end for the altar or chests.
+
+## Level changes within rooms (spec, not yet built)
+
+### Research
+
+| Source | What we take |
+| --- | --- |
+| Architectural plan convention ([Board & Vellum: line types](https://www.boardandvellum.com/?p=21968), [Studio Matrx: the cut plane](https://www.studiomatrx.org/students/drawing-fundamentals/what-is-a-floor-plan-cut-plane), [Graphisoft forum: overhead floors](https://community.graphisoft.com/t5/Modeling/Display-of-floors-overhead/m-p/298980)) | A plan is a slice at about chest height. Anything **above the slice is drawn dashed** (short dashes just overhead, longer dashes for things much higher). Solid means at or below the floor you stand on. This is how we show balconies, galleries and catwalks: their edge is dashed, and the floor beneath stays walkable. |
+| Classic TSR mapping ([Dungeon Geomorphs](https://ia601004.us.archive.org/2/items/tsr09048dungeongeomorphs/tsr09048%20-%20Dungeon%20Geomorphs.pdf), [Page by Page: the DMG](https://www.paperspencils.com/page-by-page-gary-gygaxs-dmg-part-11/), [classic dungeon map symbols](https://markgosbell.itch.io/classic-dungeon-map-symbols)) | Pits, trap doors, sloping passages and balconies have their own symbols, used sparingly. The DMG itself asks how to show "a balcony 7 ft off the ground". |
+| The Alexandrian ([Better Dungeon Maps: stairs](https://thealexandrian.net/wordpress/4826/roleplaying-games/better-dungeon-maps-part-2-stairs), [ceilings](https://thealexandrian.net/wordpress/4997/roleplaying-games/better-dungeon-maps-4-ceilings), [pits and chimneys](https://thealexandrian.net/wordpress/5011/roleplaying-games/better-dungeon-maps-5-pits-and-chimneys), [level connections](https://thealexandrian.net/wordpress/13141/roleplaying-games/xandering-the-dungeon-addendum-dungeon-level-connections)) | Show which way stairs go. Mark heights on cave maps with spot numbers. Large vertical chambers make good hubs, with ways in at several heights. Pits and chimneys are level connections too. |
+| Dyson Logos (see above) | Ledges are a firm line with ticks on the low side; daises have step lines along the front. We keep these for every rise or drop within a level. |
+| VTT tools ([Dungeondraft level settings](https://dungeondraft-encyclopaedia.gitbook.io/guide/all-the-tools/settings-tab/level-settings), [Dungeon Alchemist: multi-level request](https://dungeonalchemist.upvoty.com/b/feature-requests/multi-level-support)) | Separate whole floors are drawn as separate maps (Dungeondraft shows one level over a faint reference level). That is a different feature from level changes inside one map; out of scope here. |
+
+### Drawing rules (one language for every height change)
+
+- **A rise or drop within the floor** (sunken area, platform, terrace, ledge): a firm line with ticks on the low side, as ledges are drawn now.
+- **Something overhead** (balcony, gallery, catwalk, bridge above): a dashed outline, with its supports (columns, brackets) drawn solid where they reach the floor. The floor beneath is drawn as normal and may get a faint soft shadow under the edge.
+- **A void** (chasm, open pit, shaft): dark fill with a rough edge and ticks pointing in, drawn below everything else.
+- **Every flight** is a wedge narrowing toward its low end. Only level exits carry an arrow. Ramps and sloped passages use a long thin chevron pointing down the slope.
+- **Optional spot heights**: small "+10" or "−5" labels on raised and sunken areas (a Look checkbox, off by default).
+
+### Features
+
+| # | Feature | What it looks like | Where it goes | Changes where you can walk? | Size |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **Raised platforms** | A dais away from the wall: an island stage with steps on one or more sides; a stepped platform under a throne or altar | Great halls, keeps, temples, hubs, large plain rooms | No | S |
+| 2 | **Sunken areas** | A lowered floor inside a room, ticked edge, steps down: a sunken pool surround, a ritual circle, a sunken arena or cistern floor | Baths, hubs, courts, round rooms, caves | No | S |
+| 3 | **Terraces and tiers** | Two or three parallel rises across a room (an amphitheatre or a stepped hall) | Long rooms, temples, large caves | No | S |
+| 4 | **Ramps and sloped passages** | A chevron along a hall run instead of steps | Halls (the Elevation setting chooses steps or ramps) | No | S |
+| 5 | **Pits and chimneys** | A pit is a void square with a rough edge; a chimney (a shaft up) is a dashed circle. Both are level exits, like stairs | Rooms and dead-end halls; caves get natural sinkholes | No (they lead off the map) | S |
+| 6 | **Balconies and galleries** | A dashed band one or two squares deep along one, two or three walls of a tall room, reached by a flight inside the room; columns where the gallery is held up | Basilica naves (aisle galleries), libraries (an upper gallery of shelves), keeps (a minstrels' gallery), courtyards (an upper walk), temples, large caves (a natural shelf) | No, the floor under it stays walkable | M |
+| 7 | **Chasms and bridges** | A void cutting through a room or cave, crossed by a bridge or a narrow natural span; sometimes a walkway along the chasm edge | Large caves and big built halls | **Yes**: only the walkway and both sides are floor | M |
+| 8 | **Walkways in sunken or flooded halls** | A raised walk along the walls of a flooded cistern or sunken hall, with a bridge across | Water rooms, the river | **Yes** (water below the walk) | M |
+| 9 | **Upper-level links** | A door on a balcony into a neighbouring room, or a catwalk crossing a hall from gallery to gallery | Rooms with galleries | **Yes**: a second route at a different height | L |
+
+### How it fits the generator
+
+- **Decorative heights (1-6)** extend `addElevation`, seeded separately so the layout never changes. Each feature is a polygon plus a height (`z`, in steps of about 5 ft), its edge lines, and its access (steps or a ramp). Placement keeps clear of doors, niches, stairs, water, furnishings and room numbers, and is mirrored in symmetric maps, as daises and ledges are now. Furnishing runs after it, so tables and altars can sit on a platform but not across its edge.
+- **Groups pick their own heights**: a basilica can get aisle galleries, a library a shelved upper gallery, a keep a minstrels' gallery and a throne platform, a bath a sunken pool, a hub a sunken centre, a temple a raised sanctum, a crypt a raised tomb, a gatehouse a walk above the passage (dashed, with murder holes).
+- **Voids (7, 8)** reuse the river machinery: a void mask beside the water mask, crossings placed only where a side would otherwise be cut off, and the same union-find check that every dry part of every room stays reachable.
+- **Upper links (9)** need the room graph to know about heights: a balcony becomes a node reached by its stair, and an upper door joins balconies, not floors. The reachability test learns the same rule.
+- **Settings**: the existing Elevation setting (None, Some, Lots) scales features 1-6; a new Chasms setting (None, Some, Always) like River; galleries follow Elevation and planned groups; spot heights are a Look checkbox.
+- **Shadows**: raised platforms cast a short soft shadow on the lower floor; balconies cast a faint shadow under their dashed edge; voids are dark.
+- **Tests**: a new `check-levels.js`. Every raised or sunken area and every gallery has a way up; nothing overlaps a door, niche, stair or another feature; features stay clear of room numbers; symmetric maps stay symmetric. `check-rivers.js` extends to chasms: 0 unreachable.
+
+### Scope and order
+
+1. **Phase 1: heights on the floor** (features 1-5). Small. Mostly new shapes for the dais and ledge code we have, plus the pit, chimney and ramp symbols and spot heights.
+2. **Phase 2: galleries** (feature 6). Medium. A new overhead drawing layer (dashed), a stair inside the room, supports, and group hooks.
+3. **Phase 3: chasms and walkways** (features 7, 8). Medium. Reuses river crossings and their checks.
+4. **Phase 4: upper-level links** (feature 9). Large, and optional: it changes the room graph and every reachability check. Recommended only after 1-3 are settled.
+
