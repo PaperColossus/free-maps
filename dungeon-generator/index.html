@@ -5675,7 +5675,9 @@ $("map").addEventListener("click", e => { // click a door to change it
   for (const d of map.doors) { if (d.type === "breach") continue; const [mx, my] = d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y], dd = Math.hypot(mx - x, my - y); if (dd < bd) { bd = dd; best = d; } }
   if (!best || best.type === "breach") return;
   const i = DOOR_CYCLE.indexOf(best.type), next = DOOR_CYCLE[(i + 1) % DOOR_CYCLE.length];
-  best.type = next; delete best.dir; map._doorRev = (map._doorRev || 0) + 1; // walls and shadows change with the door
+  const gap = t => ["arch", "bars", "open", "breach"].includes(t); // doorways the walls leave open
+  if (gap(best.type) !== gap(next)) map._doorRev = (map._doorRev || 0) + 1; // only then do the walls, and so the shadows, change
+  best.type = next; delete best.dir;
   const k = layoutKey(); if (!doorEdits.has(k)) doorEdits.set(k, new Map());
   doorEdits.get(k).set(best.o + best.x + "," + best.y, next);
   drawScreen();
