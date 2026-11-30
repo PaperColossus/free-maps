@@ -335,8 +335,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
         <label><input id="showTitle" type="checkbox" checked> Title</label>
         <label><input id="grit" type="checkbox"> Cave grit</label>
         <label><input id="heights" type="checkbox"> Height labels</label>
-        <label><input id="mapKey" type="checkbox" checked> Scale, compass and key</label>
-        <label><input id="zoneNames" type="checkbox" checked> Zone names</label>
+        <label><input id="mapKey" type="checkbox"> Scale, compass and key</label>
+        <label><input id="zoneNames" type="checkbox"> Zone names</label>
+        <label><input id="levelLinks" type="checkbox"> Level links (L2·7)</label>
         <label><input id="zoneTint" type="checkbox"> Zone tint</label>
       </div>
     </fieldset>
@@ -4227,11 +4228,11 @@ function legendFor(map, st) {
   if (has("cavein")) add("cavein", "Collapsed passage (dig through or go round)");
   if (has("drop")) add("drop", "Drop (jump down, no way back up)");
   if ((map.exits || []).length) add("exit", "Passage on");
-  if (st.levelLinks !== false && map.features.some(f => f.to && f.to.level > 0)) add("link", "L2\u00b77: leads to Level 2, room 7");
+  if (st.levelLinks && map.features.some(f => f.to && f.to.level > 0)) add("link", "L2\u00b77: leads to Level 2, room 7");
   return items;
 }
 function mapFrame(map, st) {
-  const top = st.title ? 2.7 : 0;
+  const top = st.title ? (st.mapKey ? 2.7 : 2) : 0; // the subtitle and rule come with the key
   if (!st.mapKey) return { top, bottom: 0, rows: [] };
   // lay the key out in rows across the map's width, measuring labels at the size they will be drawn
   const m = document.createElement("canvas").getContext("2d"); m.font = `italic 400 100px Alegreya, Georgia, serif`;
@@ -4264,12 +4265,14 @@ function renderMap(canvas, map, st, S) {
     ctx.fillStyle = paperInk; ctx.strokeStyle = paperInk;
     ctx.font = `700 ${S * 1.25}px "Alegreya SC", Georgia, serif`;
     ctx.textBaseline = "middle"; ctx.textAlign = "left";
-    ctx.fillText(map.title, S * 1.2, S * 1.2);
+    ctx.fillText(map.title, S * 1.2, st.mapKey ? S * 1.2 : S * 1.25);
+    if (st.mapKey) {
     ctx.font = `italic 400 ${S * 0.48}px Alegreya, Georgia, serif`;
     const sub = (map.levelName ? map.levelName + " \u00b7 " : "") + map.rooms.length + " rooms \u00b7 one square is 5 feet";
     ctx.fillText(sub, S * 1.25, S * 2.05);
     ctx.lineWidth = Math.max(1, S * 0.03); ctx.beginPath(); ctx.moveTo(S * 1.2, S * 2.45); ctx.lineTo(W * S - S * 1.2, S * 2.45); ctx.stroke();
     ctx.lineWidth = Math.max(0.6, S * 0.015); ctx.beginPath(); ctx.moveTo(S * 1.2, S * 2.55); ctx.lineTo(W * S - S * 1.2, S * 2.55); ctx.stroke();
+    }
     ctx.translate(0, titleRows * S);
   }
   ctx.save(); // everything below stays inside the map area (passages off the edge don't run into the title)
@@ -5427,7 +5430,7 @@ function renderMap(canvas, map, st, S) {
   }
 
   // ---- where stairs, pits and shafts lead: "L2·7" is Level 2, room 7 ----
-  if (st.levelLinks !== false) {
+  if (st.levelLinks) {
     ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
     ctx.font = `italic 700 ${Math.max(8, S * 0.3)}px Alegreya, Georgia, serif`;
     for (const f of map.features) if (f.to && f.to.level > 0) {
@@ -5553,7 +5556,7 @@ function renderMap(canvas, map, st, S) {
    ================================================================ */
 const $ = id => document.getElementById(id);
 const layoutIds = ["seed", "rooms", "layout", "symmetry", "paths", "mix", "hallMin", "hallMax", "hallShape", "minSize", "maxSize", "shapes", "clusters", "niches", "water", "river", "chasms", "elevation", "entrances", "loops", "doors", "oneway", "ruin", "level"];
-const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights", "mapKey", "zoneNames", "zoneTint"];
+const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights", "mapKey", "zoneNames", "zoneTint", "levelLinks"];
 const SEED_WORDS = ["moss", "ember", "salt", "rook", "veil", "brass", "cinder", "hollow", "lark", "ossuary", "marrow", "tallow", "wick", "flint", "gloam", "barrow", "quill", "rust"];
 let map = null;
 
@@ -5581,7 +5584,7 @@ function lookOpts() {
     walls: $("walls").value, weight: +$("weight").value, floor: $("floor").value, grid: $("grid").value,
     outside: $("outside").value, depth: +$("depth").value,
     cluster: +$("cluster").value / 100, strokeGap: +$("strokeGap").value / 100, palette: $("palette").value,
-    shadow: $("shadow").value, light: +$("light").value, shadowLen: +$("shadowLen").value, numbers: $("numbers").checked, decor: $("decor").checked, title: $("showTitle").checked, grit: $("grit").checked, heights: $("heights").checked, mapKey: $("mapKey").checked, zoneNames: $("zoneNames").checked, zoneTint: $("zoneTint").checked
+    shadow: $("shadow").value, light: +$("light").value, shadowLen: +$("shadowLen").value, numbers: $("numbers").checked, decor: $("decor").checked, title: $("showTitle").checked, grit: $("grit").checked, heights: $("heights").checked, mapKey: $("mapKey").checked, zoneNames: $("zoneNames").checked, zoneTint: $("zoneTint").checked, levelLinks: $("levelLinks").checked
   };
 }
 function syncOutputs() {
