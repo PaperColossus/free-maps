@@ -370,3 +370,9 @@ Each theme is a profile over the existing generator: room shape mix, arrangement
 - **Monster lair**: caves with a few hewn rooms, Ruin at least 50%. Purposes: the den (deepest and largest: a great nest with eggs, the hoard of coins and a strongbox, bones), nests, larders (stores and bones, beside the den where it can be), middens (heaps of bones), trophy rooms; claw marks gouged in the tunnels.
 - **New symbols**: stalagmite, natural column, crystal cluster, fungus patch, rimstone pool, bedroll, fire pit, nest, bone heap, hoard, claw marks.
 
+### Built: Temple complex
+
+- Apses, octagons, crosses, rounds and quatrefoils; temples, basilicas, cloistered courts, libraries, cell blocks (monks' cells), hubs, crypts; doors and archways, columns in most empty halls, niches.
+- Purposes: chapels (altar, candelabras, lectern, pews), vestries (wardrobes of robes, chests, a washstand; beside a chapel or temple hall where they can be), bell towers (the bell drawn dashed overhead with its rope, a ladder up the wall; in squarish rooms), reliquaries (a relic on an altar between candelabras, chests of offerings, candle racks; deep), refectory and kitchen, dormitories, studies, priests' quarters, stores. Names: The Sunken Cathedral, Priory of the Silent Kings.
+- New symbols: bell, ladder.
+

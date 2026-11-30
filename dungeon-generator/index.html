@@ -127,6 +127,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
           <option value="classic" selected>Classic dungeon</option>
           <option value="tomb">Tomb</option>
           <option value="dwarven">Dwarven hold</option>
+          <option value="temple">Temple complex</option>
           <option value="caverns">Natural caverns</option>
           <option value="lair">Monster lair</option>
         </select>
@@ -1309,6 +1310,13 @@ THEMES.lair = { name: "Monster lair", forceShapes: "caves", clustersOff: true, r
   purposes: ["den", "nests", "larder", "midden", "trophy", "nests"], filler: ["nests", "midden", "larder"], emptyBoost: 0.05,
   names: { place: ["Lair", "Den", "Warren", "Burrows", "Nest", "Hollow", "Pits"], adj: ["Gnawed", "Reeking", "Bloodied", "Scratching", "Hungry", "Splintered", "Rotting"], noun: ["Wyrm", "Ogre", "Ghoul", "Manticore", "Broodmother", "Troll", "Owlbear"] },
   zoneNoun: ["Burrows", "Tunnels", "Dens", "Warrens"] };
+THEMES.temple = { name: "Temple complex",
+  shapes: { apse: 4, chamfer: 3, bars: 2, circle: 2, quatrefoil: 2, capsule: 1 }, rectBias: 0.5,
+  clusters: { processional: 5, basilica: 4, courtyard: 3, library: 2, cellblock: 2, hub: 2, crypt: 2, gallery: 1, suite: 1 },
+  doors: [["door", 0.45], ["arch", 0.4], ["locked", 0.07], ["secret", 0.05], ["bars", 0.03]], columns: 0.7, niches: 0.45,
+  purposes: ["chapel", "vestry", "dining", "kitchen", "dormitory", "study", "belltower", "reliquary", "storeroom", "quarters", "chapel"], filler: ["quarters", "storeroom", "study", "chapel"],
+  names: { place: ["Abbey", "Temple", "Priory", "Cathedral", "Sanctuary", "Cloisters", "Minster"], adj: ["Silent", "Gilded", "Hallowed", "Fallen", "Ashen", "Seven-Bell", "Sunken", "Starlit"], noun: ["Saint Varro", "the Dawn", "the Veiled Mother", "Saint Ilsabet", "the Last Light", "the Lantern"] },
+  zoneNoun: ["Cloisters", "Chapels", "Halls", "Sanctum"] };
 let THEME = THEMES.classic;
 const themePick = (rng, weights) => { const list = Object.entries(weights), tot = list.reduce((s, [, w]) => s + w, 0); let t = rng.f() * tot; for (const [k, w] of list) { t -= w; if (t <= 0) return k; } return list[0][0]; };
 // One level of a dungeon. Level 1 uses the seed as given; deeper levels derive their own seed from it, so each level
@@ -3315,7 +3323,7 @@ function addZones(map, o) {
     const rs = map.rooms.filter(r => zoneOf.get(r.id) === z); if (!rs.length) continue;
     const PURPOSE_NOUN = { storeroom: "Storerooms", kitchen: "Kitchens", dining: "Halls", guardroom: "Guardrooms", armoury: "Armouries", forge: "Forges", workshop: "Workshops",
       laboratory: "Laboratories", dormitory: "Dormitories", prison: "Cells", torture: "Cells", treasury: "Treasury", stable: "Stables", audience: "Court", trophy: "Halls",
-      chapel: "Chapels", quarters: "Quarters", study: "Studies", camp: "Camps", grotto: "Grottoes", fungus: "Fungus Gardens", crystal: "Crystal Caves", den: "Den", nests: "Nests", larder: "Larders", midden: "Middens", burial: "Tombs", offering: "Chapels", embalming: "Embalming Halls", guardians: "Guardian Halls", falsetomb: "Tombs", forgehall: "Forges", brewery: "Brewhouses", mushroom: "Gardens", records: "Archives" };
+      vestry: "Vestries", belltower: "Bell Tower", reliquary: "Reliquaries", chapel: "Chapels", quarters: "Quarters", study: "Studies", camp: "Camps", grotto: "Grottoes", fungus: "Fungus Gardens", crystal: "Crystal Caves", den: "Den", nests: "Nests", larder: "Larders", midden: "Middens", burial: "Tombs", offering: "Chapels", embalming: "Embalming Halls", guardians: "Guardian Halls", falsetomb: "Tombs", forgehall: "Forges", brewery: "Brewhouses", mushroom: "Gardens", records: "Archives" };
     const tally = {}; for (const r of rs) { const k = ROLE_NOUN[r.role] || PURPOSE_NOUN[r.purpose]; if (k) tally[k] = (tally[k] || 0) + r.w * r.h * (ROLE_NOUN[r.role] ? 1 : 0.6); }
     const caves = rs.filter(r => r.shape.type === "cave").length, wet = rs.some(r => (map.voids || []).some(v => v.room === r.id && v.kind === "flood")) || (map.river && rs.some(r => { for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (map.wet && map.wet[y * map.W + x]) return true; return false; }));
     const rift = rs.some(r => (map.voids || []).some(v => v.room === r.id && v.kind === "chasm"));
@@ -3962,6 +3970,10 @@ function furnish(map, seed, o = {}) {
       ["mushroom", r => area(r) >= 12 ? 2 + prng.f() : null],
       ["records", r => area(r) >= 9 ? deepness(r) * 2 + prng.f() : null],
       // caverns and lairs
+      // temples
+      ["vestry", r => area(r) >= 6 && area(r) <= 20 ? (neighbours(r).some(n => n && (n.purpose === "chapel" || ["great", "nave", "sanctum", "chapel"].includes(n.role))) ? 6 : 1) + prng.f() : null],
+      ["belltower", r => area(r) >= 9 && area(r) <= 25 && Math.abs(r.w - r.h) <= 1 ? 3 + prng.f() : null],
+      ["reliquary", r => area(r) >= 6 && area(r) <= 20 ? deepness(r) * 4 + prng.f() : null],
       ["camp", r => area(r) >= 16 ? (1 - deepness(r)) * 3 + prng.f() : null],
       ["grotto", r => area(r) >= 12 ? 1 + prng.f() : null],
       ["fungus", r => area(r) >= 12 ? deepness(r) * 2 + prng.f() : null],
@@ -4214,6 +4226,22 @@ function furnish(map, seed, o = {}) {
         many(Math.round(3 * density), () => put(2, undefined, (cs, d) => wallPiece("shelf", cs, d, 0.32, blocks(true, true))));
         for (const c of prng.shuffle(centreCells())) { const c2 = [c[0] + (horiz ? 1 : 0), c[1] + (horiz ? 0 : 1)]; if (claim([c, c2])) { feats.push({ type: "table", x: (c[0] + c2[0]) / 2 + 0.5, y: (c[1] + c2[1]) / 2 + 0.5, w: horiz ? 1.5 : 0.75, h: horiz ? 0.75 : 1.5, ...blocks(true, false) }); break; } }
         put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0.45, blocks(false, false)));
+        break; }
+      case "vestry": { // robes and plate: wardrobes, chests, a washstand
+        many(Math.round(2 * density), () => put(1, undefined, (cs, d) => wallPiece("wardrobe", cs, d, 0.5, blocks(true, true))));
+        many(Math.round(2 * density), () => put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0.45, blocks(false, false))));
+        put(1, undefined, (cs, d) => wallPiece("washstand", cs, d, 0.42, blocks(true, false)));
+        break; }
+      case "belltower": { // the bell hangs overhead in the middle, its rope down to the floor; a ladder up the wall
+        const cc = centreCells().sort((a, b) => Math.hypot(a[0] + 0.5 - r.x - r.w / 2, a[1] + 0.5 - r.y - r.h / 2) - Math.hypot(b[0] + 0.5 - r.x - r.w / 2, b[1] + 0.5 - r.y - r.h / 2));
+        if (cc[0] && !must.has(key(...cc[0]))) feats.push({ type: "bell", x: cc[0][0] + 0.5, y: cc[0][1] + 0.5, r: 0.42 });
+        put(1, undefined, (cs, d) => wallPiece("ladder", cs, d, 0.3, blocks(false, false)));
+        break; }
+      case "reliquary": { // a relic on an altar, candles about it, locked chests of offerings
+        put(1, far, (cs, d) => { wallPiece("altar", cs, d, 0.6, blocks(true, false)); const [x, y] = cs[0], [dx, dy] = DIRS[d];
+          for (const s of [-1, 1]) { const c = [x + (dx ? 0 : s), y + (dx ? s : 0)]; if (inR.has(key(...c)) && claim([c])) feats.push({ type: "candelabra", x: c[0] + 0.5 + dx * 0.15, y: c[1] + 0.5 + dy * 0.15, ...blocks(true, false) }); } });
+        many(Math.round(2 * density), () => put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0.45, blocks(false, false))));
+        if (prng.chance(0.5)) put(2, undefined, (cs, d) => wallPiece("candlerack", cs, d, 0.22, blocks(false, false)));
         break; }
       case "camp": { // a fire in the middle, bedrolls round it, packs and sacks by the walls
         const cc = centreCells().sort((a, b) => Math.hypot(a[0] + 0.5 - r.x - r.w / 2, a[1] + 0.5 - r.y - r.h / 2) - Math.hypot(b[0] + 0.5 - r.x - r.w / 2, b[1] + 0.5 - r.y - r.h / 2));
@@ -4683,7 +4711,7 @@ function legendFor(map, st) {
   if (map.river && map.river.magma) add("magma", "Magma");
   if ((map.crossings || []).length || (map.voids || []).some(v => v.spans.length)) add("bridge", "Bridge");
   if (st.decor) for (const [t, label] of [["crate", "Crates"], ["barrel", "Barrels"], ["sack", "Sacks"], ["hearth", "Hearth"], ["oven", "Oven"], ["cauldron", "Cauldron"], ["bench", "Workbench"], ["forge", "Forge"], ["anvil", "Anvil"], ["trough", "Trough"], ["weaponrack", "Weapon rack"], ["armourstand", "Armour stand"], ["manacles", "Manacles"], ["rack", "Rack"], ["trophy", "Trophy"], ["privy", "Privy"], ["vat", "Brewing vat"], ["mushrooms", "Mushroom bed"], ["slab", "Embalming slab"], ["pew", "Pews"], ["roundtable", "Round table"], ["squaretable", "Square table"],
-    ["desk", "Desk"], ["wardrobe", "Wardrobe"], ["washstand", "Washstand"], ["tapestry", "Tapestry"], ["banner", "Banner"], ["rug", "Rug"], ["lantern", "Lantern"], ["candelabra", "Candelabra"], ["chandelier", "Chandelier (overhead)"], ["lectern", "Lectern"], ["firepit", "Fire pit"], ["stalagmite", "Stalagmites"], ["crystal", "Crystals"], ["fungus", "Fungus"], ["rimstone", "Rimstone pool"], ["bedroll", "Bedroll"], ["nest", "Nest"], ["bones", "Bones"], ["hoard", "Hoard"], ["claws", "Claw marks"]]) if (has(t)) add("f:" + t, label);
+    ["desk", "Desk"], ["wardrobe", "Wardrobe"], ["washstand", "Washstand"], ["tapestry", "Tapestry"], ["banner", "Banner"], ["rug", "Rug"], ["lantern", "Lantern"], ["candelabra", "Candelabra"], ["chandelier", "Chandelier (overhead)"], ["lectern", "Lectern"], ["firepit", "Fire pit"], ["stalagmite", "Stalagmites"], ["crystal", "Crystals"], ["fungus", "Fungus"], ["rimstone", "Rimstone pool"], ["bedroll", "Bedroll"], ["nest", "Nest"], ["bones", "Bones"], ["hoard", "Hoard"], ["claws", "Claw marks"], ["bell", "Bell (overhead)"], ["ladder", "Ladder"]]) if (has(t)) add("f:" + t, label);
   if (st.decor && has("sconce")) add("sconce", "Torch sconce");
   if (st.decor && has("brazier")) add("brazier", "Brazier");
   if (has("breach")) add("breach", "Collapsed wall (a way through)");
@@ -5473,7 +5501,7 @@ function renderMap(canvas, map, st, S) {
         const jr = RNG(map.seed + "|sack|" + f.x + "," + f.y); ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03);
         ctx.beginPath(); ctx.ellipse(f.x * S, f.y * S, f.r * S, f.r * S * 0.82, jr.range(0, Math.PI), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.beginPath(); ctx.arc(f.x * S, (f.y - f.r * 0.6) * S, f.r * S * 0.22, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      } else if (["hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "bench", "anvil", "rack", "partition", "carpet", "tapestry", "banner", "wardrobe", "dresser", "washstand", "candlerack"].includes(f.type) && !(f.type === "bench" && f.d === undefined)) {
+      } else if (["hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "bench", "anvil", "rack", "partition", "carpet", "tapestry", "banner", "wardrobe", "dresser", "washstand", "candlerack", "ladder"].includes(f.type) && !(f.type === "bench" && f.d === undefined)) {
         const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, lw = Math.max(1, S * 0.035), thin = Math.max(0.7, S * 0.02);
         const [dx, dy] = f.d !== undefined ? DIRS[f.d] : [0, -1], along = dx ? h : w, deep = dx ? w : h;
         // local frame: u along the wall, v away from it (v = 0 at the wall face)
@@ -5535,6 +5563,7 @@ function renderMap(canvas, map, st, S) {
           ctx.lineWidth = thin; ctx.beginPath(); ctx.moveTo(...L(-along / 2, deep * 0.72)); ctx.lineTo(...L(along / 2, deep * 0.72)); ctx.stroke(); }
         else if (f.type === "washstand") { poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.stroke();
           ctx.fillStyle = pal.water; ctx.lineWidth = thin; ctx.beginPath(); ctx.arc(...L(0, deep * 0.5), Math.min(along, deep) * 0.32, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        else if (f.type === "ladder") { ctx.lineWidth = thin; ctx.beginPath(); for (const s of [-1, 1]) { ctx.moveTo(...L(s * along * 0.3, 0)); ctx.lineTo(...L(s * along * 0.3, deep)); } for (let v = deep * 0.15; v < deep; v += deep * 0.28) { ctx.moveTo(...L(-along * 0.3, v)); ctx.lineTo(...L(along * 0.3, v)); } ctx.stroke(); }
         else if (f.type === "candlerack") { poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.lineWidth = thin; ctx.stroke();
           ctx.fillStyle = pal.ink; for (let u = -along / 2 + S * 0.1; u < along / 2 - S * 0.05; u += S * 0.12) { ctx.beginPath(); ctx.arc(...L(u, deep / 2), Math.max(0.8, S * 0.025), 0, Math.PI * 2); ctx.fill(); } }
       } else if (f.type === "stalagmite") { // stalagmites from above: rings narrowing to a tip, in a cluster
@@ -5634,6 +5663,11 @@ function renderMap(canvas, map, st, S) {
         ctx.strokeStyle = pal.ink; ctx.setLineDash([S * 0.12, S * 0.08]); ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
         ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; ctx.moveTo(f.x * S, f.y * S); ctx.lineTo((f.x + Math.cos(a) * f.r) * S, (f.y + Math.sin(a) * f.r) * S); } ctx.stroke();
         ctx.fillStyle = pal.ink; for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; ctx.beginPath(); ctx.arc((f.x + Math.cos(a) * f.r) * S, (f.y + Math.sin(a) * f.r) * S, Math.max(0.8, S * 0.035), 0, Math.PI * 2); ctx.fill(); }
+      } else if (f.type === "bell") { // a bell hung overhead (dashed), its clapper, the rope's end coiled below
+        ctx.strokeStyle = pal.ink; ctx.setLineDash([S * 0.12, S * 0.08]); ctx.lineWidth = Math.max(1, S * 0.04); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * 0.62 * S, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, Math.max(1, S * 0.06), 0, Math.PI * 2); ctx.fill();
+        ctx.lineWidth = Math.max(0.7, S * 0.02); ctx.beginPath(); ctx.arc((f.x + 0.12) * S, (f.y + 0.12) * S, S * 0.07, 0, Math.PI * 1.6); ctx.stroke();
       } else if (f.type === "lectern") { // a reading stand: a slanted top on a post
         ctx.save(); ctx.translate(f.x * S, f.y * S); ctx.rotate([0, Math.PI / 2, Math.PI, -Math.PI / 2][f.d || 0]);
         ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.fillRect(-S * 0.12, -S * 0.2, S * 0.24, S * 0.4); ctx.strokeRect(-S * 0.12, -S * 0.2, S * 0.24, S * 0.4);
@@ -6274,6 +6308,8 @@ function renderMap(canvas, map, st, S) {
       else if (t === "squaretable") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.4 });
       else if (t === "chandelier") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.3 });
       else if (t === "lectern") keyFeature({ type: t, x: 0.5, y: 0.5, d: 0 });
+      else if (t === "bell") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.34 });
+      else if (t === "ladder") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.5, h: 0.8, d: 3 });
       else if (t === "stalagmite") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.22, n: 2 });
       else if (t === "bedroll") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.8, h: 0.4 });
       else if (t === "claws") keyFeature({ type: t, x: 0.5, y: 0.5, a: 0.6 });
