@@ -278,7 +278,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
           <option value="ink">Solid ink</option>
           <option value="sketchy">Sketchy strokes</option>
           <option value="double">Outlined</option>
-          <option value="stone">Stone blocks</option>
+          <option value="stonelight">Stone (light)</option>
+          <option value="stone">Stone (mid)</option>
+          <option value="stonedark">Stone (dark)</option>
           <option value="fine">Fine line</option>
         </select>
       </div>
@@ -4568,8 +4570,15 @@ function mapFrame(map, st) {
   const zoneLines = st.zoneNames && map.zones ? map.zones.length : 0;
   return { top, bottom: 0.5 + 1.9 + rows.length * 0.95 + (zoneLines ? 0.4 + zoneLines * 0.62 : 0) + 0.5, rows };
 }
+// mix two #rrggbb colours: t = 0 gives a, t = 1 gives b
+function mixHex(a, b, t) { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), A = p(a), B = p(b); return "#" + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, "0")).join(""); }
 function renderMap(canvas, map, st, S) {
   const pal = PALETTES[st.palette];
+  // the stone styles share one drawing; their tone sets the colour of the stones (and of columns and rubble with them)
+  const lum = h => { const v = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); return v[0] * 0.3 + v[1] * 0.59 + v[2] * 0.11; };
+  const lighter = lum(pal.floor) > lum(pal.ink) ? pal.floor : pal.ink, darker = lighter === pal.floor ? pal.ink : pal.floor; // dark palettes swap them
+  const stoneFill = st.walls === "stonelight" ? mixHex(pal.wallFill, lighter, 0.55) : st.walls === "stonedark" ? mixHex(pal.wallFill, darker, 0.5) : pal.wallFill;
+  if (st.walls === "stonelight" || st.walls === "stonedark") st = { ...st, walls: "stone" };
   const rr = RNG(map.seed + "|ink");
   const { W, H, cells } = map;
   const frame = mapFrame(map, st), titleRows = frame.top;
@@ -5225,13 +5234,13 @@ function renderMap(canvas, map, st, S) {
     const drawFeature = f => {
       if (f.type === "column") {
         ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.2, 0, Math.PI * 2);
-        ctx.fillStyle = st.walls === "stone" ? pal.wallFill : pal.ink; ctx.fill();
+        ctx.fillStyle = st.walls === "stone" ? stoneFill : pal.ink; ctx.fill();
         ctx.lineWidth = Math.max(1, S * 0.04); ctx.strokeStyle = pal.ink; ctx.stroke();
       } else if (f.type === "throne") { // a seat with a high back toward the far wall and arms either side
         const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, [hx, hy] = DIRS[f.head || 3], t = S * 0.22, a = S * 0.14;
         ctx.lineWidth = Math.max(1, S * 0.035); ctx.strokeStyle = pal.ink; ctx.lineJoin = "miter";
         ctx.fillStyle = pal.floorAlt; ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
-        ctx.fillStyle = st.walls === "stone" ? pal.wallFill : pal.ink;
+        ctx.fillStyle = st.walls === "stone" ? stoneFill : pal.ink;
         const back = hx > 0 ? [x0 + w - t, y0, t, h] : hx < 0 ? [x0, y0, t, h] : hy > 0 ? [x0, y0 + h - t, w, t] : [x0, y0, w, t];
         ctx.fillRect(...back); ctx.strokeRect(...back);
         ctx.fillStyle = pal.floor; ctx.lineWidth = Math.max(0.8, S * 0.025);
@@ -5677,7 +5686,7 @@ function renderMap(canvas, map, st, S) {
               lg.save(); lg.translate((px - Math.sin(ang) * off) * S, (py + Math.cos(ang) * off) * S); lg.rotate(ang + sr.range(-0.04, 0.04));
               const w2 = (len - gap) * S, h2 = ch * sr.range(0.9, 1.0) * S, rad = Math.min(w2, h2) * sr.range(0.25, 0.45);
               lg.beginPath(); if (lg.roundRect) lg.roundRect(-w2 / 2, -h2 / 2, w2, h2, rad); else lg.rect(-w2 / 2, -h2 / 2, w2, h2);
-              lg.fillStyle = pal.wallFill; lg.fill(); const sh = sr.f(); if (sh > 0.66) { lg.fillStyle = "rgba(255,255,255,0.14)"; lg.fill(); } else if (sh < 0.3) { lg.fillStyle = "rgba(0,0,0,0.09)"; lg.fill(); }
+              lg.fillStyle = stoneFill; lg.fill(); const sh = sr.f(); if (sh > 0.66) { lg.fillStyle = "rgba(255,255,255,0.14)"; lg.fill(); } else if (sh < 0.3) { lg.fillStyle = "rgba(0,0,0,0.09)"; lg.fill(); }
               lg.restore(); }
             t += len;
           }
@@ -5810,7 +5819,7 @@ function renderMap(canvas, map, st, S) {
   function workedStone(c2, cx, cy, w, h, shade) { // one dressed stone, centred at (cx, cy), in the current frame
     const rad = Math.min(w, h) * 0.32;
     c2.beginPath(); if (c2.roundRect) c2.roundRect(cx - w / 2, cy - h / 2, w, h, rad); else c2.rect(cx - w / 2, cy - h / 2, w, h);
-    c2.fillStyle = pal.wallFill; c2.fill();
+    c2.fillStyle = stoneFill; c2.fill();
     if (shade > 0.6) { c2.fillStyle = "rgba(255,255,255,0.16)"; c2.fill(); } else if (shade < 0.25) { c2.fillStyle = "rgba(0,0,0,0.1)"; c2.fill(); }
     c2.strokeStyle = pal.ink; c2.lineWidth = Math.max(0.7, S * 0.022); c2.lineJoin = "round"; c2.stroke();
   }
