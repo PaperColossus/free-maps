@@ -2456,6 +2456,7 @@ function generateLevel(o) {
   addRuin(map, o, rooms[0] ? rooms[0].id : 1);
   addDrops(map, o, rooms[0] ? rooms[0].id : 1);
   addZones(map, o);
+  addLights(map, o);
   return map;
 }
 
@@ -3294,6 +3295,36 @@ function addDrops(map, o, firstId) {
       feats.pop();
     }
   }
+}
+
+/* Light: torch sconces on the walls of lived-in built rooms (and the halls between them now and then), recorded with
+   the braziers in map.lights = [{ x, y, kind, radius }] (radius in squares: bright light), ready for a tabletop
+   export later. On paper they are symbols only. Seeded on its own. */
+function addLights(map, o) {
+  const rng = RNG(o.seed + "|lights"), { W, H, cells, rooms } = map, feats = map.features;
+  const at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
+  const doorEdge = new Set(map.doors.map(d => d.o + d.x + "," + d.y)), niche = new Set((map.niches || []).map(n => n.x + "," + n.y));
+  const busy = (x, y) => feats.some(f => (f.type === "stairs" ? Math.abs(x - f.x - 0.5) < 0.9 && Math.abs(y - f.y - 0.5) < 0.9
+    : f.w !== undefined ? Math.abs(x - f.x) < f.w / 2 + 0.3 && Math.abs(y - f.y) < f.h / 2 + 0.3 : f.pts || f.bands ? false : Math.hypot(x - f.x, y - f.y) < 0.55))
+    || (map.wetNear && map.wetNear(x, y, 0.3)) || rooms.some(r => Math.hypot(r.lx - x, r.ly - y) < 0.8);
+  // a sconce on the wall at the outer edge of square (x, y) in direction d, if that edge is plain wall
+  const wallOK = (x, y, d) => { const [dx, dy] = DIRS[d], k = dx ? "v" + (dx > 0 ? x + 1 : x) + "," + y : "h" + x + "," + (dy > 0 ? y + 1 : y);
+    return at(x + dx, y + dy) === 0 && !doorEdge.has(k) && !niche.has((x + dx) + "," + (y + dy)); };
+  const lit = rooms.filter(r => r.shape.type !== "cave" && !r.upper && Math.min(r.w, r.h) >= 3 && rng.chance(r.role ? 0.6 : 0.3));
+  for (const r of lit) {
+    const horiz = r.w >= r.h, pairs = [];
+    // the two long walls, at the middle, or at thirds on a long room
+    const along = horiz ? r.w : r.h, spots = along >= 8 ? [Math.floor(along / 3), Math.floor(2 * along / 3)] : [Math.floor(along / 2)];
+    for (const t of spots) for (const side of horiz ? [3, 1] : [2, 0]) {
+      const x = horiz ? r.x + t : side === 2 ? r.x : r.x + r.w - 1, y = horiz ? (side === 3 ? r.y : r.y + r.h - 1) : r.y + t;
+      if (at(x, y) !== r.id || !wallOK(x, y, side)) continue;
+      const [dx, dy] = DIRS[side], px = x + 0.5 + dx * 0.36, py = y + 0.5 + dy * 0.36; // just inside the wall's face
+      if (!inRoom(r, px, py) || busy(px, py)) continue;
+      pairs.push({ type: "sconce", x: px, y: py, d: side });
+    }
+    for (const f of pairs) feats.push(f);
+  }
+  map.lights = feats.filter(f => f.type === "sconce" || f.type === "brazier").map(f => ({ x: f.x, y: f.y, kind: f.type, radius: f.type === "sconce" ? 4 : 2 }));
 }
 
 /* Rivers: a meandering band of water across the whole map, cutting
@@ -4178,6 +4209,8 @@ function legendFor(map, st) {
   if ((map.voids || []).some(v => v.kind === "chasm")) add("chasm", "Chasm");
   if (map.river || (map.lakes || []).length || (map.voids || []).some(v => v.kind === "flood")) add("water", "Water");
   if ((map.crossings || []).length || (map.voids || []).some(v => v.spans.length)) add("bridge", "Bridge");
+  if (st.decor && has("sconce")) add("sconce", "Torch sconce");
+  if (st.decor && has("brazier")) add("brazier", "Brazier");
   if (has("cavein")) add("cavein", "Cave-in (dig through or go round)");
   if (has("drop")) add("drop", "Drop (jump down, no way back up)");
   if ((map.exits || []).length) add("exit", "Passage on");
@@ -4930,6 +4963,11 @@ function renderMap(canvas, map, st, S) {
         for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; ctx.moveTo((f.x + Math.cos(a) * 0.4) * S, (f.y + Math.sin(a) * 0.4) * S); ctx.lineTo((f.x + Math.cos(a) * 0.24) * S, (f.y + Math.sin(a) * 0.24) * S); }
         ctx.stroke(); ctx.globalAlpha = 1; ctx.restore();
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04); ctx.lineJoin = "round"; ctx.stroke(pp); ctx.lineJoin = "miter";
+      } else if (f.type === "sconce") { // a torch in a bracket on the wall: a half-round against the wall, the flame at its middle
+        const [dx, dy] = DIRS[f.d], a0 = Math.atan2(dy, dx) + Math.PI / 2, wx = f.x * S, wy = f.y * S;
+        ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.035);
+        ctx.beginPath(); ctx.arc(wx, wy, S * 0.21, a0, a0 + Math.PI); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(wx - dx * S * 0.09, wy - dy * S * 0.09, S * 0.06, 0, Math.PI * 2); ctx.fill();
       } else if (f.type === "drop") { // a ledge across the hall: firm edge, hachures on the low side, no steps
         const [dx, dy] = DIRS[f.d], ex = f.x + (dx > 0 ? 1 : 0), ey = f.y + (dy > 0 ? 1 : 0), pts = [];
         for (let t = 0; t <= 1.0001; t += 0.125) pts.push(dx ? [ex, f.y + t] : [f.x + t, ey]);
@@ -5474,6 +5512,8 @@ function renderMap(canvas, map, st, S) {
     else if (kind === "water" || kind === "bridge") { ctx.fillStyle = pal.water; ctx.fillRect(0, S * 0.2, S, S * 0.6); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.moveTo(0, S * 0.2); ctx.lineTo(S, S * 0.2); ctx.moveTo(0, S * 0.8); ctx.lineTo(S, S * 0.8); ctx.stroke();
       if (kind === "bridge") { ctx.fillStyle = pal.floor; ctx.fillRect(S * 0.3, 0, S * 0.4, S); ctx.lineWidth = Math.max(1, S * 0.02); ctx.beginPath(); for (let t = 0.15; t < 1; t += 0.17) { ctx.moveTo(S * 0.3, S * t); ctx.lineTo(S * 0.7, S * t); } ctx.stroke(); ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); ctx.moveTo(S * 0.3, 0); ctx.lineTo(S * 0.3, S); ctx.moveTo(S * 0.7, 0); ctx.lineTo(S * 0.7, S); ctx.stroke(); } }
     else if (kind === "cavein") keyFeature && keyFeature({ type: "cavein", x: 0, y: 0 });
+    else if (kind === "sconce") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, 0); ctx.stroke(); keyFeature && keyFeature({ type: "sconce", x: 0.5, y: 0.12, d: 3 }); }
+    else if (kind === "brazier") keyFeature && keyFeature({ type: "brazier", x: 0.5, y: 0.5 });
     else if (kind === "drop") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, 0); ctx.moveTo(0, S); ctx.lineTo(S, S); ctx.stroke(); keyFeature && keyFeature({ type: "drop", x: 0, y: -0.5, d: 1, ft: 10 }); }
     else if (kind === "link") { ctx.font = `italic 700 ${S * 0.38}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = pal.ink; ctx.fillText("L2\u00b77", S * 0.5, S * 0.52); }
     else if (kind === "exit") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.beginPath(); ctx.moveTo(S * 0.18, S * 0.5); ctx.lineTo(S * 0.82, S * 0.5); ctx.moveTo(S * 0.6, S * 0.3); ctx.lineTo(S * 0.82, S * 0.5); ctx.lineTo(S * 0.6, S * 0.7); ctx.stroke(); }

@@ -249,3 +249,16 @@ Built crossings are wooden or stone at even odds, cavern rivers a ford or a span
 - **No walls in the water**: where a river runs through a room or hall it has broken the walls there. The wall layer is cut away inside the water near room and hall squares (the river outline drawn 0.06 square inside the banks), so no wall stands in the water while the banks through the rock keep their width.
 - **Checks**: `check-rivers.js` now requires every dry square of every room to be reached (except listed banks), and reports streams and banks; `check-levels.js` requires a rift to leave its room in one piece.
 
+## Print polish and adventure structure (built)
+
+Chosen for print first, with the data kept structured for a tabletop (VTT) export later.
+
+- **Map furniture**: a title cartouche (name, level, room count, "one square is 5 feet", a double rule); below the map a scale bar in 10 ft segments, a compass rose, and a key to only the symbols this map uses, drawn with the map's own symbol code and wrapped to the map's width (`legendFor`, `mapFrame`). Look option: Scale, compass and key.
+- **Doors** (`dressDoors`): double doors between large rooms and into grand halls; one-way doors (a door with an arrow, a door barred from one side, a secret door that opens from one side). One-way doors and drops are placed only where `walkMap`, a walk that honours them, still reaches every dry square from the entrance and the entrance from every dry square. Layout setting: One-way doors (None, Some, Lots).
+- **Drops** (`addDrops`): a ledge across a straight hall, 5 to 15 ft, jumped down but never climbed; drawn as a rise with no steps, its depth printed on the low side.
+- **Ruin** (`addRuin`, slider, default 25%): cave-ins choke a hall square (dig through or go round), placed only where both-way reachability holds (`map.blocked`); cobwebs across room corners, bones, cracks, rubble fallen from the walls.
+- **Zones** (`addZones`): rooms dealt into 2 to 4 areas by depth from the entrance, a planned group kept whole, sizes even. Each is named from what it holds and its state (The Drowned Crypts, The Forgotten Library) with a tier; names sit in clear rock beside their own rooms (left off the map where there is no room, always in the key with their room numbers). Look options: Zone names, Zone tint.
+- **Levels** (Layout: Level 1 to 5): deeper levels derive their seed from the dungeon's, so a level is always the same. Stairs down lead to room 1 of the next level, whose stairs up return to the room they came from; pits land in a room below; shafts rise to a room above (the surface from Level 1). Tagged "L2·7" (Level 2, room 7) on the map and in the key. Neighbouring levels are generated to number the links (`levelInfo`, cached).
+- **Hand edits**: click a door on the map to cycle its type; edits are kept per layout.
+- **Light** (`addLights`): torch sconces on the walls of some built rooms, and `map.lights` listing sconces and braziers with a bright-light radius, for the VTT export to come.
+
