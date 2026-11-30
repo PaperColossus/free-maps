@@ -4000,10 +4000,25 @@ function renderMap(canvas, map, st, S) {
     }
   }
   // a crossing over water or a void: a planked bridge, stepping stones (a ford), a natural rock span or a causeway
-  function drawSpan(c, river) {
+  function drawSpan(c, wetAt) {
       const along = c.horiz; // travel runs across the river
-      const ext = 0.3; // reach onto dry floor at both ends
-      const x0 = (c.x0 - (c.horiz ? 0 : ext)) * S, y0 = (c.y0 - (c.horiz ? ext : 0)) * S, x1 = (c.x1 + (c.horiz ? 0 : ext)) * S, y1 = (c.y1 + (c.horiz ? ext : 0)) * S;
+      // Reach onto dry floor at both ends: each end goes on until both of its corners stand on dry floor, with a
+      // little to spare, so a bank running slantwise across the bridge never leaves a corner over the water.
+      // (Never into rock or a wall.)
+      const reach = (sgn) => {
+        if (!wetAt || c.kind === "ford" || c.kind === "causeway") return 0.3;
+        const a0 = (along ? c.x0 : c.y0) + 0.1, a1 = (along ? c.x1 : c.y1) - 0.1, base = sgn < 0 ? (along ? c.y0 : c.x0) : (along ? c.y1 : c.x1);
+        const pt = (a, t) => along ? [a, base + sgn * t] : [base + sgn * t, a];
+        let t = 0.3, landed = false;
+        for (; t <= 2.5; t += 0.05) {
+          const corners = [pt(a0, t), pt(a1, t)];
+          if (corners.some(([x, y]) => !map.floorAt(x, y))) { t = Math.max(0.3, t - 0.05); break; } // stop short of rock and walls
+          if (corners.every(([x, y]) => !wetAt(x, y))) { landed = true; break; }
+        }
+        return landed ? t + 0.15 : t;
+      };
+      const e0 = reach(-1), e1 = reach(1);
+      const x0 = (c.x0 - (c.horiz ? 0 : e0)) * S, y0 = (c.y0 - (c.horiz ? e0 : 0)) * S, x1 = (c.x1 + (c.horiz ? 0 : e1)) * S, y1 = (c.y1 + (c.horiz ? e1 : 0)) * S;
       if (c.kind === "bridge") {
         const ins = S * 0.12, bx0 = along ? x0 + ins : x0, bx1 = along ? x1 - ins : x1, by0 = along ? y0 : y0 + ins, by1 = along ? y1 : y1 - ins;
         ctx.fillStyle = pal.floor; ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
@@ -4074,7 +4089,7 @@ function renderMap(canvas, map, st, S) {
       for (const rr2 of [0.45, 0.62]) { ctx.beginPath(); ctx.arc(sx * S, sy * S, S * rr2, 0.3, Math.PI * 2 - 0.3); ctx.stroke(); }
     }
     ctx.restore();
-    for (const c of map.crossings || []) drawSpan(c, true);
+    for (const c of map.crossings || []) drawSpan(c, (x, y) => inPoly(map.river.poly, x, y));
   }
   // chasms and flooded halls, then the spans across them
   for (const v of map.voids || []) {
@@ -4116,7 +4131,7 @@ function renderMap(canvas, map, st, S) {
       ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.stroke(vp);
     }
     ctx.restore();
-    for (const c of v.spans) drawSpan(c, false);
+    for (const c of v.spans) drawSpan(c, v.kind === "chasm" ? (x, y) => inPoly(v.poly, x, y) : null);
     if (v.gap) { // an open gap: its width at the narrowest place, for anyone thinking of jumping it
       ctx.font = `italic 700 ${Math.max(9, S * 0.36)}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.lineJoin = "round"; ctx.lineWidth = S * 0.12; ctx.strokeStyle = pal.chasm || "#1d1a17"; ctx.strokeText(v.gap.ft + " ft", v.gap.x * S, v.gap.y * S);
