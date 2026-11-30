@@ -164,9 +164,9 @@ Each type picks one of several plans, then varies sizes, shapes, door types and 
 
 ### Drawing rules (one language for every height change)
 
-- **A rise or drop within the floor** (sunken area, platform, terrace, ledge): a firm line with ticks on the low side, as ledges are drawn now.
+- **A rise or drop within the floor** (sunken area, terrace, ledge): a firm line along the top, then the face below it as a row of hachures, after [hachure maps](https://en.wikipedia.org/wiki/Hachure_map): short strokes along the steepest slope, close together and even because the drop is sheer, over a faint shade. The face is about a quarter square for a 5 ft rise and a third for a cave ledge.
 - **Something overhead** (balcony, gallery, catwalk, bridge above): a dashed outline, with its supports (columns, brackets) drawn solid where they reach the floor. The floor beneath is drawn as normal and may get a faint soft shadow under the edge.
-- **A void** (chasm, open pit, shaft): dark fill with a rough edge and ticks pointing in, drawn below everything else.
+- **A void** (chasm, open pit, shaft): a ragged firm rim; inside it the rock walls are lit at the rim and fall away into dark, with hachures running from the rim down into the depths and fading as they go.
 - **Every flight** is a wedge narrowing toward its low end. Only level exits carry an arrow. Ramps and sloped passages use a long thin chevron pointing down the slope.
 - **Optional spot heights**: small "+10" or "−5" labels on raised and sunken areas (a Look checkbox, off by default).
 

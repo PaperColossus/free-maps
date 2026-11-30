@@ -3876,16 +3876,28 @@ function renderMap(canvas, map, st, S) {
     const clip = new Path2D(); for (const p of r.poly) tracePoly(clip, p, S);
     const vp = new Path2D(); tracePoly(vp, v.poly, S);
     ctx.save(); ctx.clip(clip);
-    if (v.kind === "chasm") { // a drop of unknown depth: dark, a ragged rim, short strokes down the cliff
+    if (v.kind === "chasm") { // a drop of unknown depth: the rock walls catch the light at the rim and fall away into the dark
       ctx.fillStyle = pal.chasm || "#1d1a17"; ctx.fill(vp);
-      ctx.strokeStyle = pal.floorAlt; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.lineCap = "round"; ctx.beginPath();
-      for (const [e, sgn] of [[v.edges[0], 1], [v.edges[1], -1]]) for (let k = 1; k < e.length - 1; k += 2) {
-        const [x0, y0] = e[k - 1], [x1, y1] = e[k + 1], l = Math.hypot(x1 - x0, y1 - y0) || 1, h = v.poly && (k % 4 === 1 ? 0.28 : 0.16);
+      ctx.save(); ctx.clip(vp);
+      ctx.strokeStyle = pal.rock; ctx.lineCap = "round"; ctx.lineJoin = "round";
+      for (let i = 0; i < 8; i++) { const w = 1.3 - i * 0.15, a = 0.09 + i * 0.025; // the wall face: lighter at the rim, darker with depth
+        ctx.globalAlpha = a; ctx.lineWidth = S * w; ctx.beginPath();
+        for (const e of v.edges) e.forEach(([x, y], k) => k ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S));
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      // hachures down the walls: strokes from the rim toward the depths, close together, fading as they go
+      for (const [e, sgn] of [[v.edges[0], 1], [v.edges[1], -1]]) for (let k = 1; k < e.length - 1; k++) for (const t of [0, 0.5]) {
+        const [x0, y0] = e[k - 1], [x1, y1] = e[k + 1], l = Math.hypot(x1 - x0, y1 - y0) || 1;
         let nx = -(y1 - y0) / l * sgn, ny = (x1 - x0) / l * sgn; // into the chasm
         if (!inPoly(v.poly, e[k][0] + nx * 0.3, e[k][1] + ny * 0.3)) { nx = -nx; ny = -ny; }
-        ctx.moveTo((e[k][0] + nx * 0.06) * S, (e[k][1] + ny * 0.06) * S); ctx.lineTo((e[k][0] + nx * h) * S, (e[k][1] + ny * h) * S);
+        const px = e[k][0] + (e[k + 1][0] - e[k][0]) * t, py = e[k][1] + (e[k + 1][1] - e[k][1]) * t, h = 0.42 + 0.12 * Math.sin(k * 1.9 + t * 4);
+        for (const [s0, s1, al] of [[0.05, h * 0.5, 0.9], [h * 0.5, h, 0.45]]) {
+          ctx.globalAlpha = al; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.024); ctx.beginPath();
+          ctx.moveTo((px + nx * s0) * S, (py + ny * s0) * S); ctx.lineTo((px + nx * s1) * S, (py + ny * s1) * S); ctx.stroke();
+        }
       }
-      ctx.stroke();
+      ctx.globalAlpha = 1; ctx.restore();
       ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.lineJoin = "round"; ctx.beginPath();
       for (const e of v.edges) e.forEach(([x, y], k) => k ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S));
       ctx.stroke(); ctx.lineJoin = "miter"; ctx.lineCap = "butt";
@@ -4340,7 +4352,12 @@ function renderMap(canvas, map, st, S) {
         for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2, rr2 = f.round ? 0.42 + jr.range(-0.05, 0.05) : 0.4 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) * (0.95 + jr.range(-0.04, 0.04));
           const rad = f.round ? rr2 : Math.min(rr2, 0.52); const px = (f.x + Math.cos(a) * rad) * S, py = (f.y + Math.sin(a) * rad) * S; k ? pp.lineTo(px, py) : pp.moveTo(px, py); }
         pp.closePath();
-        ctx.fillStyle = pal.ink; ctx.globalAlpha = 0.85; ctx.fill(pp); ctx.globalAlpha = 1;
+        ctx.fillStyle = pal.chasm || pal.ink; ctx.fill(pp);
+        ctx.save(); ctx.clip(pp); ctx.strokeStyle = pal.rock; // the shaft's walls, lit at the rim
+        for (const [w, a] of [[0.36, 0.22], [0.2, 0.32]]) { ctx.globalAlpha = a; ctx.lineWidth = S * w; ctx.stroke(pp); }
+        ctx.globalAlpha = 0.8; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.022); ctx.beginPath();
+        for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; ctx.moveTo((f.x + Math.cos(a) * 0.4) * S, (f.y + Math.sin(a) * 0.4) * S); ctx.lineTo((f.x + Math.cos(a) * 0.24) * S, (f.y + Math.sin(a) * 0.24) * S); }
+        ctx.stroke(); ctx.globalAlpha = 1; ctx.restore();
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04); ctx.lineJoin = "round"; ctx.stroke(pp); ctx.lineJoin = "miter";
       } else if (f.type === "gallery") { // the floor under a gallery lies in its shade
         ctx.fillStyle = pal.shadow; ctx.beginPath();
@@ -4355,21 +4372,29 @@ function renderMap(canvas, map, st, S) {
         for (const ring of f.rings || []) ring.forEach(([x, y], k) => k ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S));
         ctx.stroke();
       } else if (f.type === "ledge") {
-        // the rise: a firm line, ticks on the low side, carved steps through the gap
-        const pts = f.pts, [g0, g1] = f.gap;
+        // the rise: a firm line along the top, then the face below it as a row of hachures (short strokes down the
+        // steepest slope, close together because the drop is sheer) over a faint shade; carved steps through the gap
+        const pts = f.pts, [g0, g1] = f.gap, face = f.sunk || f.terrace ? 0.24 : 0.32; // a cave ledge is the taller drop
         if (f.sunk) { const pp = new Path2D(); tracePoly(pp, pts, S); ctx.fillStyle = pal.shadow; ctx.fill(pp); } // a sunken floor reads a shade lower
+        const nrm = k => { const [x0, y0] = pts[Math.max(0, k - 1)], [x1, y1] = pts[Math.min(pts.length - 1, k + 1)], l = Math.hypot(x1 - x0, y1 - y0) || 1; return [-(y1 - y0) / l * f.low, (x1 - x0) / l * f.low]; };
+        ctx.fillStyle = pal.shadow;
+        for (const [a, b] of [[0, g0], [g1, pts.length - 1]]) { // the face's shade, a band on the low side
+          if (b <= a) continue; ctx.beginPath();
+          for (let k = a; k <= b; k++) ctx.lineTo(pts[k][0] * S, pts[k][1] * S);
+          for (let k = b; k >= a; k--) { const [nx, ny] = nrm(k); ctx.lineTo((pts[k][0] + nx * face) * S, (pts[k][1] + ny * face) * S); }
+          ctx.closePath(); ctx.fill();
+        }
         ctx.strokeStyle = pal.ink; ctx.lineCap = "round"; ctx.lineJoin = "round";
+        ctx.lineWidth = Math.max(0.8, S * 0.022); ctx.beginPath();
+        for (let k = 0; k < pts.length - 1; k++) for (const t of [0, 0.5]) { // a stroke every eighth of a square
+          if ((k >= g0 && k < g1) || (k === pts.length - 2 && t)) continue; // none where the steps are
+          const px = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * t, py = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * t, [nx, ny] = nrm(k + (t ? 1 : 0));
+          const len = face * (0.86 + 0.14 * Math.sin(k * 2.3 + t * 5)); // near-even, as one drop
+          ctx.moveTo((px + nx * 0.04) * S, (py + ny * 0.04) * S); ctx.lineTo((px + nx * len) * S, (py + ny * len) * S);
+        }
+        ctx.stroke();
         ctx.lineWidth = Math.max(1.2, S * 0.045); ctx.beginPath();
         for (const [a, b] of [[0, g0], [g1, pts.length - 1]]) { ctx.moveTo(pts[a][0] * S, pts[a][1] * S); for (let k = a + 1; k <= b; k++) ctx.lineTo(pts[k][0] * S, pts[k][1] * S); }
-        ctx.stroke();
-        ctx.lineWidth = Math.max(1, S * 0.022); ctx.beginPath();
-        for (let k = 1; k < pts.length - 1; k++) {
-          const [x0, y0] = pts[k - 1], [x1, y1] = pts[k + 1], l = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / l * f.low, ny = (x1 - x0) / l * f.low;
-          if (k > g0 && k < g1) continue; // no ticks where the steps are
-          if (k % 2) continue;
-          const [px, py] = pts[k], len = k % 4 === 0 ? 0.22 : 0.14;
-          ctx.moveTo(px * S, py * S); ctx.lineTo((px + nx * len) * S, (py + ny * len) * S);
-        }
         ctx.stroke();
         { // the flight of steps in the gap
           const [ax, ay] = pts[g0], [bx, by] = pts[g1], l = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / l, uy = (by - ay) / l, nx = -uy * f.low, ny = ux * f.low;
