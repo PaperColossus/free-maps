@@ -282,8 +282,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
       </div>
       <div class="row"><label for="shadow">Shadows</label>
         <select id="shadow">
-          <option value="cast" selected>Cast by light</option>
-          <option value="soft">Soft, all walls</option>
+          <option value="soft" selected>Soft, along all walls</option>
+          <option value="cast">Directional (open sky)</option>
           <option value="none">None</option>
         </select>
       </div>
@@ -291,7 +291,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
         <div class="slide"><input id="light" type="range" min="0" max="345" value="315" step="15"><output for="light"></output></div>
       </div>
       <div class="row" id="shadowLenRow"><label for="shadowLen">Shadow length</label>
-        <div class="slide"><input id="shadowLen" type="range" min="0.2" max="2.5" value="0.5" step="0.05"><output for="shadowLen"></output></div>
+        <div class="slide"><input id="shadowLen" type="range" min="0.1" max="2.5" value="0.3" step="0.05"><output for="shadowLen"></output></div>
       </div>
       <div class="row"><label for="palette">Palette</label>
         <select id="palette">
@@ -3082,8 +3082,8 @@ const PALETTES = {
   lantern:   { bg: "#16171b", floor: "#2c2a27", floorAlt: "#34312d", ink: "#e6dcc6", grid: "rgba(230,220,198,.11)", shadow: "rgba(0,0,0,.4)", rock: "#1f2024", wallFill: "#6f685c", detail: "rgba(230,220,198,.35)", water: "#1c262b", shallow: "#262d2c" }
 };
 const PRESETS = {
-  sketch:    { walls: "ink", floor: "plain", grid: "lines", outside: "hatch", palette: "paper", depth: 1.25, weight: 100, shadow: "cast" },
-  parchment: { walls: "sketchy", floor: "flagstones", grid: "lines", outside: "hatch", palette: "parchment", depth: 1.5, weight: 100, shadow: "cast" },
+  sketch:    { walls: "ink", floor: "plain", grid: "lines", outside: "hatch", palette: "paper", depth: 1.25, weight: 100, shadow: "soft" },
+  parchment: { walls: "sketchy", floor: "flagstones", grid: "lines", outside: "hatch", palette: "parchment", depth: 1.5, weight: 100, shadow: "soft" },
   classic:   { walls: "fine", floor: "plain", grid: "lines", outside: "solid", palette: "classic", depth: 1, weight: 120, shadow: "none" },
   blueprint: { walls: "double", floor: "plain", grid: "lines", outside: "cross", palette: "blueprint", depth: 1.25, weight: 90, shadow: "none" },
   lantern:   { walls: "stone", floor: "cobble", grid: "dots", outside: "stipple", palette: "lantern", depth: 2, weight: 100, shadow: "soft" },
@@ -3306,7 +3306,7 @@ function shadowLayer(map, st, runs, wallSq, k, pal) {
   const out = g.createImageData(mw, mh), od = out.data, LOW = 0.5; // low things cast shadows this fraction as long
   if (st.shadow === "cast") {
     const th = st.light * Math.PI / 180, lx = Math.sin(th), ly = -Math.cos(th); // toward the light
-    const len = st.shadowLen || 0.5, L = len * R * Math.max(0.8, k), Ll = L * LOW;
+    const len = st.shadowLen || 0.3, L = len * R * Math.max(0.8, k), Ll = L * LOW;
     // a dark band near the wall, then a lighter one; longer shadows keep the dark band narrow and fade out
     const band = (LL) => { const core = Math.min(LL * 0.5, 0.3 * R * Math.max(0.8, k)), fade = Math.min(1, Math.max(0, (LL / (R * Math.max(0.8, k)) - 0.5) / 1.5));
       return s2 => s2 <= core ? 255 : Math.round(140 - 75 * fade * (s2 - core) / Math.max(1, LL - core)); };
@@ -3322,11 +3322,11 @@ function shadowLayer(map, st, runs, wallSq, k, pal) {
       }
     }
   } else {
-    const len = st.shadowLen || 0.5, dT = edt(block, mw, mh, 1), dL = edt(block, mw, mh, 2);
+    const len = st.shadowLen || 0.3, dT = edt(block, mw, mh, 1), dL = edt(block, mw, mh, 2);
     for (let i = 0; i < block.length; i++) {
       if (block[i] || !mask[i]) continue;
       const at = Math.max(0, 1 - Math.sqrt(dT[i]) / R / (len * 0.84)), al = Math.max(0, 1 - Math.sqrt(dL[i]) / R / (len * 0.84 * LOW));
-      od[i * 4 + 3] = Math.round(Math.pow(Math.max(at, al), 1.3) * 255);
+      od[i * 4 + 3] = Math.round(Math.min(1, Math.pow(Math.max(at, al), 0.9) * 1.15) * 255);
     }
   }
   g.putImageData(out, 0, 0);
@@ -4340,7 +4340,7 @@ function applyPreset(name) {
   const p = PRESETS[name]; if (!p) return;
   $("walls").value = p.walls; $("floor").value = p.floor; $("grid").value = p.grid; $("outside").value = p.outside;
   $("palette").value = p.palette; $("depth").value = p.depth; $("weight").value = p.weight; $("shadow").value = p.shadow;
-  $("cluster").value = p.cluster || 45; $("strokeGap").value = p.strokeGap || 10; $("grit").checked = !!p.grit; $("shadowLen").value = p.shadowLen || 0.5;
+  $("cluster").value = p.cluster || 45; $("strokeGap").value = p.strokeGap || 10; $("grit").checked = !!p.grit; $("shadowLen").value = p.shadowLen || 0.3;
 }
 
 layoutIds.forEach(id => $(id).addEventListener("input", () => schedule(true)));
