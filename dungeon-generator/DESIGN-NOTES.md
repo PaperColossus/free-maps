@@ -591,3 +591,32 @@ plinth facing the door, urns on plinths flanking the way in). Every one has a co
 in all but the vestibule, a runner in from the door (to the foot of the stair), portraits on the side walls, a console
 table, sometimes a settee, and a chandelier.
 
+## Symmetry is construction, not furnishing
+
+A symmetric layout mirrors the building: walls, room shapes, doorways, level changes, columns, pillars built into the
+walls, and pools, basins, fountains, wells and fonts that were built with a room by its plan (a court's fountain, a
+hub's pool), and lakes. Furniture and props are each room's own: mirrored rooms choose their own purposes, rooms on the
+axis are furnished freely, and a twin's furniture that would stand on a copied column or pool is taken away.
+
+## Pillars, wall pillars, plants, fountains and armour
+
+- **Pillar shapes**: round, square, octagonal, clustered (a shaft with four engaged shafts) or fluted. Every pillar in a
+  room (and its mirrored twin) shares one shape, picked from the theme's leanings: holds and fortresses square, temples
+  fluted and clustered, manors fluted, sanctums octagonal and clustered, tombs square.
+- **Pillars built into the walls** (pilasters): construction, laid out before any furniture. In plain rectangular rooms
+  (more often in temples, manors, sanctums and holds; never in caves, mines or sewers) and halls planned with them, they
+  stand on the grid lines between squares in equal bays on the long walls (all four in a square room), the same on
+  opposite walls, never beside a doorway; half the room's pillar shape (half-round, or square-cut, or with a chamfered
+  face). Wall pieces fit between them: never across one, and shortened evenly where one stands at an end.
+- **Plants**: ferns, palms, pots of flowers and small potted trees, in corners (drawn in toward the corner), and planter
+  boxes along walls. As many as the theme runs to: manors most, then sanctums and temples, a few in classic dungeons and
+  fortresses. In parlours, libraries, bedchambers, dining halls, picture galleries, foyers, studies, audience chambers.
+- **Fountains**: round, octagonal, four-lobed or square; a rim, the water with its ripples, a pedestal with its upper
+  bowl and spout. At the heart of courtyards and hubs (built with them), in conservatories and some grand foyers; wall
+  fountains (a half basin under a carved head) in conservatories and as the lavabo of a temple vestry.
+- **Suits of armour** on their stands, facing a way, a halberd held upright: lining great halls in fortresses, holds and
+  manors, between the paintings of a picture gallery, flanking a grand foyer's way in or a throne, a pair in a war room,
+  an officer's own harness, on stands in armouries, and standing guard at doorways (fortresses most).
+- **Conservatory** (manors and sanctums): a fountain in the middle or one in the wall, planters along the walls, potted
+  trees and palms in the corners, a settee.
+
