@@ -501,3 +501,12 @@ Dining halls now run their long tables along the room's longer side, and, where 
 the room number toward the way in, the number's old square is freed for the table (it was kept reserved before, which
 left some halls with no tables). Irregular halls (caves, quatrefoils) get a few small tables near the middle instead.
 
+## Beds in the state they were left
+
+A bed is drawn with its frame and a headboard, and in one of four states (`f.state`, or picked from the bed's own seed):
+made (the blanket smooth with the sheet turned over at the top and a crease down the middle, pillows square; a double
+bed has two), turned down (one top corner of the blanket folded back diagonally, its underside up, the sheet showing),
+unmade (the blanket pulled down and across with a rucked edge, creased, the pillow knocked crooked) and stripped (the bare
+ticking of the mattress, the blanket folded at the foot, the pillow gone or tossed down). Private quarters and bedrooms
+are mostly made or turned down; dormitories and barracks show the whole mix.
+

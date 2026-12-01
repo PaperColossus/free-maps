@@ -4060,7 +4060,7 @@ function furnish(map, seed, o = {}) {
       }
       case "bedroom": {
         { const side = rng.chance(0.5) ? 1 : -1, wd = horiz ? (side > 0 ? 1 : 3) : (side > 0 ? 0 : 2); piece(r, "wardrobe", ...at2(-0.3, side * (Wd / 2 - 0.27)), ...sz(0.9, 0.5), { d: wd }); }
-        piece(r, "bed", ...at2(farU - 0.76, 0), ...sz(1.36, 0.9), { head: far }) || piece(r, "bed", ...at2(farU - 0.74, Wd / 2 - 0.45), ...sz(1.32, 0.6), { head: far })
+        piece(r, "bed", ...at2(farU - 0.76, 0), ...sz(1.36, 0.9), { head: far, state: rng.pick(["made", "made", "turned", "unmade"]) }) || piece(r, "bed", ...at2(farU - 0.74, Wd / 2 - 0.45), ...sz(1.32, 0.6), { head: far })
           || piece(r, "bed", ...at2(farU - 0.74, -(Wd / 2 - 0.45)), ...sz(1.32, 0.6), { head: far }) || piece(r, "bed", ...at2(-(L / 2 - 0.76), 0), ...sz(1.36, 0.9), { head: (far + 2) % 4 }); // against a wall with no doorway in it
         piece(r, "chest", ...at2(-L / 2 + 0.4, 0), ...sz(0.42, 0.62)) || piece(r, "chest", ...at2(0, -(Wd / 2 - 0.4)), ...sz(0.62, 0.42));
         if (r.w >= 3 && r.h >= 3) layRug(r, horiz ? 1.5 : 1.0, horiz ? 1.0 : 1.5, rng, fx, fy); // laid last, under nothing
@@ -4392,7 +4392,7 @@ function furnish(map, seed, o = {}) {
       case "quarters": { // a private room: a bed, a wardrobe, a washstand, a rug, a chest
         const dbl = prng.chance(0.5); // a double bed or a single
         for (const d of prng.shuffle([far, (far + 1) % 4, (far + 3) % 4])) { let done = false; for (const cs of wallRuns(d, 1)) { const [x, y] = cs[0], [dx, dy] = DIRS[d], c2 = [x - dx, y - dy];
-          if (claim([cs[0], c2])) { const bw = dbl ? 0.9 : 0.6, bl = dbl ? 1.36 : 1.32; feats.push({ type: "bed", x: x + 0.5 - dx * 0.24, y: y + 0.5 - dy * 0.24, w: dx ? bl : bw, h: dx ? bw : bl, head: d, ...blocks(true, false) }); done = true; break; } } if (done) break; }
+          if (claim([cs[0], c2])) { const bw = dbl ? 0.9 : 0.6, bl = dbl ? 1.36 : 1.32; feats.push({ type: "bed", x: x + 0.5 - dx * 0.24, y: y + 0.5 - dy * 0.24, w: dx ? bl : bw, h: dx ? bw : bl, head: d, state: prng.pick(["made", "made", "turned", "unmade"]), ...blocks(true, false) }); done = true; break; } } if (done) break; }
         put(1, undefined, (cs, d) => wallPiece("wardrobe", cs, d, 0.5, blocks(true, true)));
         put(1, undefined, (cs, d) => wallPiece("washstand", cs, d, 0.42, blocks(true, false)));
         put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0.45, { kind: "trunk", ...blocks(false, false) }));
@@ -5805,6 +5805,52 @@ function renderMap(canvas, map, st, S) {
       for (let k = 0; k < nc; k++) { const tt = nc === 1 ? 0.5 : nc === 2 ? 0.3 + 0.4 * k : (k + 0.5) / nc, along = -ln / 2 + ln * tt;
         for (const s2 of [-1, 1]) { const px = long ? f.x + along : f.x + s2 * off, py = long ? f.y + s2 * off : f.y + along; seat(jr, px, py, long ? (s2 < 0 ? Math.PI / 2 : -Math.PI / 2) : (s2 < 0 ? 0 : Math.PI), long ? 0 : s2, long ? s2 : 0, style); } }
       if (ln >= 1.5) for (const s2 of [-1, 1]) if (jr.chance(0.4)) { const e = ln / 2 + 0.17, px = long ? f.x + s2 * e : f.x, py = long ? f.y : f.y + s2 * e; seat(jr, px, py, long ? (s2 < 0 ? 0 : Math.PI) : (s2 < 0 ? Math.PI / 2 : -Math.PI / 2), long ? s2 : 0, long ? 0 : s2, style === "stool" ? "stool" : "armchair"); } };
+    /* A bed from above, in the state it was left: "made" (blanket smooth, the sheet turned over at the top, pillows
+       square), "turned" (a top corner of the blanket folded back, the sheet showing), "unmade" (the blanket rumpled and
+       pushed askew, creased, the pillow knocked crooked) or "stripped" (the bare ticking of the mattress, the blanket
+       folded at the foot, the pillow gone or tossed down). f.state picks one; otherwise the bed's own seed does. */
+    const drawBed = f => {
+      const jr = RNG(map.seed + "|bed|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), [hx, hy] = DIRS[f.head === undefined ? 3 : f.head];
+      const state = f.state || jr.pick(["made", "made", "turned", "unmade", "unmade", "stripped"]);
+      const L = (hx ? f.w : f.h) * S, B = (hx ? f.h : f.w) * S, pz = S * 0.24, top = L / 2 - pz - S * 0.03, thin = Math.max(0.6, S * 0.016), lw = Math.max(0.8, S * 0.024);
+      const sheet = pal.floor, blanket = mixHex(pal.floorAlt, pal.wallFill, 0.3), under = mixHex(pal.floor, pal.floorAlt, 0.5);
+      ctx.save(); ctx.translate(f.x * S, f.y * S); ctx.rotate(Math.atan2(hy, hx)); // local +x toward the head
+      ctx.beginPath(); ctx.rect(-L / 2, -B / 2, L, B); ctx.clip();
+      ctx.strokeStyle = pal.ink; ctx.lineJoin = "round"; ctx.lineCap = "round";
+      const poly = (pts, fill) => { ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = lw; ctx.stroke(); };
+      const pillows = (tossed) => { const n = B > S * 0.75 ? 2 : 1, ph = (B - S * 0.12) / n;
+        for (let k = 0; k < n; k++) { ctx.save(); let px = L / 2 - pz / 2 - S * 0.02, py = -B / 2 + S * 0.06 + ph * (k + 0.5), a = 0;
+          if (tossed === "crooked") { a = jr.range(-0.35, 0.35); px -= jr.range(0, 0.06) * S; py += jr.range(-0.05, 0.05) * S; }
+          if (tossed === "foot") { px = -L / 2 + pz * 0.7 + jr.range(0, 0.1) * S; a = jr.range(-0.6, 0.6); }
+          ctx.translate(px, py); ctx.rotate(a); const pw = pz - S * 0.06, pht = ph - S * 0.04;
+          ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(-pw / 2, -pht / 2, pw, pht, S * 0.04); else ctx.rect(-pw / 2, -pht / 2, pw, pht);
+          ctx.fillStyle = sheet; ctx.fill(); ctx.lineWidth = lw; ctx.stroke(); ctx.beginPath(); ctx.moveTo(-pw * 0.1, -pht * 0.3); ctx.quadraticCurveTo(pw * 0.05, 0, -pw * 0.1, pht * 0.3); ctx.lineWidth = thin; ctx.stroke(); ctx.restore(); if (tossed === "foot") break; } };
+      if (state === "made") {
+        poly([[-L / 2 - 2, -B / 2 - 2], [top, -B / 2 - 2], [top, B / 2 + 2], [-L / 2 - 2, B / 2 + 2]], blanket);
+        poly([[top - S * 0.1, -B / 2 - 2], [top, -B / 2 - 2], [top, B / 2 + 2], [top - S * 0.1, B / 2 + 2]], sheet); // the sheet turned over the blanket
+        ctx.beginPath(); ctx.moveTo(-L / 2 + S * 0.1, 0); ctx.lineTo(top - S * 0.18, 0); ctx.lineWidth = thin; ctx.globalAlpha = 0.5; ctx.stroke(); ctx.globalAlpha = 1; // the crease down the middle
+        pillows();
+      } else if (state === "turned") {
+        const k = Math.min(B * 0.85, S * 0.5), side = jr.chance(0.5) ? 1 : -1, e = side * B / 2, e2 = side * (B / 2 - k);
+        poly([[-L / 2 - 2, -side * (B / 2 + 2)], [top, -side * (B / 2 + 2)], [top, e2], [top - k, e + side * 2], [-L / 2 - 2, e + side * 2]], blanket);
+        poly([[top, e2], [top - k, e], [top - k, e2]], under); // the folded-back corner, its underside up
+        pillows();
+      } else if (state === "unmade") {
+        const t2 = top - jr.range(0.15, 0.4) * S, sk = jr.range(-0.25, 0.25) * B, pts = []; // the blanket pulled down and across, its edge rucked
+        for (let i = 0; i <= 6; i++) { const t = i / 6; pts.push([t2 + sk * (t - 0.5) * 0.8 + jr.range(-0.04, 0.04) * S, -B / 2 - 2 + (B + 4) * t]); }
+        poly([[-L / 2 - 2, -B / 2 - 2], ...pts, [-L / 2 - 2, B / 2 + 2]], blanket);
+        ctx.lineWidth = thin; ctx.beginPath(); for (let c = 0; c < 4; c++) { const x1 = jr.range(-L / 2 + S * 0.1, t2 - S * 0.15), y1 = jr.range(-B / 2, B / 2) * 0.8, ln = jr.range(0.15, 0.3) * S, a = jr.range(-0.9, 0.9);
+          ctx.moveTo(x1, y1); ctx.quadraticCurveTo(x1 + Math.cos(a) * ln * 0.5 + S * 0.04, y1 + Math.sin(a) * ln * 0.5, x1 + Math.cos(a) * ln, y1 + Math.sin(a) * ln); } ctx.stroke(); // creases
+        pillows("crooked");
+      } else { // stripped
+        ctx.lineWidth = thin; ctx.globalAlpha = 0.45; ctx.beginPath(); for (let v = -B / 2 + S * 0.07; v < B / 2; v += S * 0.08) { ctx.moveTo(-L / 2, v); ctx.lineTo(L / 2, v); } ctx.stroke(); ctx.globalAlpha = 1; // ticking
+        poly([[-L / 2 + S * 0.05, -B / 2 + S * 0.05], [-L / 2 + S * 0.28, -B / 2 + S * 0.05], [-L / 2 + S * 0.28, B / 2 - S * 0.05], [-L / 2 + S * 0.05, B / 2 - S * 0.05]], blanket); // folded at the foot
+        ctx.beginPath(); ctx.moveTo(-L / 2 + S * 0.16, -B / 2 + S * 0.05); ctx.lineTo(-L / 2 + S * 0.16, B / 2 - S * 0.05); ctx.lineWidth = thin; ctx.stroke();
+        if (jr.chance(0.5)) pillows("foot");
+      }
+      ctx.restore();
+      ctx.save(); ctx.translate(f.x * S, f.y * S); ctx.rotate(Math.atan2(hy, hx)); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035);
+      ctx.strokeRect(-L / 2, -B / 2, L, B); ctx.lineWidth = Math.max(1.5, S * 0.06); ctx.beginPath(); ctx.moveTo(L / 2, -B / 2); ctx.lineTo(L / 2, B / 2); ctx.stroke(); ctx.restore(); }; // the frame, a headboard
     const drawFeature = f => {
       if (f.type === "column" && f.natural) { // a natural column where stalactite met stalagmite: lumpy, with rings
         const jr = RNG(map.seed + "|ncol|" + f.x.toFixed(2)); ctx.beginPath(); for (let k = 0; k <= 14; k++) { const a = k / 14 * Math.PI * 2, rr2 = f.r * jr.range(0.85, 1.1); k ? ctx.lineTo((f.x + Math.cos(a) * rr2) * S, (f.y + Math.sin(a) * rr2) * S) : ctx.moveTo((f.x + Math.cos(a) * rr2) * S, (f.y + Math.sin(a) * rr2) * S); } ctx.closePath();
@@ -5845,11 +5891,7 @@ function renderMap(canvas, map, st, S) {
           else if (f.type === "altar") { if (long) { ctx.moveTo(x0, y0 + h / 2); ctx.lineTo(x0 + w, y0 + h / 2); } else { ctx.moveTo(x0 + w / 2, y0); ctx.lineTo(x0 + w / 2, y0 + h); } }
           else if (f.type === "shelf") { const n = Math.max(2, Math.round((long ? w : h) / (S * 0.22))); for (let k = 1; k < n; k++) { const t = k / n; if (long) { ctx.moveTo(x0 + w * t, y0); ctx.lineTo(x0 + w * t, y0 + h); } else { ctx.moveTo(x0, y0 + h * t); ctx.lineTo(x0 + w, y0 + h * t); } } }
           else if (f.type === "chest" && f.kind !== "open" && f.kind !== "coffer") { if (long) { ctx.moveTo(x0, y0 + h * 0.35); ctx.lineTo(x0 + w, y0 + h * 0.35); } else { ctx.moveTo(x0 + w * 0.35, y0); ctx.lineTo(x0 + w * 0.35, y0 + h); } }
-          else if (f.type === "bed") { // pillow at the head end, a fold across the blanket
-            const [hx, hy] = DIRS[f.head || 3], p = 0.26;
-            if (hx) { const px = hx > 0 ? x0 + w - p * S : x0; ctx.rect(px + S * 0.05, y0 + S * 0.08, p * S - S * 0.1, h - S * 0.16); const fx2 = hx > 0 ? x0 + w * 0.45 : x0 + w * 0.55; ctx.moveTo(fx2, y0); ctx.lineTo(fx2, y0 + h); }
-            else { const py = hy > 0 ? y0 + h - p * S : y0; ctx.rect(x0 + S * 0.08, py + S * 0.05, w - S * 0.16, p * S - S * 0.1); const fy2 = hy > 0 ? y0 + h * 0.45 : y0 + h * 0.55; ctx.moveTo(x0, fy2); ctx.lineTo(x0 + w, fy2); }
-          } else if (f.type === "table" && f.benches) { // a bench down each long side
+          else if (f.type === "bed") { drawBed(f); ctx.beginPath(); } else if (f.type === "table" && f.benches) { // a bench down each long side
             ctx.stroke(); ctx.beginPath(); ctx.fillStyle = pal.floor; const bt = S * 0.2, gp = S * 0.08;
             if (long) { ctx.rect(x0 + S * 0.05, y0 - gp - bt, w - S * 0.1, bt); ctx.rect(x0 + S * 0.05, y0 + h + gp, w - S * 0.1, bt); } else { ctx.rect(x0 - gp - bt, y0 + S * 0.05, bt, h - S * 0.1); ctx.rect(x0 + w + gp, y0 + S * 0.05, bt, h - S * 0.1); }
             ctx.fill();
