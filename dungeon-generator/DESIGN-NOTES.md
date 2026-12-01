@@ -465,3 +465,36 @@ Lairs: broken pottery among the stolen stores and refuse, a chest broken open by
 iron-bound chest, trunk or open chest among their crates. A breach from ruin may now fall where only loose clutter
 stood (crates, barrels, sacks, pots, chests), burying it; never onto a column, a statue or a set piece.
 
+## Scale of furniture and props
+
+A square is 5 ft. Pieces are drawn true to their real size, about a tenth larger so they read at print and VTT scale,
+never filling a square unless the thing itself is that big. Loose clutter is set down by hand: crates are turned a
+few degrees and shifted a little.
+
+| Piece | Real size | Drawn (squares) |
+|---|---|---|
+| Small crate | 1.5-2 ft | 0.36 (in pairs) |
+| Crate | 2.5 ft | 0.54 |
+| Big crate (planked) | 3.5 ft | 0.70 (a small one may sit on a 0.64 one) |
+| Long crate | 6 x 2.5 ft | 1.30 x 0.52 |
+| Barrel | 2-2.5 ft across | 0.40-0.54 |
+| Chest | 3 x 2 ft | 0.62 x 0.42 (iron-bound 0.58; trunk 0.74 x 0.44; coffer 0.38 x 0.28) |
+| Coffin | 6.5 x 2.4 ft | 1.32 x 0.48 |
+| Sarcophagus | 7.5 x 3.75 ft | 1.50 x 0.76 |
+| Bed (single) | 6.5 x 3 ft | 1.35 x 0.62 (a double 1.5 x 0.9) |
+| Long table | 3.3 ft wide | 0.66 wide |
+| Chair seat | 1.5 ft | 0.22 (an armchair 0.27; a stool 0.2 across) |
+| Statue on plinth | 3.3 ft plinth | 0.62-0.66 |
+
+## Chairs
+
+Tables carry their chairs, drawn before the table so a chair pushed in sits under its edge. Each table picks a style
+(a chair with a back rail, a stool, a plain seat, now and then armchairs); a long table may have a carver at either end.
+Each chair is set at its own small angle (up to about 9 degrees); about a third are pushed in under the table, some
+pulled out, about one in eight left turned askew, and now and then one is missing. Round and square tables and desks do
+the same. All of it is seeded from the table's position, so a map always draws the same.
+
+Dining halls now run their long tables along the room's longer side, and, where a single table down the middle moves
+the room number toward the way in, the number's old square is freed for the table (it was kept reserved before, which
+left some halls with no tables). Irregular halls (caves, quatrefoils) get a few small tables near the middle instead.
+
