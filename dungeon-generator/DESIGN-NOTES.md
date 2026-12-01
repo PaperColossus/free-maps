@@ -510,3 +510,56 @@ unmade (the blanket pulled down and across with a rucked edge, creased, the pill
 ticking of the mattress, the blanket folded at the foot, the pillow gone or tossed down). Private quarters and bedrooms
 are mostly made or turned down; dormitories and barracks show the whole mix.
 
+## Everyday furniture
+
+Drawn from above, true to size, each with a key entry and a shadow:
+- **Bedside table** (2 ft): a candle or a book on it, at the head of a bed in quarters, bedchambers, officers' rooms.
+- **Bookcase**: free-standing and double-sided (books on both faces, spines of uneven width), in rows either side of a
+  centre aisle in libraries and library stacks; single-faced against a wall in studies, observatories and summoning rooms.
+- **Kitchen dresser**: plates stood on the rack at the back, jugs and bowls on the counter (kitchens, some dining halls).
+- **Sideboard**: a long low cabinet, a candlestick at each end, a platter and a jug (dining halls, parlours).
+- **Fireside group**: a fireplace centred on its wall, two armchairs drawn up before it and turned a little toward each
+  other, a low table between, a rug at their feet (quarters, bedchambers, studies, parlours). Armchairs and settees are
+  upholstered: a thick back, rolled arms, a seam between cushions.
+- **Bath**: a tub along a wall with a four-panel folding screen standing before it (quarters, bedchambers).
+- **Coat stand**: in the corner beside a doorway, a cloak hung on it now and then (quarters, guardrooms, vestries,
+  dormitories, war rooms).
+- **Bunk beds**: the upper bunk drawn as the bed (in its state, made to stripped), posts at its corners, the lower bunk's
+  frame dashed beneath; in barracks (most often in a Fortress) and dormitories. A footlocker at the foot of some beds.
+- **Stools** at workbenches and laboratory benches; **writing tables** each with its stool, sheet, inkwell, in
+  scriptoria and records halls; **map tables** with a chart, a road, markers and chairs round them (war rooms, some
+  guardrooms, officers' quarters, a mine foreman's office, observatories for star charts).
+- **Theme props**: training dummies and archery butts, summoning circles (two rings, runes, a five- or six-pointed star,
+  a candle at each point; walked across, never furnished), a telescope on its tripod, wine racks of bottle ends,
+  paintings in gilt frames on the walls, and the dresser (already drawn) now placed in quarters and vestries.
+
+## Fortress, Manor house and Arcane sanctum
+
+- **Fortress**: mostly rectangular, chamfered or hexagonal rooms; barracks, gatehouses, keeps, courtyards and cell
+  blocks; more portcullises and locked doors; bunks in four barracks of five. New rooms: war room (a great map table
+  with chairs round it, banners, a weapon rack, an iron-bound strongbox of dispatches), training yard (dummies in a row
+  or pairs, archery butts against the far wall, racks of practice arms, a bench to wait on), officers' quarters (a bed
+  and its bedside table, a desk, a map table, a strongbox, a cloak stand). Names like "The Bastion of the Seventh Legion".
+- **Manor house**: rectangular rooms, suites and courtyards and a library; mostly ordinary doors. New rooms: parlour (the
+  fireside group, a settee across the room facing the fire, paintings, a sideboard, a chandelier), library (rows of
+  bookcases either side of a centre aisle, a reading table down it, armchairs in the corners), bedchamber (a double bed,
+  bedside table, wardrobe, dresser, often a fire and a bath, a painting), picture gallery (paintings along both long
+  walls, statues and busts on plinths down the middle, a settee), wine cellar (racks of bottles, casks, a tasting
+  table). Names like "The Hollow Estate".
+- **Arcane sanctum**: round, octagonal, quatrefoil and hexagonal rooms, libraries, vaults and hubs, more secret doors.
+  New rooms: summoning room (the circle in the middle, a lectern outside it on the room's axis facing it between
+  candelabras, a case of the books of the rite), observatory (most often a round room: the telescope in the middle, star
+  charts on a map table, a writing table, bookcases), collection (shelves of jars, specimen jars on the floor, a
+  dissecting slab, a bench of flasks and its stool). Names like "The Sanctum of Magister Orrin".
+
+## Room numbers are placed last
+
+Furnishing, columns, level changes and set pieces no longer keep clear of room numbers. Once everything else is in
+place (`placeLabels`), each number goes on the clearest floor nearest where it would like to be (the room's middle; the
+walk of a ring room or round a pool): its text and a little room round it clear of every piece, column, statue, stairs,
+ledge and gallery edge, height label, doorway, water, chasm, lake and the room's walls, tested as boxes against each
+piece's footprint. A rug under a number is allowed but avoided. A number on a symmetric map's axis stays on it, and a
+mirrored room's number mirrors its twin's. Where no spot is wholly clear, the one with least in the way. An upper
+chamber's "+15 ft" goes just below its number. This frees dining tables, summoning circles and the like to take the
+middle of the room, where before the number had to be moved aside for them.
+

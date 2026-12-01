@@ -762,6 +762,8 @@ function buildGeometry(map) {
       if (inRoom(r, nx, ny)) [r.lx, r.ly] = [nx, ny];
     }
   }
+  // Room numbers are placed last (placeLabels), on clear floor: nothing placed before them needs to keep clear of them.
+  for (const r of rooms) { r.pref = [r.lx, r.ly]; r.lx = r.ly = -1000; }
   const built = i => cells[i] === -1 && !(map.tunnels && map.tunnels[i]);
   for (let y = 0; y < H; y++) { let x = 0; while (x < W) { if (built(y * W + x)) { const s0 = x; while (x < W && built(y * W + x)) x++; polys.push(orient([[s0, y], [x, y], [x, y + 1], [s0, y + 1]])); } else x++; } }
   if (map.tunnels) { // rough natural tunnels: one lumpy blob per square, overlapping its neighbours
@@ -2570,18 +2572,7 @@ function generateLevel(o) {
   addVoids(map, o, entryId, SYM !== "none" ? AX - ox : null);
   dressDoors(map, o, entryId, SYM !== "none" ? AX - ox : null);
   buildGeometry(map);
-  // move a room number off water, a chasm or a span, onto plain dry floor
-  const wetLabel = (x, y) => map.wetNear(x, y, 0.55) || map.wetAt(x - 0.6, y) || map.wetAt(x + 0.6, y);
-  if (map.river || map.voids) for (const r of map.rooms) if (wetLabel(r.lx, r.ly)) {
-    let best = null;
-    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
-      const px = x + 0.5, py = y + 0.5;
-      if (!inRoom(r, px, py) || map.cells[y * map.W + x] !== r.id || wetLabel(px, py)) continue;
-      const sc = -Math.hypot(px - r.x - r.w / 2, py - r.y - r.h / 2);
-      if (!best || sc > best[0]) best = [sc, px, py];
-    }
-    if (best) [r.lx, r.ly] = [best[1], best[2]];
-  }
+
   map.linkKinds = [...linkKind.values()];
   if (cycle && rooms[cycle.goal - 1]) { map.cycle = cycle; map.goal = cycle.goal; map.keyRoom = cycle.keyRoom; }
   if (THEME.tunnels === "mine") addRails(map);
@@ -2593,6 +2584,7 @@ function generateLevel(o) {
   addDrops(map, o, entryId);
   addZones(map, o);
   addLights(map, o);
+  placeLabels(map, SYM !== "none" ? AX - ox : null);
   return map;
 }
 
@@ -2948,9 +2940,7 @@ function addElevation(map, o, axC) {
   };
   const markChamber = (U, d) => {
     U.upper = 15; d.upper = true;
-    let hx = U.lx, hy = U.ly + 0.55;
-    if (!inRoom(U, hx, hy + 0.2) || occupied(hx, hy, 0.25)) { const an = anchorIn(U, (x, y) => true, U.x, U.y, U.x + U.w, U.y + U.h); if (an) [hx, hy] = an; else hy = U.ly - 0.55; }
-    feats.push({ type: "upper", room: U.id, x: U.lx, y: U.ly, z: 15, h: "+15 ft", hx, hy, always: true });
+    feats.push({ type: "upper", room: U.id, x: U.pref[0], y: U.pref[1], z: 15, h: "+15 ft", hx: U.pref[0], hy: U.pref[1] + 0.55, always: true });
   };
   for (const gf of feats.filter(f => f.type === "gallery")) {
     const G = rooms.find(q => q.id === gf.room); if (!G || (axC !== null && G.mirror && G.twin)) continue;
@@ -3662,6 +3652,58 @@ function renumberFrom(map, id) {
   for (let n = 0; n < order.length; n++) for (const b of [...adj.get(order[n])].sort((p, q) => byId.get(p).num - byId.get(q).num)) if (!depth.has(b)) { depth.set(b, depth.get(order[n]) + 1); order.push(b); }
   for (const r of rooms.slice().sort((p, q) => p.num - q.num)) if (!depth.has(r.id)) { depth.set(r.id, 0); order.push(r.id); }
   order.forEach((rid, n) => { const r = byId.get(rid); r.num = n + 1; r.depth = depth.get(rid); });
+}
+
+/* Room numbers, placed last of all. Each goes on the clearest floor nearest where it would like to be (the room's
+   middle, or the walk of a ring or round a pool): clear of every piece of furniture, column, statue, stairs, ledge and
+   gallery edge, height label, doorway, water, chasm and lake, and of the room's walls. A rug under it is allowed but
+   avoided. In a symmetric map a number on the axis stays on it and a mirrored room's number mirrors its twin's. Where
+   no spot is wholly clear, the one with least in the way. An upper chamber's height goes just below its number. */
+function placeLabels(map, axC) {
+  const { rooms, features, doors } = map, byId = new Map(rooms.map(r => [r.id, r]));
+  const segD = (px, py, x0, y0, x1, y1) => { const vx = x1 - x0, vy = y1 - y0, l2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((px - x0) * vx + (py - y0) * vy) / l2)); return Math.hypot(px - x0 - vx * t, py - y0 - vy * t); };
+  const doorMid = doors.map(d => d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]);
+  const lakeAt = (x, y) => (map.lakes || []).some(l => l.blobs.some(b => inPoly(b, x, y)));
+  // how a box (the number and a little room round it) sits with a feature: 2 in the way, 1 on a rug (allowed, avoided), 0 clear
+  const over = (a0, b0, a1, b1, x0, y0, x1, y1) => a0 < x1 && x0 < a1 && b0 < y1 && y0 < b1;
+  const discIn = (cx, cy, rad, x0, y0, x1, y1) => Math.hypot(Math.max(x0 - cx, 0, cx - x1), Math.max(y0 - cy, 0, cy - y1)) < rad;
+  const lineIn = (pts, x0, y0, x1, y1, m) => { for (let i = 0; i + 1 < pts.length; i++) { const [ax, ay] = pts[i], [bx, by] = pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.08));
+      for (let k = 0; k <= n; k++) { const px = ax + (bx - ax) * k / n, py = ay + (by - ay) * k / n; if (px > x0 - m && px < x1 + m && py > y0 - m && py < y1 + m) return true; } } return false; };
+  const hit = (f, x0, y0, x1, y1) => {
+    if (f.type === "upper" || f.type === "breach" || f.type === "cavein" || f.type === "key" || f.type === "drop") return 0;
+    if (f.hx !== undefined && f.hx !== null && f.h && typeof f.h === "string" && over(f.hx - 0.55, f.hy - 0.25, f.hx + 0.55, f.hy + 0.25, x0, y0, x1, y1)) return 2; // a height label
+    if (f.type === "stairs") return over(f.x - 0.05, f.y - 0.05, f.x + 1.05, f.y + 1.05, x0, y0, x1, y1) ? 2 : 0;
+    if (f.pts) { if (lineIn(f.pts, x0, y0, x1, y1, 0.12)) return 2; if (f.type !== "dais") return 0; }
+    if (f.edges) return f.edges.some(([a, b, c, d]) => lineIn([[a, b], [c, d]], x0, y0, x1, y1, 0.12)) ? 2 : 0;
+    if (f.bands) return 0;
+    const soft = f.type === "rug" || f.type === "carpet" ? 1 : 2;
+    if (f.type === "coffin") { const L = f.len || 1.5, Wc = f.wid || 0.6, hz = f.head === 0 || f.head === 2, a = (hz ? L : Wc) / 2 + 0.05, b = (hz ? Wc : L) / 2 + 0.05; return over(f.x - a, f.y - b, f.x + a, f.y + b, x0, y0, x1, y1) ? 2 : 0; }
+    if (f.type === "circle" || f.type === "pool") return discIn(f.x, f.y, (f.r || 1) + 0.12, x0, y0, x1, y1) ? 2 : 0;
+    if (f.w !== undefined && f.h !== undefined) { const m = f.rot ? 0.15 : 0.05; return over(f.x - f.w / 2 - m, f.y - f.h / 2 - m, f.x + f.w / 2 + m, f.y + f.h / 2 + m, x0, y0, x1, y1) ? soft : 0; }
+    if (f.w !== undefined && f.type === "squaretable") { const a = f.w / 2 + 0.3; return over(f.x - a, f.y - a, f.x + a, f.y + a, x0, y0, x1, y1) ? 2 : 0; } // its chairs too
+    const rad = f.type === "roundtable" ? f.r + 0.3 : f.type === "chandelier" ? (f.r || 0.45) + 0.05 : f.type === "settee" ? 0.7 : f.type === "armchair" ? 0.3 : f.r || (f.s ? f.s / 2 + 0.03 : 0.28);
+    return discIn(f.x, f.y, rad + 0.05, x0, y0, x1, y1) ? 2 : 0; };
+  const order = rooms.slice().sort((a, b) => (a.mirror && a.twin ? 1 : 0) - (b.mirror && b.twin ? 1 : 0));
+  for (const r of order) {
+    const size = Math.min(r.w, r.h) <= 2 ? 0.5 : 0.66, digits = String(r.num).length, hw = digits * size * 0.27 + 0.1, hh = size * 0.36 + 0.1; // the text and a little room round it
+    const near = features.filter(f => f.x !== undefined && f.x > r.x - 3 && f.x < r.x + r.w + 3 && f.y > r.y - 3 && f.y < r.y + r.h + 3 || f.pts || f.edges);
+    const doorsNear = doorMid.filter(([a, b]) => a > r.x - 1 && a < r.x + r.w + 1 && b > r.y - 1 && b < r.y + r.h + 1);
+    const tall = r.upper ? 0.62 : 0; // room below the number for an upper chamber's height
+    const cost = (px, py) => { let c = 0; const x0 = px - hw, y0 = py - hh, x1 = px + hw, y1 = py + hh + tall;
+      for (let i = 0; i <= 4; i++) for (let j = 0; j <= 2; j++) { const x = x0 + (x1 - x0) * i / 4, y = y0 + (y1 - y0) * j / 2; // on the room's own floor, dry
+        if (!inRoom(r, x, y) || map.cells[Math.floor(y) * map.W + Math.floor(x)] !== r.id || (map.inHole && map.inHole(x, y)) || (map.wetAt && map.wetAt(x, y)) || lakeAt(x, y)) c += 20; }
+      for (const [dx, dy] of doorsNear) if (over(dx - 0.5, dy - 0.5, dx + 0.5, dy + 0.5, x0, y0, x1, y1)) c += 6;
+      for (const f of near) { const h = hit(f, x0, y0, x1, y1); c += h === 2 ? 6 : h === 1 ? 0.6 : 0; }
+      return c; };
+    const [qx, qy] = r.pref, onAxis = axC !== null && r.axis;
+    const score = (px, py) => cost(px, py) * 3 + Math.hypot(px - qx, py - qy) + (onAxis ? Math.abs(px - (axC + 0.5)) * 6 : 0);
+    let best = null;
+    if (r.mirror && r.twin && axC !== null) { const t = byId.get(r.twin); if (t && t.lx > -999) { const mx = 2 * axC + 1 - t.lx; if (cost(mx, t.ly) === 0) best = [0, mx, t.ly]; } }
+    if (!best) { const s0 = cost(qx, qy) === 0 ? [Math.hypot(0, 0), qx, qy] : null; best = s0;
+      if (!best) for (let y = r.y + hh + 0.06; y <= r.y + r.h - hh - 0.06; y += 0.25) for (let x = r.x + hw + 0.06; x <= r.x + r.w - hw - 0.06; x += 0.25) { const s = score(x, y); if (!best || s < best[0]) best = [s, x, y]; } }
+    [r.lx, r.ly] = best ? [best[1], best[2]] : [qx, qy];
+  }
+  for (const f of features) if (f.type === "upper") { const U = byId.get(f.room); if (!U) continue; f.x = U.lx; f.y = U.ly; f.hx = U.lx; f.hy = U.ly + 0.55; }
 }
 
 /* Extra entrances (Dyson Logos: "a good dungeon has at LEAST two entrances").
@@ -4521,11 +4563,7 @@ function furnish(map, seed, o = {}) {
         const dims = () => acr ? sz2(0.66, T - 0.4) : sz2(T - 0.4, 0.66), P2 = (a, b) => acr ? at3(b, a) : at3(a, b); // a along the tables, b across them
         const longTable = (px, py) => { const [w, h] = dims(); feats.push({ type: "table", x: px, y: py, w, h, benches: style === "benches", ...blocks(true, false) }); };
         if (T >= 2) { const v2 = Wr % 2 ? 2 : 1.5, [w, h] = dims(), one = () => [0, 0.5, -0.5].some(a => placeAll([P2(a, 0)], w, h, longTable));
-          if (!(Wr >= 6 && placeAll([P2(0, -v2), P2(0, v2)], w, h, longTable)) && !one()) { // one table down the middle: the room number moves toward the way in
-            const [lx, ly] = at3(-(L / 2 - 0.9), 0), keep = [r.lx, r.ly], oldLab = key(Math.floor(r.lx), Math.floor(r.ly));
-            const newLab = key(Math.floor(lx), Math.floor(ly)), had = must.has(newLab);
-            if (inRoom(r, lx, ly) && inR.has(newLab)) { [r.lx, r.ly] = [lx, ly]; must.delete(oldLab); must.add(newLab); // its square stays clear in place of the old one
-              if (!one()) { [r.lx, r.ly] = keep; must.add(oldLab); if (!had) must.delete(newLab); } } } }
+          if (!(Wr >= 6 && placeAll([P2(0, -v2), P2(0, v2)], w, h, longTable))) one(); }
         if (!spots.length) looseTables();
         put(2, far, (cs, d) => wallPiece("hearth", cs, d, 0.5, blocks(true, false)));
         put(2, prng.chance(0.5) ? (far + 1) % 4 : (far + 3) % 4, (cs, d) => wallPiece("sideboard", cs, d, 0.4, blocks(true, false)));
@@ -4683,10 +4721,7 @@ function furnish(map, seed, o = {}) {
         for (const u of [0, 0.75, -0.75, 1.5, -1.5]) { const [px, py] = at3(u, 0), cells = cellsR.filter(([x, y]) => Math.hypot(x + 0.5 - px, y + 0.5 - py) < R + 0.35);
           if ([[R, 0], [-R, 0], [0, R], [0, -R], [R * 0.7, R * 0.7], [-R * 0.7, R * 0.7], [R * 0.7, -R * 0.7], [-R * 0.7, -R * 0.7]].some(([a, b]) => !inside(r, px + a * 1.15, py + b * 1.15, 0))) continue;
           if (cells.some(c => taken.has(key(...c)))) continue;
-          if (Math.hypot(px - r.lx, py - r.ly) < R + 0.45) { // the room number moves just outside the circle, on the side of the way in
-            const oldLab = key(Math.floor(r.lx), Math.floor(r.ly)), [ex, ey] = dIn.length ? [dIn[0][0], dIn[0][1]] : at3(-L0 / 2, 0);
-            const spot = cellsR.filter(([x, y]) => Math.hypot(x + 0.5 - px, y + 0.5 - py) >= R + 0.55 && !must.has(key(x, y)) && !taken.has(key(x, y))).sort((p2, q) => Math.hypot(p2[0] + 0.5 - px, p2[1] + 0.5 - py) * 2 + Math.hypot(p2[0] + 0.5 - ex, p2[1] + 0.5 - ey) * 0.5 - Math.hypot(q[0] + 0.5 - px, q[1] + 0.5 - py) * 2 - Math.hypot(q[0] + 0.5 - ex, q[1] + 0.5 - ey) * 0.5)[0];
-            if (!spot) continue; must.delete(oldLab); [r.lx, r.ly] = [spot[0] + 0.5, spot[1] + 0.5]; must.add(key(...spot)); }
+
           cells.forEach(c => taken.add(key(...c))); at4 = [px, py]; break; } // kept clear of furniture (but walked across)
         if (at4) { feats.push({ type: "circle", x: at4[0], y: at4[1], r: R, n: prng.chance(0.7) ? 5 : 6 }); for (const k of [...taken]) if (cellsR.some(c => key(...c) === k) && Math.hypot(+k.split(",")[0] + 0.5 - at4[0], +k.split(",")[1] + 0.5 - at4[1]) < R + 0.35) { taken.delete(k); keepOff.add(k); } }
         { const [cx0, cy0] = at4 || [rcx, rcy]; // the lectern stands outside the circle on the room's axis, facing it
@@ -4825,7 +4860,7 @@ function furnish(map, seed, o = {}) {
     if (r.shape.pool) feats.push({ type: "pool", x: r.x + r.w / 2, y: r.y + r.h / 2, r: r.shape.pool });
     if (r.shape.hole) { /* the solid centre is the feature */ }
     else if ((t === "quatrefoil" || t === "keyhole") && rng.chance(0.6)) {
-      const [fx, fy] = t === "keyhole" ? [r.lx, r.ly + 1.2] : [r.x + r.w / 2, r.y + r.h / 2 + 1.2];
+      const [fx, fy] = t === "keyhole" ? [r.pref[0], r.pref[1] + 1.2] : [r.x + r.w / 2, r.y + r.h / 2 + 1.2];
       feats.push({ type: rng.chance(0.5) ? "statue" : "well", x: fx, y: fy });
     } else if (t === "circle" && r.w >= 7 && rng.chance(r.shape.pool ? 0.85 : 0.6)) {
       const R = r.shape.pool ? (r.w / 2 + r.shape.pool) / 2 + 0.1 : r.w / 2 - 1.1, { n, off } = ringFit(r.w >= 9 ? [8, 6] : [6, 8], doorAngles(r)); // doorways face gaps
