@@ -1347,7 +1347,7 @@ THEMES.sewer = { name: "Sewer", tunnels: "sewer",
   names: { place: ["Sewers", "Cisterns", "Drains", "Culverts", "Undercity", "Sluices"], adj: ["Dripping", "Fetid", "Old", "Drowned", "Rat-Run", "Forgotten", "Lower"], noun: ["the Old Quarter", "the Kingsgate", "Mother Ratkin", "the Guild of Rakers", "the Grey Bell"] },
   zoneNoun: ["Drains", "Culverts", "Cisterns", "Tunnels"] };
 // A garrisoned fortress: barracks of bunks, a war room, training yards, gatehouses and a keep.
-THEMES.fortress = { name: "Fortress", rectBias: 0.85, shapes: { chamfer: 3, hex: 1, roundrect: 1, bars: 1 }, bunks: 0.8, columns: 0.3,
+THEMES.fortress = { name: "Fortress", frontDoor: "gate", rectBias: 0.85, shapes: { chamfer: 3, hex: 1, roundrect: 1, bars: 1 }, bunks: 0.8, columns: 0.3,
   clusters: { barracks: 5, gatehouse: 5, keep: 4, courtyard: 2, cellblock: 2, vault: 1 },
   doors: [["door", 0.45], ["bars", 0.2], ["arch", 0.18], ["locked", 0.13], ["secret", 0.04]],
   purposes: ["warroom", "training", "armoury", "guardroom", "dormitory", "dining", "kitchen", "commander", "storeroom", "forge", "stable", "prison", "chapel", "training"], filler: ["storeroom", "dormitory", "armoury", "guardroom"],
@@ -3797,15 +3797,16 @@ function addEntrances(map, o, firstId) {
         if (!best || sc < best.sc) best = { x, y, d, sc }; } }
     if (!best) return false; const { x, y, d } = best, [dx, dy] = DIRS[d], key = d % 2 === 0 ? "v" + (dx > 0 ? x + 1 : x) + "," + y : "h" + x + "," + (dy > 0 ? y + 1 : y);
     if (!doorKeys.has(key)) map.doors.push(d % 2 === 0 ? { o: "v", x: dx > 0 ? x + 1 : x, y, type: rng.pick(kinds) } : { o: "h", x, y: dy > 0 ? y + 1 : y, type: rng.pick(kinds) });
-    map.exits.push({ x: x + dx * 2, y: y + dy * 2, d, room: r.id, outer: true, cells: [], main: kinds.includes("double") }); return true; };
+    map.exits.push({ x: x + dx * 2, y: y + dy * 2, d, room: r.id, outer: true, cells: [], main: kinds.includes("double") || kinds.includes("bars"), gate: kinds.includes("bars") }); return true; };
   if (front) { // the front door (double doors where the wall allows), centred on the wall of a room fit to be the foyer:
     // a plain-shaped room of modest size (not a great hall), the nearer the house's first room the better
-    const fit = q => { const a = q.w * q.h, plainShape = ["rect", "roundrect", "chamfer"].includes(q.shape.type); return (a >= 9 && a <= 42 ? 0 : 25) + (plainShape ? 0 : 8) + Math.abs(a - 20) * 0.3 + (q === first ? -3 : 0) + (q.depth || 0) * 0.6 + (q.twin ? 30 : q.axis ? -4 : 0) + rng.f() * 6; }; // a symmetric house: the foyer on its axis
+    const gate = THEME.frontDoor === "gate"; // a fortress: the gate, in the gatehouse's gate passage where there is one
+    const fit = q => { const a = q.w * q.h, plainShape = ["rect", "roundrect", "chamfer"].includes(q.shape.type); return (gate && q.role === "gate" ? -60 : 0) + (a >= 9 && a <= 42 ? 0 : 25) + (plainShape ? 0 : 8) + Math.abs(a - 20) * 0.3 + (q === first ? -3 : 0) + (q.depth || 0) * 0.6 + (q.twin ? 30 : q.axis ? -4 : 0) + rng.f() * 6; }; // a symmetric house: the foyer on its axis
     for (const r of rooms.filter(q => !PRIVATE_ROLES.has(q.role)).map(q => [fit(q), q]).sort((a, b) => a[0] - b[0]).map(e => e[1]))
-      if (outerDoor(r, ["double", "double", "door"], true)) { map.entryRoom = r.id; used.add(r.id); break; }
+      if (outerDoor(r, gate ? ["bars", "bars", "double"] : ["double", "double", "door"], true)) { map.entryRoom = r.id; used.add(r.id); break; }
     for (const r of order) { if (map.exits.filter(e => !e.main).length >= want) break; // side doors: the kitchen door, the garden door
       if (used.has(r.id) || [...used].some(u => { const q = rooms.find(z => z.id === u); return Math.hypot(q.x - r.x, q.y - r.y) < 6; })) continue;
-      if (outerDoor(r, ["door", "door", "locked"])) used.add(r.id); }
+      if (outerDoor(r, gate ? ["door", "locked", "secret"] : ["door", "door", "locked"])) used.add(r.id); } // side doors; a fortress's sally ports
     return; }
   if (adit) { // the entrance chamber, or failing that (boxed in by the rest) the nearest chamber that can reach daylight
     for (const r of [first].concat(rooms.filter(q => q !== first && !PRIVATE_ROLES.has(q.role)).sort((p, q) => p.depth - q.depth || p.num - q.num))) {
@@ -4265,7 +4266,7 @@ function furnish(map, seed, o = {}) {
   const plain = rooms.filter(r => !r.role && (r.shape.type !== "cave" || THEME.cavePurposes) && !r.shape.pool && !r.shape.hole && !(map.voids || []).some(v => v.room === r.id));
   const maxDepth = Math.max(1, ...rooms.map(r => r.depth || 0)), deepness = r => (r.depth || 0) / maxDepth;
   const free = new Set(plain); const take = (r, p) => { r.purpose = p; free.delete(r); };
-  if (THEME.frontDoor && map.entryRoom) { const er = byIdR.get(map.entryRoom); if (er) take(er, "foyer"); } // the room behind the front door greets you
+  if (THEME.frontDoor === true && map.entryRoom) { const er = byIdR.get(map.entryRoom); if (er) take(er, "foyer"); } // the room behind the front door greets you
   const best = (score) => { let b = null, bs = -Infinity; for (const r of free) { const s = score(r); if (s !== null && s > bs) { bs = s; b = r; } } return b; };
   const has = p => rooms.some(r => r.purpose === p || (p === "dining" && (r.role === "mess" || r.role === "great")));
   if (plain.length) {
@@ -5385,7 +5386,8 @@ function legendFor(map, st) {
   if (has("cavein")) add("cavein", "Collapsed passage (dig through or go round)");
   if (has("drop")) add("drop", "Drop (jump down, no way back up)");
   if ((map.exits || []).some(e => !e.outer)) add("exit", "Passage on");
-  if ((map.exits || []).some(e => e.outer)) add("exit", "Door to the outside");
+  if ((map.exits || []).some(e => e.outer && e.gate)) add("exit", "Gate to the outside");
+  else if ((map.exits || []).some(e => e.outer)) add("exit", "Door to the outside");
   if (st.levelLinks && map.features.some(f => f.to && f.to.level > 0)) add("link", "L2\u00b77: leads to Level 2, room 7");
   return items;
 }
