@@ -581,3 +581,13 @@ is a front door (double where the wall allows) in an outer wall of the entrance 
 the map's edge; extra entrances are side doors the same way ("Door to the outside" in the key). No river, chasm or
 flooded room runs through a house. `check-themes.js` checks all three.
 
+### The foyer
+
+The front door is set in the middle of an outer wall of a room fit to greet visitors (plain-shaped, modest in size, near
+the heart of the house), and that room is always the foyer (room 1). It is furnished in one of four ways: a vestibule
+(small: a mat, a bench or a trunk, a lantern), an entrance hall, a stair hall (the staircase up on the wall facing the
+door, as near its middle as the doorways allow, candelabras either side) or a grand foyer (the stair, a statue on its
+plinth facing the door, urns on plinths flanking the way in). Every one has a coat stand either side of the door and,
+in all but the vestibule, a runner in from the door (to the foot of the stair), portraits on the side walls, a console
+table, sometimes a settee, and a chandelier.
+

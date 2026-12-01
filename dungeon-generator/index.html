@@ -3388,7 +3388,7 @@ function addZones(map, o) {
     const rs = map.rooms.filter(r => zoneOf.get(r.id) === z); if (!rs.length) continue;
     const PURPOSE_NOUN = { storeroom: "Storerooms", kitchen: "Kitchens", dining: "Halls", guardroom: "Guardrooms", armoury: "Armouries", forge: "Forges", workshop: "Workshops",
       laboratory: "Laboratories", dormitory: "Dormitories", prison: "Cells", torture: "Cells", treasury: "Treasury", stable: "Stables", audience: "Court", trophy: "Halls",
-      warroom: "War Rooms", training: "Training Yards", commander: "Officers' Quarters", parlour: "Parlours", library: "Libraries", bedchamber: "Bedchambers", portraits: "Galleries", winecellar: "Wine Cellars",
+      foyer: "Entrance Hall", warroom: "War Rooms", training: "Training Yards", commander: "Officers' Quarters", parlour: "Parlours", library: "Libraries", bedchamber: "Bedchambers", portraits: "Galleries", winecellar: "Wine Cellars",
       summoning: "Circles", observatory: "Observatory", specimens: "Collections", foreman: "Offices", toolstore: "Tool Stores", powder: "Powder Stores", sorting: "Sorting Floors", junction: "Junctions", maintenance: "Workrooms", smugglers: "Smugglers' Holes", vestry: "Vestries", belltower: "Bell Tower", reliquary: "Reliquaries", chapel: "Chapels", quarters: "Quarters", study: "Studies", camp: "Camps", grotto: "Grottoes", fungus: "Fungus Gardens", crystal: "Crystal Caves", den: "Den", nests: "Nests", larder: "Larders", midden: "Middens", burial: "Tombs", offering: "Chapels", embalming: "Embalming Halls", guardians: "Guardian Halls", falsetomb: "Tombs", forgehall: "Forges", brewery: "Brewhouses", mushroom: "Gardens", records: "Archives" };
     const tally = {}; for (const r of rs) { const k = ROLE_NOUN[r.role] || PURPOSE_NOUN[r.purpose]; if (k) tally[k] = (tally[k] || 0) + r.w * r.h * (ROLE_NOUN[r.role] ? 1 : 0.6); }
     const caves = rs.filter(r => r.shape.type === "cave").length, wet = rs.some(r => (map.voids || []).some(v => v.room === r.id && v.kind === "flood")) || (map.river && rs.some(r => { for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (map.wet && map.wet[y * map.W + x]) return true; return false; }));
@@ -3787,18 +3787,22 @@ function addEntrances(map, o, firstId) {
     return null; };
   // A door in an outer wall: from square (x, y) of r through side d, with open ground straight out to the map's edge
   // (not into a yard enclosed by the building's wings). The exit is recorded two squares out, where its arrow goes.
-  const outerDoor = (r, kinds) => { let best = null;
+  const outerDoor = (r, kinds, centred) => { let best = null;
     for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d], tx = Math.abs(dy), ty = Math.abs(dx);
       for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) { if (at(x, y) !== r.id || at(x + dx, y + dy) !== 0 || !doorOK(r, x, y, d)) continue;
         let ok = true, n = 0; for (let k = 1; ok; k++) { const px = x + dx * k, py = y + dy * k; if (px < 0 || py < 0 || px >= W || py >= H) break; if (at(px, py) !== 0 || (k <= 2 && (at(px + tx, py + ty) !== 0 || at(px - tx, py - ty) !== 0))) ok = false; n++; }
-        if (!ok || n < 2) continue; const sc = n + rng.f() * 2; // the nearer the edge the better: the front of the house
+        if (!ok || n < 2) continue; let sc = n + rng.f() * 2; // the nearer the edge the better: the front of the house
+        if (centred) { const run = []; for (let k = -12; k <= 12; k++) { const qx = x + tx * k, qy = y + ty * k; if (at(qx, qy) === r.id && at(qx + dx, qy + dy) === 0) run.push(k); } // the middle of that face of the house
+          sc += Math.abs((Math.min(...run) + Math.max(...run)) / 2) * 3; }
         if (!best || sc < best.sc) best = { x, y, d, sc }; } }
     if (!best) return false; const { x, y, d } = best, [dx, dy] = DIRS[d], key = d % 2 === 0 ? "v" + (dx > 0 ? x + 1 : x) + "," + y : "h" + x + "," + (dy > 0 ? y + 1 : y);
     if (!doorKeys.has(key)) map.doors.push(d % 2 === 0 ? { o: "v", x: dx > 0 ? x + 1 : x, y, type: rng.pick(kinds) } : { o: "h", x, y: dy > 0 ? y + 1 : y, type: rng.pick(kinds) });
     map.exits.push({ x: x + dx * 2, y: y + dy * 2, d, room: r.id, outer: true, cells: [], main: kinds.includes("double") }); return true; };
-  if (front) { // the front door (double doors where the wall allows), in the entrance hall or the nearest room on an outer wall
-    for (const r of [first].concat(rooms.filter(q => q !== first && !PRIVATE_ROLES.has(q.role)).sort((p, q) => p.depth - q.depth || p.num - q.num)))
-      if (outerDoor(r, ["double", "double", "door"])) { map.entryRoom = r.id; used.add(r.id); break; }
+  if (front) { // the front door (double doors where the wall allows), centred on the wall of a room fit to be the foyer:
+    // a plain-shaped room of modest size (not a great hall), the nearer the house's first room the better
+    const fit = q => { const a = q.w * q.h, plainShape = ["rect", "roundrect", "chamfer"].includes(q.shape.type); return (a >= 9 && a <= 42 ? 0 : 25) + (plainShape ? 0 : 8) + Math.abs(a - 20) * 0.3 + (q === first ? -3 : 0) + (q.depth || 0) * 0.6 + rng.f() * 6; };
+    for (const r of rooms.filter(q => !PRIVATE_ROLES.has(q.role)).map(q => [fit(q), q]).sort((a, b) => a[0] - b[0]).map(e => e[1]))
+      if (outerDoor(r, ["double", "double", "door"], true)) { map.entryRoom = r.id; used.add(r.id); break; }
     for (const r of order) { if (map.exits.filter(e => !e.main).length >= want) break; // side doors: the kitchen door, the garden door
       if (used.has(r.id) || [...used].some(u => { const q = rooms.find(z => z.id === u); return Math.hypot(q.x - r.x, q.y - r.y) < 6; })) continue;
       if (outerDoor(r, ["door", "door", "locked"])) used.add(r.id); }
@@ -4254,6 +4258,7 @@ function furnish(map, seed, o = {}) {
   const plain = rooms.filter(r => !r.role && (r.shape.type !== "cave" || THEME.cavePurposes) && !r.shape.pool && !r.shape.hole && !(map.voids || []).some(v => v.room === r.id) && !(r.mirror && r.twin));
   const maxDepth = Math.max(1, ...rooms.map(r => r.depth || 0)), deepness = r => (r.depth || 0) / maxDepth;
   const free = new Set(plain); const take = (r, p) => { r.purpose = p; free.delete(r); };
+  if (THEME.frontDoor && map.entryRoom) { const er = byIdR.get(map.entryRoom); if (er) take(er, "foyer"); } // the room behind the front door greets you
   const best = (score) => { let b = null, bs = -Infinity; for (const r of free) { const s = score(r); if (s !== null && s > bs) { bs = s; b = r; } } return b; };
   const has = p => rooms.some(r => r.purpose === p || (p === "dining" && (r.role === "mess" || r.role === "great")));
   if (plain.length) {
@@ -4693,6 +4698,32 @@ function furnish(map, seed, o = {}) {
         const us = []; for (let u = (L2 % 2 ? 0 : 1); u <= L2 / 2 - 1.2; u += 2) { us.push(u); if (u) us.push(-u); }
         for (const u of us) placeAll([at3(u, -half), at3(u, half)], 0.6, 0.6, (px, py) => figure(gar && Math.abs(u) >= L2 / 2 - 2.2 ? "gargoyle" : "statue", px, py, faceAxis(px, py), { plinth: true }));
         break; }
+      case "foyer": { // the front door opens here: coat stands either side of it, a runner in from it; then as a vestibule, an
+        // entrance hall, a stair hall (the staircase on the far wall facing the door) or a grand foyer (stair, statue, urns)
+        const e = (map.exits || []).find(q => q.outer && q.room === r.id); if (!e) break;
+        const [ex, ey] = DIRS[e.d], dIn2 = (e.d + 2) % 4, [nx, ny] = DIRS[dIn2], cx0 = e.x - ex * 2, cy0 = e.y - ey * 2; // the square inside the door; nx, ny: into the house
+        const depth = nx ? r.w : r.h, wide = nx ? r.h : r.w, sx = nx ? 0 : 1, sy = nx ? 1 : 0;
+        const style = W2 < 12 || depth < 4 ? "vestibule" : W2 >= 30 && wide >= 6 ? prng.pick(["grand", "grand", "stair", "hall"]) : prng.pick(["hall", "stair", "stair", "hall"]);
+        for (const s2 of [-1, 1]) { const c = [cx0 + sx * s2, cy0 + sy * s2]; if (inR.has(key(...c)) && claim([c])) feats.push({ type: "coatrack", x: c[0] + 0.5 + ex * 0.25 + sx * s2 * 0.15, y: c[1] + 0.5 + ey * 0.25 + sy * s2 * 0.15, ...blocks(true, false) }); }
+        const mx = cx0 + 0.5 + ex * 0.5, my = cy0 + 0.5 + ey * 0.5; // the doorway's middle
+        if (style === "vestibule") { if (W2 >= 6) rug(1.2, 0.9); put(2, undefined, (cs, d) => wallPiece("pew", cs, d, 0.36, { face: (d + 2) % 4, ...blocks(true, false) })) || put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0.45, { kind: "trunk", ...blocks(false, false) })); lantern(); break; }
+        let stairAt = null;
+        if (style !== "hall") { // the staircase up, on the wall facing the front door, as near the middle as it will go, candelabras either side
+          const far = wallRuns(dIn2, 1).map(cs => cs[0]).sort((a, b) => Math.abs((a[0] + 0.5 - mx) * sx + (a[1] + 0.5 - my) * sy) - Math.abs((b[0] + 0.5 - mx) * sx + (b[1] + 0.5 - my) * sy));
+          for (const c of far) { const fr = [c[0] - nx, c[1] - ny]; if (!inR.has(key(...fr)) || must.has(key(...c)) || !claim([c])) continue; keepOff.add(key(...fr)); stairAt = c;
+            feats.push({ type: "stairs", x: c[0], y: c[1], d: dIn2, grand: true });
+            for (const s2 of [-1, 1]) { const q = [c[0] + sx * s2, c[1] + sy * s2]; if (inR.has(key(...q)) && claim([q])) feats.push({ type: "candelabra", x: q[0] + 0.5 + nx * 0.15, y: q[1] + 0.5 + ny * 0.15, ...blocks(true, false) }); } break; } }
+        { const reach = stairAt ? Math.abs((stairAt[0] - cx0) * nx + (stairAt[1] - cy0) * ny) - 0.3 : Math.min(depth - 1.2, 3.5); // a runner from the door toward the stair
+          if (reach >= 1.5) feats.push({ type: "carpet", x: mx + nx * (0.1 + reach / 2), y: my + ny * (0.1 + reach / 2), w: nx ? reach : 0.9, h: nx ? 0.9 : reach }); }
+        if (style === "grand") { // a statue on its plinth, facing the door, partway in; urns on plinths flanking the way
+          const sxp = mx + nx * Math.min(2.2, depth / 2), syp = my + ny * Math.min(2.2, depth / 2), off = 1.2;
+          if (!placeAll([[sxp + sx * off * 1.5, syp + sy * off * 1.5]], 0.66, 0.66, (px, py) => figure("statue", px, py, e.d))) placeAll([[sxp - sx * off * 1.5, syp - sy * off * 1.5]], 0.66, 0.66, (px, py) => figure("statue", px, py, e.d));
+          placeAll([[mx + nx * 1.2 + sx * off, my + ny * 1.2 + sy * off], [mx + nx * 1.2 - sx * off, my + ny * 1.2 - sy * off]], 0.6, 0.6, (px, py) => figure("plinth", px, py, dIn2, { holds: "urn", s: 0.56 })); }
+        for (const d of [(e.d + 1) % 4, (e.d + 3) % 4]) put(2, d, (cs, dd) => wallPiece("painting", cs, dd, 0.08, blocks(false, false)), false); // portraits greet the visitor
+        put(2, prng.pick([(e.d + 1) % 4, (e.d + 3) % 4]), (cs, d) => wallPiece("sideboard", cs, d, 0.36, blocks(true, false)), false); // a console table
+        if (prng.chance(0.6)) put(2, undefined, (cs, d) => { const [dx2, dy2] = DIRS[d], [qx, qy] = cellsOf(cs); feats.push({ type: "settee", x: qx + dx2 * 0.15, y: qy + dy2 * 0.15, a: Math.atan2(-dy2, -dx2), len: 1.3, ...blocks(true, false) }); });
+        chandelier();
+        break; }
       case "warroom": { // the great map table in the middle, chairs round it; banners, the racks of the commanders' arms, a strongbox of dispatches
         const big = W2 >= 20; onAxis(big ? 1.8 : 1.2, big ? 1.1 : 0.8, (px, py) => { const [w, h] = sz2(big ? 1.8 : 1.2, big ? 1.1 : 0.8); feats.push({ type: "maptable", x: px, y: py, w, h, ...blocks(true, false) }); }, [0, 0.5, -0.5, 1, -1]);
         for (const d of [(far + 1) % 4, (far + 3) % 4]) put(1, d, (cs, dd) => wallPiece("banner", cs, dd, 0.4, blocks(false, false)));
@@ -4882,7 +4913,7 @@ function furnish(map, seed, o = {}) {
   }
   for (const r of rooms) {
     const t = r.shape.type;
-    if (!r.role && r.purpose && r.purpose !== "empty" && furnishPurpose(r)) continue; // furnished for its purpose
+    if ((!r.role || r.purpose === "foyer") && r.purpose && r.purpose !== "empty" && furnishPurpose(r)) continue; // furnished for its purpose
     if (r.role && furnishRole(r)) { if (rng.chance(0.15)) noStones({ type: "rubble", x: r.x + rng.range(0.3, r.w - 0.3), y: r.y + rng.range(0.3, r.h - 0.3), s: rng.f() }); continue; }
     if (r.shape.pool) feats.push({ type: "pool", x: r.x + r.w / 2, y: r.y + r.h / 2, r: r.shape.pool });
     if (r.shape.hole) { /* the solid centre is the feature */ }

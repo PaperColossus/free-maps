@@ -1,7 +1,7 @@
 // Themes: for each theme, 40 maps. Every dry square is reachable from the entrance and back (one-way doors and drops
 // honoured); planned groups come only from the theme's list; plain rooms keep to the theme's shapes; the theme's own
 // room purposes turn up; titles come from its names.
-// A theme that is a building (the manor) must have no passages through rock, no chasm or river, and a front door.
+// A theme that is a building (the manor) must have no passages through rock, no chasm or river, and a front door opening into a foyer.
 // Run: node dungeon-generator/tests/check-themes.js   (needs Playwright with Chromium)
 const { chromium } = require('playwright');
 (async () => {
@@ -23,7 +23,9 @@ const { chromium } = require('playwright');
         if (T.forceLayout === 'shared') { // a building: no passages through rock, no chasm or river, a door to the outside
           if (m.cells.some(c => c === -1)) { r.buildingHalls = (r.buildingHalls || 0) + 1; if (r.examples.length < 3) r.examples.push(o.seed + ' halls'); }
           if ((m.voids || []).length || m.river) { r.buildingWet = (r.buildingWet || 0) + 1; if (r.examples.length < 3) r.examples.push(o.seed + ' void/river'); }
-          if (!(m.exits || []).some(e => e.outer && e.main)) { r.noFrontDoor = (r.noFrontDoor || 0) + 1; if (r.examples.length < 3) r.examples.push(o.seed + ' no front door'); } }
+          const fd = (m.exits || []).find(e => e.outer && e.main);
+          if (!fd) { r.noFrontDoor = (r.noFrontDoor || 0) + 1; if (r.examples.length < 3) r.examples.push(o.seed + ' no front door'); }
+          else if ((m.rooms.find(q => q.id === fd.room) || {}).purpose !== 'foyer') { r.noFoyer = (r.noFoyer || 0) + 1; if (r.examples.length < 3) r.examples.push(o.seed + ' front door not into a foyer'); } }
       }
       for (const pp of T.purposes || []) if (!r.purposes[pp]) r.missingPurposes.push(pp);
     }
