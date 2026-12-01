@@ -563,3 +563,21 @@ mirrored room's number mirrors its twin's. Where no spot is wholly clear, the on
 chamber's "+15 ft" goes just below its number. This frees dining tables, summoning circles and the like to take the
 middle of the room, where before the number had to be moved aside for them.
 
+## Each piece decides how it was left, as it is placed
+
+When the furnishings are done (the end of `furnish`), every piece gets its own seed, and every loose piece decides
+whether it stands square or a little turned: about half square, the rest turned a few degrees (free-standing pieces up
+to about 7-11 degrees, tables less, pieces against a wall at most about 3; round things like barrels, pots and sacks any
+way round). Drawing only reads what was decided: how a table's chairs are drawn up, the state of a bed, the spines on a
+bookcase, the coins in an open chest all come from the piece's own seed, not from where it stands, so two like pieces
+are never drawn alike. A seed still gives the same map every time. In a symmetric map a mirrored room's pieces turn the
+mirror way.
+
+## Manor house: a building, not a dungeon
+
+A manor's rooms always share walls (whatever the layout setting): no halls or tunnels through rock. Where the plan would
+need one to join every room, it is laid out again (the same way each time for a seed) until none is needed. Its way in
+is a front door (double where the wall allows) in an outer wall of the entrance room, with open ground straight out to
+the map's edge; extra entrances are side doors the same way ("Door to the outside" in the key). No river, chasm or
+flooded room runs through a house. `check-themes.js` checks all three.
+

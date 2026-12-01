@@ -816,7 +816,7 @@ function buildGeometry(map) {
   // anything within rad of (x, y) on water, a void, or a crossing or span?
   map.wetNear = (x, y, rad) => (!!map.river || !!map.voids) && [[0, 0], [rad, 0], [-rad, 0], [0, rad], [0, -rad], [rad * 0.7, rad * 0.7], [-rad * 0.7, rad * 0.7], [rad * 0.7, -rad * 0.7], [-rad * 0.7, -rad * 0.7]]
     .some(([a, b]) => { const px = x + a, py = y + b; return (map.river && (inPoly(map.river.poly, px, py) || map.onCrossing(px, py))) || voidCell(px, py) > 0 || inVoidPoly(px, py); });
-  for (const e of map.exits || []) { // carry exit passages past the edge so they open off the map (both rows of a wide one)
+  for (const e of map.exits || []) { if (e.outer) continue; // carry exit passages past the edge so they open off the map (both rows of a wide one)
     const [dx, dy] = DIRS[e.d], [wx, wy] = e.wide || [0, 0], x0 = e.x + Math.min(0, dx) * 3 + Math.min(0, wx), y0 = e.y + Math.min(0, dy) * 3 + Math.min(0, wy), ww = 1 + Math.abs(wx) + Math.abs(dx) * 3, hh = 1 + Math.abs(wy) + Math.abs(dy) * 3;
     polys.push(orient([[x0, y0], [x0 + ww, y0], [x0 + ww, y0 + hh], [x0, y0 + hh]]));
   }
@@ -1354,7 +1354,7 @@ THEMES.fortress = { name: "Fortress", rectBias: 0.85, shapes: { chamfer: 3, hex:
   names: { place: ["Fortress", "Citadel", "Bastion", "Stronghold", "Garrison", "Redoubt", "Watchfort"], adj: ["Iron", "Grey", "Broken", "Watchful", "Northern", "Black", "Stormwatch", "Last", "Sundered"], noun: ["the Marches", "the Wolf Banner", "the King's Peace", "Lord Halvard", "the Seventh Legion", "the Border Wardens"] },
   zoneNoun: ["Ward", "Barracks", "Bailey", "Keep", "Bastion"] };
 // A manor house: parlours by the fire, a dining room and its sideboard, bedchambers, a library, the wine cellar, a picture gallery.
-THEMES.manor = { name: "Manor house", rectBias: 0.9, shapes: { roundrect: 1, chamfer: 1, apse: 1, ell: 1 }, bunks: 0.1, columns: 0.25,
+THEMES.manor = { name: "Manor house", forceLayout: "shared", frontDoor: true, dryFloors: true, rectBias: 0.9, shapes: { roundrect: 1, chamfer: 1, apse: 1, ell: 1 }, bunks: 0.1, columns: 0.25, floodBoost: 0,
   clusters: { suite: 5, courtyard: 2, library: 3, hub: 1 },
   doors: [["door", 0.68], ["arch", 0.15], ["locked", 0.09], ["secret", 0.08]],
   purposes: ["parlour", "dining", "kitchen", "library", "bedchamber", "portraits", "winecellar", "bedchamber", "study", "storeroom", "quarters", "parlour"], filler: ["quarters", "bedchamber", "storeroom", "parlour"],
@@ -1380,15 +1380,20 @@ function generate(o) {
     if (T.elevationUp && o.elevation === "some") o.elevation = "lots";
     if (T.forceShapes) o.shapes = T.forceShapes;
     if (T.layout && o.layout === "shared") o.layout = T.layout;
+    if (T.forceLayout) o.layout = T.forceLayout; // a building of rooms (a manor): rooms share walls, never a passage through rock
     if (T.hallShape) o.hallShape = T.hallShape;
     if (T.hallLonger) { o.hallMin = (o.hallMin || 2) + T.hallLonger; o.hallMax = (o.hallMax || 6) + T.hallLonger; }
     if (T.clustersOff) o.clusters = 0;
     if (T.riverMin && (!o.river || o.river === "none")) o.river = T.riverMin;
+    if (T.dryFloors) { o.river = "none"; o.chasms = "none"; } // a house: no river through it, no chasm across a room
     if (T.ruinMin) o.ruin = Math.max(o.ruin || 0, T.ruinMin);
   }
   const level = Math.max(1, Math.min(9, +o.level || 1));
   if (level > 1 && !o.baseSeed) o = { ...o, baseSeed: o.seed, seed: o.seed + "/level" + level };
-  const map = generateLevel(o);
+  let map = generateLevel(o);
+  if (T.forceLayout === "shared") for (let k = 2; k <= 8; k++) { // a building has no passages through rock: lay it out again (the same way every time) until none is needed
+    const halls = (m) => { const ex = new Set((m.exits || []).flatMap(e => e.cells || [])); let n = 0; for (let i = 0; i < m.cells.length; i++) if (m.cells[i] === -1 && !ex.has(i)) n++; return n; };
+    if (!halls(map)) break; const m2 = generateLevel({ ...o, seed: o.seed + "#" + k }); if (halls(m2) < halls(map)) map = m2; }
   map.level = level; map.levelName = "Level " + level; map.theme = o.theme || "classic";
   map.title = dungeonName(o.baseSeed || o.seed, T);
   if (!o.noLinks) linkLevels(map, o);
@@ -3194,7 +3199,7 @@ function addVoids(map, o, firstId, axC) {
   }
   // ---- flooded halls: water within a walkway a square wide round the walls ----
   for (const r of rng.shuffle(rooms.filter(r => okRoom(r) && ["rect", "roundrect"].includes(r.shape.type) && r.w >= 5 && r.h >= 5 && !voids.some(v => v.room === r.id)))) {
-    if (!rng.chance(Math.min(0.7, (o.water || 0) * 0.25 * (THEME.floodBoost || 1)))) continue;
+    if (!rng.chance(Math.min(0.7, (o.water || 0) * 0.25 * (THEME.floodBoost === undefined ? 1 : THEME.floodBoost)))) continue;
     const x0 = r.x + 1, y0 = r.y + 1, x1 = r.x + r.w - 1, y1 = r.y + r.h - 1, mask = new Uint8Array(W * H);
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (cells[y * W + x] === r.id) mask[y * W + x] = 1;
     const spans = [];
@@ -3717,7 +3722,8 @@ function addEntrances(map, o, firstId) {
   const want = (o.entrances || 1) - 1;
   const rng = RNG(o.seed + "|entrances");
   const adit = THEME.tunnels === "mine"; // a mine is entered by an adit driven in from the hillside, not a stair
-  if (want <= 0 && !adit) return;
+  const front = !!THEME.frontDoor; // a building (a manor) is entered by doors in its outer walls
+  if (want <= 0 && !adit && !front) return;
   const { W, H, cells, rooms } = map;
   const at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
   const first = rooms.find(r => r.id === firstId) || rooms[0];
@@ -3779,6 +3785,24 @@ function addEntrances(map, o, firstId) {
         const onEdge = nx === 0 || ny === 0 || nx === W - 1 || ny === H - 1; if (at(nx, ny) !== 0 || (!onEdge && !solid(nx, ny))) continue;
         const nk = (ny * W + nx) * 4 + d, nc = c + 1 + (d === h ? 0 : 3); if (nc < (dist.has(nk) ? dist.get(nk) : Infinity)) { dist.set(nk, nc); prev.set(nk, k); q.push([nc, nk]); } } }
     return null; };
+  // A door in an outer wall: from square (x, y) of r through side d, with open ground straight out to the map's edge
+  // (not into a yard enclosed by the building's wings). The exit is recorded two squares out, where its arrow goes.
+  const outerDoor = (r, kinds) => { let best = null;
+    for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d], tx = Math.abs(dy), ty = Math.abs(dx);
+      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) { if (at(x, y) !== r.id || at(x + dx, y + dy) !== 0 || !doorOK(r, x, y, d)) continue;
+        let ok = true, n = 0; for (let k = 1; ok; k++) { const px = x + dx * k, py = y + dy * k; if (px < 0 || py < 0 || px >= W || py >= H) break; if (at(px, py) !== 0 || (k <= 2 && (at(px + tx, py + ty) !== 0 || at(px - tx, py - ty) !== 0))) ok = false; n++; }
+        if (!ok || n < 2) continue; const sc = n + rng.f() * 2; // the nearer the edge the better: the front of the house
+        if (!best || sc < best.sc) best = { x, y, d, sc }; } }
+    if (!best) return false; const { x, y, d } = best, [dx, dy] = DIRS[d], key = d % 2 === 0 ? "v" + (dx > 0 ? x + 1 : x) + "," + y : "h" + x + "," + (dy > 0 ? y + 1 : y);
+    if (!doorKeys.has(key)) map.doors.push(d % 2 === 0 ? { o: "v", x: dx > 0 ? x + 1 : x, y, type: rng.pick(kinds) } : { o: "h", x, y: dy > 0 ? y + 1 : y, type: rng.pick(kinds) });
+    map.exits.push({ x: x + dx * 2, y: y + dy * 2, d, room: r.id, outer: true, cells: [], main: kinds.includes("double") }); return true; };
+  if (front) { // the front door (double doors where the wall allows), in the entrance hall or the nearest room on an outer wall
+    for (const r of [first].concat(rooms.filter(q => q !== first && !PRIVATE_ROLES.has(q.role)).sort((p, q) => p.depth - q.depth || p.num - q.num)))
+      if (outerDoor(r, ["double", "double", "door"])) { map.entryRoom = r.id; used.add(r.id); break; }
+    for (const r of order) { if (map.exits.filter(e => !e.main).length >= want) break; // side doors: the kitchen door, the garden door
+      if (used.has(r.id) || [...used].some(u => { const q = rooms.find(z => z.id === u); return Math.hypot(q.x - r.x, q.y - r.y) < 6; })) continue;
+      if (outerDoor(r, ["door", "door", "locked"])) used.add(r.id); }
+    return; }
   if (adit) { // the entrance chamber, or failing that (boxed in by the rest) the nearest chamber that can reach daylight
     for (const r of [first].concat(rooms.filter(q => q !== first && !PRIVATE_ROLES.has(q.role)).sort((p, q) => p.depth - q.depth || p.num - q.num))) {
       const route = (rng.chance(0.6) && edgeRoute(r, true)) || edgeRoute(r, false) || bentRoute(r);
@@ -3808,7 +3832,7 @@ function mirrorDecor(map, axC) {
     const r = byId.get(at(f.x, f.y));
     if (r && r.mirror && r.twin) continue;
     const mD = d => d === 0 ? 2 : d === 2 ? 0 : d;
-    const mf = () => { const m = { ...f, x: mxp(f.x), head: f.head === 0 ? 2 : f.head === 2 ? 0 : f.head }; if (f.d !== undefined) m.d = mD(f.d); return m; };
+    const mf = () => { const m = { ...f, x: mxp(f.x), head: f.head === 0 ? 2 : f.head === 2 ? 0 : f.head }; if (f.d !== undefined) m.d = mD(f.d); if (f.rot) m.rot = -f.rot; if (f.a !== undefined) m.a = Math.PI - f.a; return m; };
     if (r && r.primary && r.twin) { out.push(f, mf()); continue; }
     if (!r || r.axis) { if (f.x > mid + 0.02) out.push(f, mf()); else if (f.x >= mid - 0.02) out.push(f); continue; }
     out.push(f);
@@ -4933,6 +4957,15 @@ function furnish(map, seed, o = {}) {
   for (let i = 0; i < cells.length; i++) if (cells[i] === -1 && rng.chance(0.04)) {
     noStones({ type: "rubble", x: (i % W) + rng.range(0.2, 0.8), y: Math.floor(i / W) + rng.range(0.2, 0.8), s: rng.f() });
   }
+  // Each piece decides here, as it is added, how it was left: its own seed for the details drawn on it (how the chairs
+  // are drawn up, the state of a bed, what stands on a shelf) and, for loose pieces, whether it stands square or a
+  // little turned. About half stand square; free-standing pieces turn further than those set against a wall.
+  const lr = RNG(seed + "|lay"), TURN = { chest: 0.12, crate: 0.16, sack: 3.1, pot: 3.1, squaretable: 0.2, roundtable: 3.1, stool: 0.4, lowtable: 0.18, nightstand: 0.12,
+    writingtable: 0.08, maptable: 0.06, table: 0.035, anvil: 0.15, slab: 0.05, cauldron: 3.1, barrel: 3.1, coatrack: 3.1, lantern: 0.3, candelabra: 0.4, armourstand: 0.3, target: 0.2, telescope: 0, dummy: 0 };
+  for (const f of feats) { if (f.seed === undefined) f.seed = lr.int(0, 1e9);
+    const t = TURN[f.type]; if (t === undefined || f.rot !== undefined || f.top) continue;
+    const wall = f.d !== undefined || f.head !== undefined, square = lr.chance(wall ? 0.6 : 0.45);
+    f.rot = square ? 0 : lr.range(-1, 1) * (wall ? Math.min(t, 0.06) : t); }
   const footprint = { column: 0.22, statue: 0.45, well: 0.4, bust: 0.17, rubble: 0.2, key: 0.3, pool: 0, brazier: 0.22 };
   return map.river || map.voids ? feats.filter(f => f.type === "stairs" || !map.wetNear(f.x, f.y, f.type === "pool" ? f.r + 0.2 : f.w ? Math.max(f.w, f.h) / 2 : footprint[f.type] || 0.3)) : feats;
 }
@@ -5318,7 +5351,8 @@ function legendFor(map, st) {
   if (has("breach")) add("breach", "Collapsed wall (a way through)");
   if (has("cavein")) add("cavein", "Collapsed passage (dig through or go round)");
   if (has("drop")) add("drop", "Drop (jump down, no way back up)");
-  if ((map.exits || []).length) add("exit", "Passage on");
+  if ((map.exits || []).some(e => !e.outer)) add("exit", "Passage on");
+  if ((map.exits || []).some(e => e.outer)) add("exit", "Door to the outside");
   if (st.levelLinks && map.features.some(f => f.to && f.to.level > 0)) add("link", "L2\u00b77: leads to Level 2, room 7");
   return items;
 }
@@ -6015,7 +6049,7 @@ function renderMap(canvas, map, st, S) {
       drawChair(x + nx * (tuck + (askew ? 0.06 : 0)) + jr.range(-0.03, 0.03), y + ny * (tuck + (askew ? 0.06 : 0)) + jr.range(-0.03, 0.03), a + (askew ? jr.range(0.4, 0.8) * (jr.chance(0.5) ? 1 : -1) : jr.range(-0.16, 0.16)), style); };
     const chairStyle = jr => jr.pick(["chair", "chair", "chair", "stool", "plain", "armchair"]);
     const tableChairs = f => { // a long table: chairs down both long sides, now and then a carver at an end
-      const jr = RNG(map.seed + "|chairs|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), style = chairStyle(jr), long = f.w >= f.h, ln = long ? f.w : f.h, wd = long ? f.h : f.w;
+      const jr = pieceRng(f, "chairs"), style = chairStyle(jr), long = f.w >= f.h, ln = long ? f.w : f.h, wd = long ? f.h : f.w;
       const nc = Math.max(1, Math.min(12, Math.round(ln / 0.5))), off = wd / 2 + 0.17; // a place every 2.5 ft
       for (let k = 0; k < nc; k++) { const tt = nc === 1 ? 0.5 : nc === 2 ? 0.3 + 0.4 * k : (k + 0.5) / nc, along = -ln / 2 + ln * tt;
         for (const s2 of [-1, 1]) { const px = long ? f.x + along : f.x + s2 * off, py = long ? f.y + s2 * off : f.y + along; seat(jr, px, py, long ? (s2 < 0 ? Math.PI / 2 : -Math.PI / 2) : (s2 < 0 ? 0 : Math.PI), long ? 0 : s2, long ? s2 : 0, style); } }
@@ -6025,7 +6059,7 @@ function renderMap(canvas, map, st, S) {
        pushed askew, creased, the pillow knocked crooked) or "stripped" (the bare ticking of the mattress, the blanket
        folded at the foot, the pillow gone or tossed down). f.state picks one; otherwise the bed's own seed does. */
     const drawBed = f => {
-      const jr = RNG(map.seed + "|bed|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), [hx, hy] = DIRS[f.head === undefined ? 3 : f.head];
+      const jr = pieceRng(f, "bed"), [hx, hy] = DIRS[f.head === undefined ? 3 : f.head];
       const state = f.state || jr.pick(["made", "made", "turned", "unmade", "unmade", "stripped"]);
       const L = (hx ? f.w : f.h) * S, B = (hx ? f.h : f.w) * S, pz = S * 0.24, top = L / 2 - pz - S * 0.03, thin = Math.max(0.6, S * 0.016), lw = Math.max(0.8, S * 0.024);
       const sheet = pal.floor, blanket = mixHex(pal.floorAlt, pal.wallFill, 0.3), under = mixHex(pal.floor, pal.floorAlt, 0.5);
@@ -6066,7 +6100,10 @@ function renderMap(canvas, map, st, S) {
       ctx.restore();
       ctx.save(); ctx.translate(f.x * S, f.y * S); ctx.rotate(Math.atan2(hy, hx)); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035);
       ctx.strokeRect(-L / 2, -B / 2, L, B); ctx.lineWidth = Math.max(1.5, S * 0.06); ctx.beginPath(); ctx.moveTo(L / 2, -B / 2); ctx.lineTo(L / 2, B / 2); ctx.stroke(); ctx.restore(); }; // the frame, a headboard
-    const drawFeature = f => {
+    const pieceRng = (f, tag) => RNG(map.seed + "|" + tag + "|" + (f.seed !== undefined ? f.seed : f.x.toFixed(2) + "," + f.y.toFixed(2))); // a piece's own stream
+    const TURNS_ITSELF = new Set(["crate", "rug"]); // these handle f.rot in their own drawing
+    const drawFeature = f => { if (f.rot && !TURNS_ITSELF.has(f.type)) { ctx.save(); ctx.translate(f.x * S, f.y * S); ctx.rotate(f.rot); ctx.translate(-f.x * S, -f.y * S); drawPiece(f); ctx.restore(); } else drawPiece(f); };
+    const drawPiece = f => {
       if (f.type === "column" && f.natural) { // a natural column where stalactite met stalagmite: lumpy, with rings
         const jr = RNG(map.seed + "|ncol|" + f.x.toFixed(2)); ctx.beginPath(); for (let k = 0; k <= 14; k++) { const a = k / 14 * Math.PI * 2, rr2 = f.r * jr.range(0.85, 1.1); k ? ctx.lineTo((f.x + Math.cos(a) * rr2) * S, (f.y + Math.sin(a) * rr2) * S) : ctx.moveTo((f.x + Math.cos(a) * rr2) * S, (f.y + Math.sin(a) * rr2) * S); } ctx.closePath();
         ctx.fillStyle = mixHex(pal.wallFill, pal.floor, 0.25); ctx.fill(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.stroke();
@@ -6119,7 +6156,7 @@ function renderMap(canvas, map, st, S) {
               if (k === "iron") { ctx.fillStyle = pal.ink; for (const t of [0.22, 0.78]) for (const e of [0.2, 0.8]) { const [a1, b1, a2, b2] = across(t); ctx.beginPath(); ctx.arc(a1 + (a2 - a1) * e, b1 + (b2 - b1) * e, S * 0.025, 0, Math.PI * 2); ctx.fill(); } }
               else { ctx.beginPath(); for (const s2 of [-1, 1]) { const cx2 = long ? x0 + w / 2 + s2 * w / 2 : x0 + w / 2, cy2 = long ? y0 + h / 2 : y0 + h / 2 + s2 * h / 2; ctx.moveTo(cx2 + (long ? 0 : -S * 0.08), cy2 + (long ? -S * 0.08 : 0)); ctx.lineTo(cx2 + (long ? s2 * S * 0.06 : -S * 0.08), cy2 + (long ? -S * 0.08 : s2 * S * 0.06)); ctx.lineTo(cx2 + (long ? s2 * S * 0.06 : S * 0.08), cy2 + (long ? S * 0.08 : s2 * S * 0.06)); ctx.lineTo(cx2 + (long ? 0 : S * 0.08), cy2 + (long ? S * 0.08 : 0)); } ctx.stroke(); } }
             if (k === "open") { const i = S * 0.07; ctx.fillStyle = pal.ink; ctx.globalAlpha = 0.55; ctx.fillRect(x0 + i, y0 + i, w - 2 * i, h - 2 * i); ctx.globalAlpha = 1;
-              const jr = RNG(map.seed + "|coins|" + f.x.toFixed(2) + "," + f.y.toFixed(2)); ctx.fillStyle = mixHex(pal.floorAlt, "#d4a72c", 0.55); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.5, S * 0.012);
+              const jr = pieceRng(f, "coins"); ctx.fillStyle = mixHex(pal.floorAlt, "#d4a72c", 0.55); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.5, S * 0.012);
               for (let c2 = 0; c2 < 9; c2++) { const cx2 = x0 + i + jr.range(0.12, 0.88) * (w - 2 * i), cy2 = y0 + i + jr.range(0.15, 0.85) * (h - 2 * i); ctx.beginPath(); ctx.arc(cx2, cy2, S * 0.045, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
               ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.beginPath(); const [bx, by] = f.d !== undefined ? DIRS[f.d] : [0, -1]; // the lid stands up along the back
               if (bx) { const lx = bx > 0 ? x0 + w - i * 0.5 : x0 + i * 0.5; ctx.moveTo(lx, y0); ctx.lineTo(lx, y0 + h); } else { const ly = by > 0 ? y0 + h - i * 0.5 : y0 + i * 0.5; ctx.moveTo(x0, ly); ctx.lineTo(x0 + w, ly); } ctx.stroke(); }
@@ -6148,7 +6185,7 @@ function renderMap(canvas, map, st, S) {
           ctx.moveTo(tx - dx * S * 0.16 + px2 * S * 0.28, ty - dy * S * 0.16 + py2 * S * 0.28); ctx.lineTo(tx, ty); ctx.lineTo(tx - dx * S * 0.16 - px2 * S * 0.28, ty - dy * S * 0.16 - py2 * S * 0.28); }
         ctx.stroke(); ctx.lineCap = "butt"; ctx.lineJoin = "miter";
       } else if (f.type === "pit") { // an open drop to the level below: dark, with a rough rim
-        const jr = RNG(map.seed + "|pit|" + f.x + "," + f.y), pp = new Path2D();
+        const jr = pieceRng(f, "pit"), pp = new Path2D();
         for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2, rr2 = f.round ? 0.42 + jr.range(-0.05, 0.05) : 0.4 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) * (0.95 + jr.range(-0.04, 0.04));
           const rad = f.round ? rr2 : Math.min(rr2, 0.52); const px = (f.x + Math.cos(a) * rad) * S, py = (f.y + Math.sin(a) * rad) * S; k ? pp.lineTo(px, py) : pp.moveTo(px, py); }
         pp.closePath();
@@ -6177,7 +6214,7 @@ function renderMap(canvas, map, st, S) {
       } else if (f.type === "pot" || f.type === "shards") { // pots from above: the belly, the rim, the dark mouth (or a lid); urns and amphorae have handles
         const x = f.x * S, y = f.y * S, r = f.r * S, lw = Math.max(0.8, S * 0.03);
         ctx.strokeStyle = pal.ink; ctx.fillStyle = pal.floorAlt; ctx.lineWidth = lw;
-        if (f.type === "shards") { const jr = RNG(map.seed + "|shards|" + f.x.toFixed(2) + "," + f.y.toFixed(2)); // a pot broken on the floor
+        if (f.type === "shards") { const jr = pieceRng(f, "shards"); // a pot broken on the floor
           for (let k = 0; k < 5; k++) { const a = jr.range(0, Math.PI * 2), d = jr.range(0.2, 1) * r, sx = x + Math.cos(a) * d, sy = y + Math.sin(a) * d, s2 = r * jr.range(0.25, 0.45), b = jr.range(0, Math.PI * 2);
             ctx.beginPath(); ctx.moveTo(sx + Math.cos(b) * s2, sy + Math.sin(b) * s2); ctx.lineTo(sx + Math.cos(b + 2.2) * s2 * 0.7, sy + Math.sin(b + 2.2) * s2 * 0.7); ctx.lineTo(sx + Math.cos(b + 4) * s2 * 0.8, sy + Math.sin(b + 4) * s2 * 0.8); ctx.closePath(); ctx.fill(); ctx.stroke(); }
         } else {
@@ -6237,11 +6274,11 @@ function renderMap(canvas, map, st, S) {
         ctx.lineWidth = Math.max(0.7, S * 0.02); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S * 0.68, 0, Math.PI * 2); ctx.stroke();
         ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, Math.max(0.8, f.r * S * 0.12), 0, Math.PI * 2); ctx.fill();
       } else if (f.type === "sack") { // a sack tied at the neck
-        const jr = RNG(map.seed + "|sack|" + f.x + "," + f.y); ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03);
-        ctx.beginPath(); ctx.ellipse(f.x * S, f.y * S, f.r * S, f.r * S * 0.82, jr.range(0, Math.PI), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        const jr = pieceRng(f, "sack"); ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03);
+        ctx.beginPath(); ctx.ellipse(f.x * S, f.y * S, f.r * S, f.r * S * 0.82, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.beginPath(); ctx.arc(f.x * S, (f.y - f.r * 0.6) * S, f.r * S * 0.22, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       } else if (["nightstand", "bookcase", "armchair", "settee", "lowtable", "screen", "tub", "coatrack", "bunk", "writingtable", "maptable", "dummy", "target", "circle", "telescope"].includes(f.type)) {
-        const jr = RNG(map.seed + "|" + f.type + "|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), lw = Math.max(1, S * 0.032), thin = Math.max(0.6, S * 0.017);
+        const jr = pieceRng(f, f.type), lw = Math.max(1, S * 0.032), thin = Math.max(0.6, S * 0.017);
         ctx.strokeStyle = pal.ink; ctx.lineJoin = "miter"; ctx.lineCap = "round"; ctx.lineWidth = lw;
         const box = (x0, y0, w, h, fill) => { ctx.fillStyle = fill; ctx.fillRect(x0 * S, y0 * S, w * S, h * S); ctx.strokeRect(x0 * S, y0 * S, w * S, h * S); };
         const dot = (x, y, r, fill) => { ctx.beginPath(); ctx.arc(x * S, y * S, r * S, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); ctx.stroke(); };
@@ -6332,7 +6369,7 @@ function renderMap(canvas, map, st, S) {
         ctx.strokeStyle = pal.ink; ctx.lineWidth = lw; ctx.lineJoin = "miter";
         if (f.type === "carpet") { ctx.fillStyle = pal.floorAlt; ctx.fillRect(x0, y0, w, h); ctx.lineWidth = thin; ctx.strokeRect(x0, y0, w, h); const i = S * 0.1; ctx.strokeRect(x0 + i, y0 + i, w - 2 * i, h - 2 * i); }
         else if (f.type === "cupboard") { // a kitchen dresser: plates stood on the rack at the back, jugs and bowls on the counter before it
-          const jr = RNG(map.seed + "|cupboard|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), rd = deep * 0.38;
+          const jr = pieceRng(f, "cupboard"), rd = deep * 0.38;
           poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.stroke();
           ctx.lineWidth = thin; poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, rd), L(-along / 2, rd)]); ctx.fillStyle = pal.wallFill; ctx.fill(); ctx.stroke(); // the rack
           ctx.fillStyle = pal.floor; for (let u = -along / 2 + S * 0.1; u < along / 2 - S * 0.06; u += S * 0.14) { const [px, py] = L(u, rd * 0.5); ctx.beginPath(); ctx.ellipse(px, py, dx ? rd * 0.32 : S * 0.065, dx ? S * 0.065 : rd * 0.32, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); } // plates on edge
@@ -6376,7 +6413,7 @@ function renderMap(canvas, map, st, S) {
           ctx.fillStyle = pal.chasm || pal.ink; ctx.beginPath(); const [cx2, cy2] = L(0, deep * 0.55); ctx.ellipse(cx2, cy2, along * 0.16, deep * 0.22, dx ? Math.PI / 2 : 0, 0, Math.PI * 2); ctx.fill(); }
         else if (f.type === "bench") { // a workbench: no chairs, tools or flasks on its top
           ctx.fillStyle = pal.floorAlt; ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
-          ctx.lineWidth = thin; const long = w >= h, jr = RNG(map.seed + "|bench|" + f.x + "," + f.y);
+          ctx.lineWidth = thin; const long = w >= h, jr = pieceRng(f, "bench");
           if (f.flasks) { ctx.fillStyle = pal.floor; for (let k = 0; k < 4; k++) { const px = long ? x0 + w * (0.15 + k * 0.23) : x0 + w * 0.5 + jr.range(-0.1, 0.1) * S, py = long ? y0 + h * 0.5 + jr.range(-0.1, 0.1) * S : y0 + h * (0.15 + k * 0.23); ctx.beginPath(); ctx.arc(px, py, S * jr.range(0.06, 0.1), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); } }
           else { ctx.beginPath(); for (let k = 0; k < 3; k++) { const t = 0.2 + k * 0.3, px = long ? x0 + w * t : x0 + w * 0.3, py = long ? y0 + h * 0.3 : y0 + h * t; ctx.moveTo(px, py); ctx.lineTo(px + (long ? S * 0.12 : S * 0.3), py + (long ? S * 0.3 : S * 0.12)); } ctx.stroke(); } }
         else if (f.type === "anvil") { // an anvil from above: the face, a horn at one end
@@ -6406,24 +6443,24 @@ function renderMap(canvas, map, st, S) {
         else if (f.type === "candlerack") { poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.lineWidth = thin; ctx.stroke();
           ctx.fillStyle = pal.ink; for (let u = -along / 2 + S * 0.1; u < along / 2 - S * 0.05; u += S * 0.12) { ctx.beginPath(); ctx.arc(...L(u, deep / 2), Math.max(0.8, S * 0.025), 0, Math.PI * 2); ctx.fill(); } }
       } else if (f.type === "stalagmite") { // stalagmites from above: rings narrowing to a tip, in a cluster
-        const jr = RNG(map.seed + "|stal|" + f.x.toFixed(2) + "," + f.y.toFixed(2));
+        const jr = pieceRng(f, "stal");
         for (let k = 0; k < f.n; k++) { const x = (f.x + (k ? jr.range(-0.2, 0.2) : 0)) * S, y = (f.y + (k ? jr.range(-0.2, 0.2) : 0)) * S, rr2 = f.r * (k ? 0.6 : 1) * S;
           ctx.fillStyle = mixHex(pal.wallFill, pal.floor, 0.35); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.beginPath(); ctx.arc(x, y, rr2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
           ctx.lineWidth = Math.max(0.5, S * 0.014); ctx.beginPath(); ctx.arc(x - rr2 * 0.12, y - rr2 * 0.12, rr2 * 0.55, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(x - rr2 * 0.2, y - rr2 * 0.2, Math.max(0.7, rr2 * 0.16), 0, Math.PI * 2); ctx.fill(); }
       } else if (f.type === "crystal") { // a cluster of crystal shards growing from one root
-        const jr = RNG(map.seed + "|crys|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), n = 4 + Math.floor(f.s * 3);
+        const jr = pieceRng(f, "crys"), n = 4 + Math.floor(f.s * 3);
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.7, S * 0.022); ctx.lineJoin = "miter";
         for (let k = 0; k < n; k++) { const a = jr.range(0, Math.PI * 2), len = f.r * jr.range(0.6, 1.1) * S, wd = len * 0.28, cx = f.x * S, cy = f.y * S, ux = Math.cos(a), uy = Math.sin(a);
           ctx.fillStyle = k % 2 ? "#cfe3ee" : "#a9c9dc"; ctx.beginPath(); ctx.moveTo(cx - uy * wd / 2, cy + ux * wd / 2); ctx.lineTo(cx + ux * len * 0.8 - uy * wd / 2, cy + uy * len * 0.8 + ux * wd / 2); ctx.lineTo(cx + ux * len, cy + uy * len);
           ctx.lineTo(cx + ux * len * 0.8 + uy * wd / 2, cy + uy * len * 0.8 - ux * wd / 2); ctx.lineTo(cx + uy * wd / 2, cy - ux * wd / 2); ctx.closePath(); ctx.fill(); ctx.stroke(); }
       } else if (f.type === "fungus") { // a patch of fungus: caps of several sizes, gills on the big ones
-        const jr = RNG(map.seed + "|fung|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), n = 4 + Math.floor(f.s * 4);
+        const jr = pieceRng(f, "fung"), n = 4 + Math.floor(f.s * 4);
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.6, S * 0.02);
         for (let k = 0; k < n; k++) { const a = jr.range(0, Math.PI * 2), d = Math.sqrt(jr.f()) * f.r, x = (f.x + Math.cos(a) * d) * S, y = (f.y + Math.sin(a) * d) * S, rr2 = S * jr.range(0.05, 0.13);
           ctx.fillStyle = k % 3 ? mixHex(pal.floorAlt, "#8a7aa8", 0.35) : mixHex(pal.floorAlt, "#a8946b", 0.4); ctx.beginPath(); ctx.arc(x, y, rr2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
           if (rr2 > S * 0.09) { ctx.beginPath(); for (let g = 0; g < 6; g++) { const b = g / 6 * Math.PI * 2; ctx.moveTo(x + Math.cos(b) * rr2 * 0.25, y + Math.sin(b) * rr2 * 0.25); ctx.lineTo(x + Math.cos(b) * rr2 * 0.85, y + Math.sin(b) * rr2 * 0.85); } ctx.stroke(); } }
       } else if (f.type === "rimstone") { // a rimstone pool: still water held in scalloped stone rims
-        const jr = RNG(map.seed + "|rim|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), pts = [];
+        const jr = pieceRng(f, "rim"), pts = [];
         for (let k = 0; k < 18; k++) { const a = k / 18 * Math.PI * 2, rr2 = f.r * (0.8 + 0.2 * Math.sin(k * 2.7 + f.s * 6)); pts.push([(f.x + Math.cos(a) * rr2) * S, (f.y + Math.sin(a) * rr2 * 0.8) * S]); }
         ctx.beginPath(); pts.forEach(([x, y], k) => { const [nx, ny] = pts[(k + 1) % pts.length]; k ? ctx.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2) : ctx.moveTo((x + nx) / 2, (y + ny) / 2); }); ctx.closePath();
         ctx.fillStyle = pal.water; ctx.fill(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.03); ctx.stroke();
@@ -6432,21 +6469,21 @@ function renderMap(canvas, map, st, S) {
         ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x0, y0, w, h, Math.min(w, h) * 0.4); else ctx.rect(x0, y0, w, h); ctx.fill(); ctx.stroke();
         ctx.lineWidth = Math.max(0.5, S * 0.014); ctx.beginPath(); if (w > h) { ctx.moveTo(x0 + w * 0.3, y0); ctx.lineTo(x0 + w * 0.3, y0 + h); } else { ctx.moveTo(x0, y0 + h * 0.3); ctx.lineTo(x0 + w, y0 + h * 0.3); } ctx.stroke();
       } else if (f.type === "nest") { // a nest of sticks and bones in rough rings, eggs in the hollow
-        const jr = RNG(map.seed + "|nest|" + f.x.toFixed(2) + "," + f.y.toFixed(2)); ctx.fillStyle = mixHex(pal.floorAlt, pal.wallFill, 0.4); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.fill();
+        const jr = pieceRng(f, "nest"); ctx.fillStyle = mixHex(pal.floorAlt, pal.wallFill, 0.4); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = pal.ink; ctx.lineCap = "round"; ctx.lineWidth = Math.max(0.6, S * 0.02); ctx.beginPath();
         for (let k = 0; k < Math.round(f.r * 60); k++) { const a = jr.range(0, Math.PI * 2), d = f.r * jr.range(0.55, 1), l = f.r * jr.range(0.2, 0.45), b = a + Math.PI / 2 + jr.range(-0.5, 0.5);
           const x = f.x + Math.cos(a) * d, y = f.y + Math.sin(a) * d; ctx.moveTo((x - Math.cos(b) * l / 2) * S, (y - Math.sin(b) * l / 2) * S); ctx.lineTo((x + Math.cos(b) * l / 2) * S, (y + Math.sin(b) * l / 2) * S); }
         ctx.stroke(); ctx.fillStyle = pal.floor; ctx.lineWidth = Math.max(0.6, S * 0.018);
         for (let k = 0; k < f.eggs; k++) { const a = k / Math.max(1, f.eggs) * Math.PI * 2 + f.s * 6, d = f.r * 0.22; ctx.beginPath(); ctx.ellipse((f.x + Math.cos(a) * d) * S, (f.y + Math.sin(a) * d) * S, f.r * 0.17 * S, f.r * 0.13 * S, a, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
       } else if (f.type === "bones") { // a heap of bones: a skull or two among long bones
-        const jr = RNG(map.seed + "|bone|" + f.x.toFixed(2) + "," + f.y.toFixed(2)); ctx.strokeStyle = pal.ink; ctx.fillStyle = pal.floor; ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.lineCap = "round";
+        const jr = pieceRng(f, "bone"); ctx.strokeStyle = pal.ink; ctx.fillStyle = pal.floor; ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.lineCap = "round";
         for (let k = 0; k < 7; k++) { const a = jr.range(0, Math.PI), d = jr.range(0, f.r * 0.7), b = jr.range(0, Math.PI * 2), x = (f.x + Math.cos(b) * d) * S, y = (f.y + Math.sin(b) * d) * S, l = S * jr.range(0.12, 0.22);
           ctx.lineWidth = Math.max(1.2, S * 0.045); ctx.strokeStyle = pal.ink; ctx.beginPath(); ctx.moveTo(x - Math.cos(a) * l, y - Math.sin(a) * l); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); ctx.stroke();
           ctx.lineWidth = Math.max(0.6, S * 0.022); ctx.strokeStyle = pal.floor; ctx.stroke(); ctx.strokeStyle = pal.ink; }
         for (let k = 0; k < 1 + Math.floor(f.s * 2); k++) { const x = (f.x + jr.range(-0.15, 0.15)) * S, y = (f.y + jr.range(-0.15, 0.15)) * S, rr2 = S * 0.09; ctx.lineWidth = Math.max(0.6, S * 0.02); ctx.beginPath(); ctx.arc(x, y, rr2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
           ctx.fillStyle = pal.ink; for (const s2 of [-1, 1]) { ctx.beginPath(); ctx.arc(x + s2 * rr2 * 0.38, y, rr2 * 0.22, 0, Math.PI * 2); ctx.fill(); } ctx.fillStyle = pal.floor; }
       } else if (f.type === "hoard") { // a heap of coins and plunder
-        const jr = RNG(map.seed + "|hoard|" + f.x.toFixed(2) + "," + f.y.toFixed(2)); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.5, S * 0.014);
+        const jr = pieceRng(f, "hoard"); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.5, S * 0.014);
         for (let k = 0; k < 40; k++) { const a = jr.range(0, Math.PI * 2), d = Math.sqrt(jr.f()) * f.r; ctx.fillStyle = jr.chance(0.7) ? "#e3c36a" : "#c9a24a"; ctx.beginPath(); ctx.arc((f.x + Math.cos(a) * d) * S, (f.y + Math.sin(a) * d) * S, S * 0.045, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
         ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(0.8, S * 0.025); const cx = (f.x + 0.08) * S, cy = (f.y - 0.06) * S; ctx.fillRect(cx - S * 0.13, cy - S * 0.09, S * 0.26, S * 0.18); ctx.strokeRect(cx - S * 0.13, cy - S * 0.09, S * 0.26, S * 0.18);
       } else if (f.type === "claws") { // claw marks gouged in the floor
@@ -6456,12 +6493,12 @@ function renderMap(canvas, map, st, S) {
         ctx.stroke();
       } else if (f.type === "roundtable") { // a round table, chairs set round it
         ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035);
-        const n = f.chairs || 4, jr = RNG(map.seed + "|chairs|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), style = chairStyle(jr), turn = jr.range(0, Math.PI * 2);
+        const n = f.chairs || 4, jr = pieceRng(f, "chairs"), style = chairStyle(jr), turn = jr.range(0, Math.PI * 2);
         for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + turn + jr.range(-0.2, 0.2), d0 = f.r + 0.17; seat(jr, f.x + Math.cos(a) * d0, f.y + Math.sin(a) * d0, a + Math.PI, Math.cos(a), Math.sin(a), style); }
         ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S * 0.7, 0, Math.PI * 2); ctx.stroke();
       } else if (f.type === "squaretable") { // a square table, a chair on each side
-        const h2 = f.w / 2, jr = RNG(map.seed + "|chairs|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), style = chairStyle(jr);
+        const h2 = f.w / 2, jr = pieceRng(f, "chairs"), style = chairStyle(jr);
         for (const [dx, dy] of DIRS) seat(jr, f.x + dx * (h2 + 0.17), f.y + dy * (h2 + 0.17), Math.atan2(-dy, -dx), dx, dy, style);
         ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(1, S * 0.035); ctx.fillRect((f.x - h2) * S, (f.y - h2) * S, f.w * S, f.w * S); ctx.strokeRect((f.x - h2) * S, (f.y - h2) * S, f.w * S, f.w * S);
       } else if (f.type === "bench" || f.type === "pew") { // a bench; a pew has its back on the side away from what it faces
@@ -6474,7 +6511,7 @@ function renderMap(canvas, map, st, S) {
       } else if (f.type === "desk") { // a writing desk against the wall: a sheet and an inkwell on it, the chair before it
         const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, [dx, dy] = DIRS[f.d], c = S * 0.2; ctx.strokeStyle = pal.ink;
         const chx = f.x - dx * (Math.abs(dx) * f.w / 2 + 0.2), chy = f.y - dy * (Math.abs(dy) * f.h / 2 + 0.2);
-        { const jr = RNG(map.seed + "|chairs|" + f.x.toFixed(2) + "," + f.y.toFixed(2)); seat(jr, chx, chy, Math.atan2(dy, dx), -dx, -dy, jr.pick(["chair", "chair", "armchair", "stool"])); } // its chair, drawn up or pushed back
+        { const jr = pieceRng(f, "chairs"); seat(jr, chx, chy, Math.atan2(dy, dx), -dx, -dy, jr.pick(["chair", "chair", "armchair", "stool"])); } // its chair, drawn up or pushed back
         ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(1, S * 0.035); ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
         ctx.fillStyle = pal.floor; ctx.lineWidth = Math.max(0.6, S * 0.015); ctx.fillRect(f.x * S - S * 0.14, f.y * S - S * 0.1, S * 0.2, S * 0.2); ctx.strokeRect(f.x * S - S * 0.14, f.y * S - S * 0.1, S * 0.2, S * 0.2);
         ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(f.x * S + S * 0.17, f.y * S - S * 0.04, Math.max(1, S * 0.035), 0, Math.PI * 2); ctx.fill();
@@ -6488,7 +6525,7 @@ function renderMap(canvas, map, st, S) {
         ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.fillStyle = pal.ink; for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2 - Math.PI / 2, rr2 = k ? S * 0.1 : 0; ctx.beginPath(); ctx.arc(f.x * S + Math.cos(a) * rr2 * (k ? 1 : 0), f.y * S + Math.sin(a) * rr2 * (k ? 1 : 0), Math.max(0.8, S * 0.03), 0, Math.PI * 2); ctx.fill(); }
       } else if (f.type === "firepit") { // a ring of stones, embers, a flame
-        const jr = RNG(map.seed + "|fire|" + f.x + "," + f.y); ctx.fillStyle = pal.chasm || pal.ink; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.3, 0, Math.PI * 2); ctx.fill();
+        const jr = pieceRng(f, "fire"); ctx.fillStyle = pal.chasm || pal.ink; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.3, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.7, S * 0.02); for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2; ctx.fillStyle = pal.floorAlt; ctx.beginPath(); ctx.ellipse((f.x + Math.cos(a) * 0.34) * S, (f.y + Math.sin(a) * 0.34) * S, S * jr.range(0.07, 0.1), S * 0.065, a, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
         ctx.strokeStyle = pal.floor; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.beginPath(); for (let k = -1; k <= 1; k++) { ctx.moveTo((f.x + k * 0.08) * S, (f.y + 0.12) * S); ctx.quadraticCurveTo((f.x + k * 0.08 - 0.08) * S, f.y * S, (f.x + k * 0.05) * S, (f.y - 0.14) * S); } ctx.stroke();
       } else if (f.type === "rug") { // a rug: a border, a pattern, fringes at the ends; turned a little as it was laid (f.rot)
@@ -6507,9 +6544,9 @@ function renderMap(canvas, map, st, S) {
         const w = (f.horiz ? 0.62 : 0.42) * S, h = (f.horiz ? 0.42 : 0.62) * S, x0 = f.x * S - w / 2, y0 = f.y * S - h / 2;
         ctx.fillStyle = pal.ink; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) ctx.fillRect(x0 + a * w - (f.horiz ? S * 0.04 : S * 0.05) + (a ? -S * 0.08 : S * 0.08) * (f.horiz ? 1 : 0), y0 + b * h - (f.horiz ? S * 0.05 : S * 0.04) + (b ? -S * 0.08 : S * 0.08) * (f.horiz ? 0 : 1), S * 0.08, S * 0.08);
         ctx.fillStyle = pal.wallFill; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
-        const jr = RNG(map.seed + "|cart|" + f.x + "," + f.y); ctx.fillStyle = mixHex(pal.wallFill, pal.ink, 0.45); for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.arc(x0 + jr.range(0.2, 0.8) * w, y0 + jr.range(0.2, 0.8) * h, S * jr.range(0.04, 0.07), 0, Math.PI * 2); ctx.fill(); }
+        const jr = pieceRng(f, "cart"); ctx.fillStyle = mixHex(pal.wallFill, pal.ink, 0.45); for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.arc(x0 + jr.range(0.2, 0.8) * w, y0 + jr.range(0.2, 0.8) * h, S * jr.range(0.04, 0.07), 0, Math.PI * 2); ctx.fill(); }
       } else if (f.type === "spoil") { // a heap of spoil: broken rock
-        const jr = RNG(map.seed + "|spoil|" + f.x + "," + f.y); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.6, S * 0.018);
+        const jr = pieceRng(f, "spoil"); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.6, S * 0.018);
         for (let k = 0; k < 14; k++) { const a = jr.range(0, Math.PI * 2), d = Math.sqrt(jr.f()) * f.r, x = (f.x + Math.cos(a) * d) * S, y = (f.y + Math.sin(a) * d) * S, rr2 = S * jr.range(0.04, 0.09); ctx.fillStyle = jr.chance(0.5) ? pal.floorAlt : mixHex(pal.wallFill, pal.floor, 0.4);
           ctx.beginPath(); for (let q = 0; q < 5; q++) { const b = q / 5 * Math.PI * 2 + jr.f(); q ? ctx.lineTo(x + Math.cos(b) * rr2, y + Math.sin(b) * rr2) : ctx.moveTo(x + Math.cos(b) * rr2, y + Math.sin(b) * rr2); } ctx.closePath(); ctx.fill(); ctx.stroke(); }
       } else if (f.type === "grate") { // an iron grate over the drain
@@ -6531,7 +6568,7 @@ function renderMap(canvas, map, st, S) {
         ctx.beginPath(); for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; ctx.moveTo((f.x + Math.cos(a) * f.r * 0.82) * S, (f.y + Math.sin(a) * f.r * 0.82) * S); ctx.lineTo((f.x + Math.cos(a) * f.r) * S, (f.y + Math.sin(a) * f.r) * S); } ctx.stroke();
         ctx.fillStyle = pal.detail; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S * 0.55, 0, Math.PI * 2); ctx.fill();
       } else if (f.type === "mushrooms") { // a raised bed, mushroom caps growing in it
-        const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, jr = RNG(map.seed + "|shroom|" + f.x + "," + f.y);
+        const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, jr = pieceRng(f, "shroom");
         ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
         ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.fillStyle = pal.floor;
         for (let k = 0; k < Math.round(f.w * f.h * 7); k++) { const px = x0 + jr.range(0.12, 0.88) * w, py = y0 + jr.range(0.15, 0.85) * h, rr2 = S * jr.range(0.05, 0.09); ctx.beginPath(); ctx.arc(px, py, rr2, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(px, py, rr2 * 0.3, 0, Math.PI * 2); ctx.stroke(); }
@@ -6559,7 +6596,7 @@ function renderMap(canvas, map, st, S) {
         { ctx.font = `italic 600 ${Math.max(8, S * 0.26)}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = pal.ink;
           ctx.fillText("\u2212" + f.ft + " ft", (f.x + 0.5 + dx * 1.05) * S, (f.y + 0.5 + dy * 1.05) * S); } // how far down, on the low side
       } else if (f.type === "cavein") { // a passage choked by its fallen walls and roof: a heap of worked stones
-        const jr = RNG(map.seed + "|cavein|" + f.x + "," + f.y), cx = f.x + 0.5, cy = f.y + 0.5, pile = [];
+        const jr = pieceRng(f, "cavein"), cx = f.x + 0.5, cy = f.y + 0.5, pile = [];
         for (let k = 0; k < 26; k++) { const a = jr.range(0, Math.PI * 2), d = Math.sqrt(jr.f()) * 0.5; pile.push([cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.95, d, jr.range(0, Math.PI), jr.range(0.12, 0.22), jr.f()]); }
         pile.sort((p1, p2) => p2[2] - p1[2]); // the outer stones first, the crown of the heap on top
         for (const [px, py, d, a, sz, sh] of pile) { ctx.save(); ctx.translate(px * S, py * S); ctx.rotate(a); workedStone(ctx, 0, 0, sz * 1.35 * S, sz * S, sh); ctx.restore(); }
