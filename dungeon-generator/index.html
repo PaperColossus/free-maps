@@ -3686,7 +3686,8 @@ function placeLabels(map, axC) {
   const order = rooms.slice().sort((a, b) => (a.mirror && a.twin ? 1 : 0) - (b.mirror && b.twin ? 1 : 0));
   for (const r of order) {
     const size = Math.min(r.w, r.h) <= 2 ? 0.5 : 0.66, digits = String(r.num).length, hw = digits * size * 0.27 + 0.1, hh = size * 0.36 + 0.1; // the text and a little room round it
-    const near = features.filter(f => f.x !== undefined && f.x > r.x - 3 && f.x < r.x + r.w + 3 && f.y > r.y - 3 && f.y < r.y + r.h + 3 || f.pts || f.edges);
+    const inBox = (x, y) => x > r.x - 2 && x < r.x + r.w + 2 && y > r.y - 2 && y < r.y + r.h + 2;
+    const near = features.filter(f => f.pts ? f.pts.some(([x, y]) => inBox(x, y)) : f.edges ? f.edges.some(([a, b, c, d]) => inBox(a, b) || inBox(c, d)) : f.x !== undefined && inBox(f.x, f.y) || (f.hx !== undefined && f.hx !== null && inBox(f.hx, f.hy)));
     const doorsNear = doorMid.filter(([a, b]) => a > r.x - 1 && a < r.x + r.w + 1 && b > r.y - 1 && b < r.y + r.h + 1);
     const tall = r.upper ? 0.62 : 0; // room below the number for an upper chamber's height
     const cost = (px, py) => { let c = 0; const x0 = px - hw, y0 = py - hh, x1 = px + hw, y1 = py + hh + tall;
@@ -3700,7 +3701,9 @@ function placeLabels(map, axC) {
     let best = null;
     if (r.mirror && r.twin && axC !== null) { const t = byId.get(r.twin); if (t && t.lx > -999) { const mx = 2 * axC + 1 - t.lx; if (cost(mx, t.ly) === 0) best = [0, mx, t.ly]; } }
     if (!best) { const s0 = cost(qx, qy) === 0 ? [Math.hypot(0, 0), qx, qy] : null; best = s0;
-      if (!best) for (let y = r.y + hh + 0.06; y <= r.y + r.h - hh - 0.06; y += 0.25) for (let x = r.x + hw + 0.06; x <= r.x + r.w - hw - 0.06; x += 0.25) { const s = score(x, y); if (!best || s < best[0]) best = [s, x, y]; } }
+      if (!best) { const cand = []; for (let y = r.y + hh + 0.06; y <= r.y + r.h - hh - 0.06; y += 0.25) for (let x = r.x + hw + 0.06; x <= r.x + r.w - hw - 0.06; x += 0.25) cand.push([Math.hypot(x - qx, y - qy), x, y]);
+        cand.sort((a, b) => a[0] - b[0]); // nearest first: a score is never less than its distance, so stop once no nearer spot can win
+        for (const [d0, x, y] of cand) { if (best && d0 >= best[0]) break; const s = score(x, y); if (!best || s < best[0]) best = [s, x, y]; } } }
     [r.lx, r.ly] = best ? [best[1], best[2]] : [qx, qy];
   }
   for (const f of features) if (f.type === "upper") { const U = byId.get(f.room); if (!U) continue; f.x = U.lx; f.y = U.ly; f.hx = U.lx; f.hy = U.ly + 0.55; }
@@ -4964,7 +4967,7 @@ function addLakes(map, seed, amount) {
       const dryRing = blobs.every(b => b.every(([px, py, ux, uy]) => inRoom(r, px + ux * 1.1, py + uy * 1.1) && map.floorAt(px + ux * 1.1, py + uy * 1.1)));
       if (!dryRing) continue;
       const near = (fx, fy, m) => inLake(fx, fy) || inLake(fx + m, fy) || inLake(fx - m, fy) || inLake(fx, fy + m) || inLake(fx, fy - m);
-      if (near(r.lx, r.ly, 0.8)) continue;
+      if (near(r.pref[0], r.pref[1], 0.8)) continue; // a pool off to one side, leaving the room's middle dry
       if (map.features.some(f => f.type === "stairs" ? near(f.x + 0.5, f.y + 0.5, 0.9) : near(f.x, f.y, 0.5))) continue;
       lakes.push({ room: r.id, blobs: blobs.map(b => orient(b.map(([px, py]) => [px, py]))) });
       break;
