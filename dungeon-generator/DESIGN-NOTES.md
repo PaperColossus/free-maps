@@ -469,7 +469,8 @@ stood (crates, barrels, sacks, pots, chests), burying it; never onto a column, a
 
 A square is 5 ft. Pieces are drawn true to their real size, about a tenth larger so they read at print and VTT scale,
 never filling a square unless the thing itself is that big. Loose clutter is set down by hand: crates are turned a
-few degrees and shifted a little.
+few degrees and shifted a little, and rugs are laid a little off centre and turned up to about 14 degrees (some square),
+always wholly on the floor, clear of the room number and under nothing standing (checked at every corner of the turned rug).
 
 | Piece | Real size | Drawn (squares) |
 |---|---|---|
@@ -481,9 +482,11 @@ few degrees and shifted a little.
 | Chest | 3 x 2 ft | 0.62 x 0.42 (iron-bound 0.58; trunk 0.74 x 0.44; coffer 0.38 x 0.28) |
 | Coffin | 6.5 x 2.4 ft | 1.32 x 0.48 |
 | Sarcophagus | 7.5 x 3.75 ft | 1.50 x 0.76 |
-| Bed (single) | 6.5 x 3 ft | 1.35 x 0.62 (a double 1.5 x 0.9) |
-| Long table | 3.3 ft wide | 0.66 wide |
-| Chair seat | 1.5 ft | 0.22 (an armchair 0.27; a stool 0.2 across) |
+| Bed | 6.6 x 3 ft single, 6.8 x 4.5 ft double | 1.32 x 0.6, 1.36 x 0.9 (a hand's gap at the wall) |
+| Long table | 3.3 ft wide, 2.5 ft of edge a place | 0.66 wide, a chair every 0.5 |
+| Round table | 3-3.8 ft across, by its 3 to 5 chairs | radius 0.30 / 0.34 / 0.38 |
+| Square table | 2.8 ft, four chairs | 0.56 |
+| Chair | 1.25 ft seat, every style the same | 0.25 (a stool 0.25 across; a back rail 0.05 behind; an armchair's arms inside the seat) |
 | Statue on plinth | 3.3 ft plinth | 0.62-0.66 |
 
 ## Chairs

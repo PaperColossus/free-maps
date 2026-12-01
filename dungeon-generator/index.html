@@ -3895,6 +3895,16 @@ function furnish(map, seed, o = {}) {
   for (const id of map.upRooms || []) { const r = rooms.find(q => q.id === id); if (r) stairsIn(r, false); }
   const deepest = (map.goal && rooms.find(r => r.id === map.goal && r.num !== 1)) || rooms.filter(r => r.num !== 1).sort((a, b) => b.depth - a.depth || b.num - a.num)[0];
   if (deepest) stairsIn(deepest, true);
+  // A rug laid by hand at (cx, cy), w by h, turned rot: wholly on the floor, off the room number, under nothing standing
+  const rugFits = (r, cx, cy, w, h, rot) => { const c = Math.cos(rot), s = Math.sin(rot), P = (u, v) => [cx + u * c - v * s, cy + u * s + v * c];
+    for (let i = 0; i <= 4; i++) for (let j = 0; j <= 2; j++) { const [px, py] = P((i / 4 - 0.5) * w, (j / 2 - 0.5) * h); if (!inside(r, px, py, 0.04)) return false;
+      if (feats.some(f => f.x !== undefined && !["rug", "chandelier", "carpet", "sconce", "key", "bell"].includes(f.type) && (f.type === "stairs" ? px > f.x - 0.04 && px < f.x + 1.04 && py > f.y - 0.04 && py < f.y + 1.04
+        : f.w !== undefined ? Math.abs(px - f.x) < f.w / 2 + 0.04 && Math.abs(py - f.y) < f.h / 2 + 0.04 : Math.hypot(px - f.x, py - f.y) < (f.r || f.s / 2 || 0.3) + 0.04))) return false; }
+    const lu = (r.lx - cx) * c + (r.ly - cy) * s, lv = -(r.lx - cx) * s + (r.ly - cy) * c; return !(Math.abs(lu) < w / 2 + 0.35 && Math.abs(lv) < h / 2 + 0.3); };
+  // try spots down the room's axis, each a little off centre and turned; then square-on
+  const layRug = (r, w, h, jr, fx, fy) => { for (const t of [0, 1.3, -1.3, 0.7, -0.7, 2.2, -2.2]) for (const k of [0, 1]) {
+      const cx = r.x + r.w / 2 + fx * t + (k ? 0 : jr.range(-0.15, 0.15)), cy = r.y + r.h / 2 + fy * t + (k ? 0 : jr.range(-0.15, 0.15)), rot = k || jr.chance(0.3) ? 0 : jr.range(-0.25, 0.25);
+      if (rugFits(r, cx, cy, w, h, rot)) { feats.push({ type: "rug", x: cx, y: cy, w, h, rot }); return true; } } return false; };
   const placed = []; // rectangles already used by role furnishings
   const doorMids = r => doors.map(d => d.o === "v" ? [d.x, d.y + 0.5, d] : [d.x + 0.5, d.y, d]).filter(([, , d]) => {
     const a = d.o === "v" ? [at(d.x - 1, d.y), at(d.x, d.y)] : [at(d.x, d.y - 1), at(d.x, d.y)]; return a.includes(r.id); });
@@ -3997,17 +4007,17 @@ function furnish(map, seed, o = {}) {
         return true;
       }
       case "cell": case "officer": case "warden": {
-        for (const v of [Wd / 2 - 0.55, -(Wd / 2 - 0.55)]) if (piece(r, "bed", ...at2(farU - 0.85, v), ...sz(1.5, 0.75), { head: far })) break;
+        for (const v of [Wd / 2 - 0.45, -(Wd / 2 - 0.45)]) if (piece(r, "bed", ...at2(farU - 0.74, v), ...sz(1.32, 0.6), { head: far })) break;
         if (r.role !== "cell") piece(r, "chest", ...at2(-L / 2 + 0.5, Wd / 2 - 0.55), ...sz(0.42, 0.62)) || piece(r, "table", ...at2(0, 0), ...sz(0.8, 1.2));
         return true;
       }
       case "barracks": {
         if (Wd < 5) { // a small bunkroom: beds end to end down both long walls
-          for (const v of [-(Wd / 2 - 0.45), Wd / 2 - 0.45]) for (let u = farU - 0.85; u >= -L / 2 + 0.75; u -= 1.6) piece(r, "bed", ...at2(u, v), ...sz(1.5, 0.75), { head: far });
+          for (const v of [-(Wd / 2 - 0.4), Wd / 2 - 0.4]) for (let u = farU - 0.74; u >= -L / 2 + 0.7; u -= 1.5) piece(r, "bed", ...at2(u, v), ...sz(1.32, 0.6), { head: far });
           return true;
         }
         for (const side of [-1, 1]) for (let u = -L / 2 + 1.3; u <= farU - 0.7; u += 1.15)
-          piece(r, "bed", ...at2(u, side * (Wd / 2 - 0.8)), ...sz(0.75, 1.5), { head: horiz ? (side < 0 ? 3 : 1) : (side < 0 ? 2 : 0) });
+          piece(r, "bed", ...at2(u, side * (Wd / 2 - 0.74)), ...sz(0.6, 1.32), { head: horiz ? (side < 0 ? 3 : 1) : (side < 0 ? 2 : 0) });
         return true;
       }
       case "stacks": {
@@ -4050,14 +4060,15 @@ function furnish(map, seed, o = {}) {
       }
       case "bedroom": {
         { const side = rng.chance(0.5) ? 1 : -1, wd = horiz ? (side > 0 ? 1 : 3) : (side > 0 ? 0 : 2); piece(r, "wardrobe", ...at2(-0.3, side * (Wd / 2 - 0.27)), ...sz(0.9, 0.5), { d: wd }); }
-        if (r.w >= 3 && r.h >= 3) feats.push({ type: "rug", x: cx, y: cy, w: horiz ? 1.5 : 1.0, h: horiz ? 1.0 : 1.5 });
-        piece(r, "bed", ...at2(farU - 0.85, 0), ...sz(1.5, 1.05), { head: far }) || piece(r, "bed", ...at2(farU - 0.85, Wd / 2 - 0.65), ...sz(1.5, 0.8), { head: far });
+        piece(r, "bed", ...at2(farU - 0.76, 0), ...sz(1.36, 0.9), { head: far }) || piece(r, "bed", ...at2(farU - 0.74, Wd / 2 - 0.45), ...sz(1.32, 0.6), { head: far })
+          || piece(r, "bed", ...at2(farU - 0.74, -(Wd / 2 - 0.45)), ...sz(1.32, 0.6), { head: far }) || piece(r, "bed", ...at2(-(L / 2 - 0.76), 0), ...sz(1.36, 0.9), { head: (far + 2) % 4 }); // against a wall with no doorway in it
         piece(r, "chest", ...at2(-L / 2 + 0.4, 0), ...sz(0.42, 0.62)) || piece(r, "chest", ...at2(0, -(Wd / 2 - 0.4)), ...sz(0.62, 0.42));
+        if (r.w >= 3 && r.h >= 3) layRug(r, horiz ? 1.5 : 1.0, horiz ? 1.0 : 1.5, rng, fx, fy); // laid last, under nothing
         return true;
       }
       case "mess": { // long tables down the hall
         const vs = Wd >= 5 ? [-1.25, 1.25] : [0], len = Math.max(1.2, L - 2.6);
-        for (const v of vs) piece(r, "table", ...at2(-0.1, v), ...sz(len, 0.75)) || piece(r, "table", ...at2(-0.1, v), ...sz(len - 1.2, 0.75));
+        for (const v of vs) piece(r, "table", ...at2(-0.1, v), ...sz(len, 0.66)) || piece(r, "table", ...at2(-0.1, v), ...sz(len - 1.2, 0.66));
         return true;
       }
       case "scriptorium": { // rows of writing desks
@@ -4352,11 +4363,7 @@ function furnish(map, seed, o = {}) {
     const across = ([x, y]) => far2 % 2 === 0 ? y : x, acrossMidF = () => far2 % 2 === 0 ? r.y + r.h / 2 : r.x + r.w / 2;
     const cornerCell = () => cellsR.filter(c => wallsOf(...c).length >= 2);
     const lantern = () => { for (const c of prng.shuffle(cornerCell())) if (claim([c])) { const ws = wallsOf(...c), [dx, dy] = ws.reduce(([a, b], d) => [a + DIRS[d][0], b + DIRS[d][1]], [0, 0]); feats.push({ type: "lantern", x: c[0] + 0.5 + dx * 0.22, y: c[1] + 0.5 + dy * 0.22, ...blocks(true, false) }); return true; } return false; };
-    const rug = (w, h) => { if (r.w < 3 || r.h < 3) return; const W3 = horiz ? w : h, H3 = horiz ? h : w; // clear of the room number
-      for (const t of [0, 1.3, -1.3, 2.2, -2.2]) { const cx = r.x + r.w / 2 + fx * t, cy = r.y + r.h / 2 + fy * t;
-        if (Math.abs(r.lx - cx) < W3 / 2 + 0.35 && Math.abs(r.ly - cy) < H3 / 2 + 0.3) continue;
-        if (!inside(r, cx - W3 / 2, cy - H3 / 2, 0) || !inside(r, cx + W3 / 2, cy + H3 / 2, 0)) continue;
-        feats.push({ type: "rug", x: cx, y: cy, w: W3, h: H3 }); return; } };
+    const rug = (w, h) => { if (r.w < 3 || r.h < 3) return; layRug(r, horiz ? w : h, horiz ? h : w, prng, fx, fy); };
     const chandelier = () => { if (Math.min(r.w, r.h) < 5) return; // overhead, in the middle: clear of the room number and of anything standing beneath it
       for (const [u, v] of [[0, 0], [-1.5, 0], [1.5, 0], [-1, 0], [1, 0], [0, -1.5], [0, 1.5]]) { const [cx, cy] = at3(u, v);
         if (Math.hypot(cx - r.lx, cy - r.ly) < 1.2 || !inRoom(r, cx, cy) || feats.some(f => f.x !== undefined && f.type !== "rug" && Math.hypot(f.x - cx, f.y - cy) < 0.75)) continue;
@@ -4383,8 +4390,9 @@ function furnish(map, seed, o = {}) {
         if (prng.chance(0.6)) put(2, (far + 1) % 4, (cs, d) => wallPiece("candlerack", cs, d, 0.22, blocks(false, false)));
         break; }
       case "quarters": { // a private room: a bed, a wardrobe, a washstand, a rug, a chest
+        const dbl = prng.chance(0.5); // a double bed or a single
         for (const d of prng.shuffle([far, (far + 1) % 4, (far + 3) % 4])) { let done = false; for (const cs of wallRuns(d, 1)) { const [x, y] = cs[0], [dx, dy] = DIRS[d], c2 = [x - dx, y - dy];
-          if (claim([cs[0], c2])) { feats.push({ type: "bed", x: x + 0.5 - dx * 0.4, y: y + 0.5 - dy * 0.4, w: dx ? 1.5 : 0.9, h: dx ? 0.9 : 1.5, head: d, ...blocks(true, false) }); done = true; break; } } if (done) break; }
+          if (claim([cs[0], c2])) { const bw = dbl ? 0.9 : 0.6, bl = dbl ? 1.36 : 1.32; feats.push({ type: "bed", x: x + 0.5 - dx * 0.24, y: y + 0.5 - dy * 0.24, w: dx ? bl : bw, h: dx ? bw : bl, head: d, ...blocks(true, false) }); done = true; break; } } if (done) break; }
         put(1, undefined, (cs, d) => wallPiece("wardrobe", cs, d, 0.5, blocks(true, true)));
         put(1, undefined, (cs, d) => wallPiece("washstand", cs, d, 0.42, blocks(true, false)));
         put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0.45, { kind: "trunk", ...blocks(false, false) }));
@@ -4418,7 +4426,7 @@ function furnish(map, seed, o = {}) {
       case "dining": {
         const style = prng.pick(["long", "long", "benches", "round", "square"]), L = horiz ? r.w : r.h, Wd = horiz ? r.h : r.w;
         if (style === "round" || style === "square") { // tables on a grid centred on the room (on square centres), each mirrored set placed together
-          const table = (px, py) => feats.push(style === "round" ? { type: "roundtable", x: px, y: py, r: 0.26, chairs: prng.pick([3, 4, 5]), ...blocks(true, false) } : { type: "squaretable", x: px, y: py, w: 0.44, ...blocks(true, false) });
+          const table = (px, py) => { const n = prng.pick([3, 4, 5]); feats.push(style === "round" ? { type: "roundtable", x: px, y: py, r: [0.3, 0.34, 0.38][n - 3], chairs: n, ...blocks(true, false) } : { type: "squaretable", x: px, y: py, w: 0.56, ...blocks(true, false) }); };
           const offs = (half, odd) => { const out = []; if (odd) for (let q = 0; q <= half + 1e-9; q += 2) out.push(q); else for (let q = 1.5; q <= half + 1e-9; q += 3) out.push(q); return out; };
           const us = offs(L / 2 - 1.5, L % 2 === 1), vs = offs(Wd / 2 - 1.5, Wd % 2 === 1);
           const sets = []; for (const u of us) for (const v of vs) sets.push([...new Map([[u, v], [-u, v], [u, -v], [-u, -v]].map(q => [q.join(), q])).values()]);
@@ -4438,12 +4446,12 @@ function furnish(map, seed, o = {}) {
         if (!spots.length) { // an irregular hall (a cave, a quatrefoil): a few tables where the floor allows, near the middle, two squares apart
           const got = []; for (const c of centreCells().sort((p2, q) => Math.hypot(p2[0] + 0.5 - rcx, p2[1] + 0.5 - rcy) - Math.hypot(q[0] + 0.5 - rcx, q[1] + 0.5 - rcy))) {
             if (got.length >= Math.max(1, Math.round(W2 / 14)) || got.some(g => Math.hypot(g[0] - c[0], g[1] - c[1]) < 2)) continue;
-            if (placeAll([[c[0] + 0.5, c[1] + 0.5]], 0.6, 0.6, (px, py) => feats.push(prng.chance(0.5) ? { type: "roundtable", x: px, y: py, r: 0.26, chairs: prng.pick([3, 4, 5]), ...blocks(true, false) } : { type: "squaretable", x: px, y: py, w: 0.44, ...blocks(true, false) }))) got.push(c); } }
+            if (placeAll([[c[0] + 0.5, c[1] + 0.5]], 0.6, 0.6, (px, py) => { const n = prng.pick([3, 4, 5]); feats.push(prng.chance(0.5) ? { type: "roundtable", x: px, y: py, r: [0.3, 0.34, 0.38][n - 3], chairs: n, ...blocks(true, false) } : { type: "squaretable", x: px, y: py, w: 0.56, ...blocks(true, false) }); })) got.push(c); } }
         put(2, far, (cs, d) => wallPiece("hearth", cs, d, 0.5, blocks(true, false)));
         chandelier();
         break; }
       case "guardroom": {
-        onAxis(0.6, 0.6, (px, py) => feats.push({ type: "squaretable", x: px, y: py, w: 0.48, ...blocks(true, false) })); // the table in the middle, on the room's axis
+        onAxis(0.6, 0.6, (px, py) => feats.push({ type: "squaretable", x: px, y: py, w: 0.56, ...blocks(true, false) })); // the table in the middle, on the room's axis
         if (prng.chance(0.6)) lantern();
         put(2, undefined, (cs, d) => wallPiece("weaponrack", cs, d, 0.2, blocks(true, false))) || put(1, undefined, (cs, d) => wallPiece("weaponrack", cs, d, 0.2, blocks(true, false)));
         if (density >= 1) many(Math.round(density), () => put(1, undefined, stack));
@@ -4470,7 +4478,7 @@ function furnish(map, seed, o = {}) {
       case "dormitory": {
         const bedDirs = horiz ? [1, 3] : [0, 2];
         many(Math.round(W2 * 0.18 * density), () => { for (const d of prng.shuffle(bedDirs)) for (const [cs] of wallRuns(d, 1).map(cs => [cs])) { const [x, y] = cs[0], [dx, dy] = DIRS[d], c2 = [x - dx, y - dy];
-          if (claim([cs[0], c2])) { feats.push({ type: "bed", x: x + 0.5 - dx * 0.24, y: y + 0.5 - dy * 0.24, w: dx ? 1.35 : 0.62, h: dx ? 0.62 : 1.35, head: d, ...blocks(true, false) }); return true; } } return false; });
+          if (claim([cs[0], c2])) { feats.push({ type: "bed", x: x + 0.5 - dx * 0.24, y: y + 0.5 - dy * 0.24, w: dx ? 1.32 : 0.6, h: dx ? 0.6 : 1.32, head: d, ...blocks(true, false) }); return true; } } return false; });
         put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0.45, blocks(false, false)));
         if (prng.chance(0.5)) put(1, undefined, (cs, d) => wallPiece("washstand", cs, d, 0.42, blocks(true, false)));
         if (prng.chance(0.4)) lantern();
@@ -4589,7 +4597,7 @@ function furnish(map, seed, o = {}) {
       case "smugglers": { // a smugglers' store: crates and kegs, a table to count the take, a lantern
         many(Math.round(W2 * 0.25 * density), () => put(1, undefined, stack));
         put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0.45, { kind: prng.pick(["iron", "trunk", "open"]), ...blocks(false, false) }));
-        onAxis(0.6, 0.6, (px, py) => feats.push({ type: "squaretable", x: px, y: py, w: 0.48, ...blocks(true, false) }));
+        onAxis(0.6, 0.6, (px, py) => feats.push({ type: "squaretable", x: px, y: py, w: 0.56, ...blocks(true, false) }));
         lantern();
         break; }
       case "vestry": { // robes and plate: wardrobes, chests, a washstand
@@ -5779,24 +5787,24 @@ function renderMap(canvas, map, st, S) {
     // "chair" (a seat and a back rail), "armchair" (wider, back and arms), "stool" (round), "plain" (just a seat).
     const drawChair = (x, y, a, style) => {
       ctx.save(); ctx.translate(x * S, y * S); ctx.rotate(a); ctx.fillStyle = pal.floor; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.7, S * 0.022); ctx.lineJoin = "miter";
-      if (style === "stool") { ctx.beginPath(); ctx.arc(0, 0, S * 0.1, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-      else { const c = S * (style === "armchair" ? 0.27 : 0.22), b = S * 0.055;
-        ctx.fillRect(-c / 2, -c / 2, c, c); ctx.strokeRect(-c / 2, -c / 2, c, c);
-        if (style !== "plain") { ctx.fillStyle = pal.floorAlt; ctx.fillRect(-c / 2 - b, -c / 2 - (style === "armchair" ? b * 0.6 : 0), b, c + (style === "armchair" ? b * 1.2 : 0)); ctx.strokeRect(-c / 2 - b, -c / 2 - (style === "armchair" ? b * 0.6 : 0), b, c + (style === "armchair" ? b * 1.2 : 0)); } // the back
-        if (style === "armchair") for (const s2 of [-1, 1]) { ctx.fillRect(-c / 2, s2 > 0 ? c / 2 : -c / 2 - b * 0.6, c * 0.8, b * 0.6); ctx.strokeRect(-c / 2, s2 > 0 ? c / 2 : -c / 2 - b * 0.6, c * 0.8, b * 0.6); } }
+      const c = S * 0.25, b = S * 0.05;
+      if (style === "stool") { ctx.beginPath(); ctx.arc(0, 0, c / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+      else { ctx.fillRect(-c / 2, -c / 2, c, c); ctx.strokeRect(-c / 2, -c / 2, c, c);
+        if (style !== "plain") { ctx.fillStyle = pal.floorAlt; ctx.fillRect(-c / 2 - b, -c / 2, b, c); ctx.strokeRect(-c / 2 - b, -c / 2, b, c); } // the back
+        if (style === "armchair") for (const s2 of [-1, 1]) { const ay = s2 > 0 ? c / 2 - b * 0.8 : -c / 2; ctx.fillRect(-c / 2, ay, c * 0.75, b * 0.8); ctx.strokeRect(-c / 2, ay, c * 0.75, b * 0.8); } } // arms, within the seat
       ctx.restore(); };
     // Chairs drawn up to a table, as people leave them: each set at its own small angle, some pushed in under the table's
     // edge, some pulled out or turned askew, now and then one missing. jr is the table's own seeded stream.
     const seat = (jr, x, y, a, nx, ny, style) => { // (x, y): where the chair would stand squarely; (nx, ny): out from the table
-      if (jr.chance(0.07)) return; const r2 = jr.f(), tuck = r2 < 0.35 ? -0.08 : r2 > 0.85 ? 0.1 : 0, askew = jr.chance(0.12);
+      if (jr.chance(0.07)) return; const r2 = jr.f(), tuck = r2 < 0.35 ? -0.1 : r2 > 0.85 ? 0.1 : 0, askew = jr.chance(0.12);
       drawChair(x + nx * (tuck + (askew ? 0.06 : 0)) + jr.range(-0.03, 0.03), y + ny * (tuck + (askew ? 0.06 : 0)) + jr.range(-0.03, 0.03), a + (askew ? jr.range(0.4, 0.8) * (jr.chance(0.5) ? 1 : -1) : jr.range(-0.16, 0.16)), style); };
     const chairStyle = jr => jr.pick(["chair", "chair", "chair", "stool", "plain", "armchair"]);
     const tableChairs = f => { // a long table: chairs down both long sides, now and then a carver at an end
       const jr = RNG(map.seed + "|chairs|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), style = chairStyle(jr), long = f.w >= f.h, ln = long ? f.w : f.h, wd = long ? f.h : f.w;
-      const nc = Math.max(1, Math.min(12, Math.round(ln / 0.55))), off = wd / 2 + 0.14;
+      const nc = Math.max(1, Math.min(12, Math.round(ln / 0.5))), off = wd / 2 + 0.17; // a place every 2.5 ft
       for (let k = 0; k < nc; k++) { const tt = nc === 1 ? 0.5 : nc === 2 ? 0.3 + 0.4 * k : (k + 0.5) / nc, along = -ln / 2 + ln * tt;
         for (const s2 of [-1, 1]) { const px = long ? f.x + along : f.x + s2 * off, py = long ? f.y + s2 * off : f.y + along; seat(jr, px, py, long ? (s2 < 0 ? Math.PI / 2 : -Math.PI / 2) : (s2 < 0 ? 0 : Math.PI), long ? 0 : s2, long ? s2 : 0, style); } }
-      if (ln >= 1.5) for (const s2 of [-1, 1]) if (jr.chance(0.4)) { const e = ln / 2 + 0.15, px = long ? f.x + s2 * e : f.x, py = long ? f.y : f.y + s2 * e; seat(jr, px, py, long ? (s2 < 0 ? 0 : Math.PI) : (s2 < 0 ? Math.PI / 2 : -Math.PI / 2), long ? s2 : 0, long ? 0 : s2, style === "stool" ? "stool" : "armchair"); } };
+      if (ln >= 1.5) for (const s2 of [-1, 1]) if (jr.chance(0.4)) { const e = ln / 2 + 0.17, px = long ? f.x + s2 * e : f.x, py = long ? f.y : f.y + s2 * e; seat(jr, px, py, long ? (s2 < 0 ? 0 : Math.PI) : (s2 < 0 ? Math.PI / 2 : -Math.PI / 2), long ? s2 : 0, long ? 0 : s2, style === "stool" ? "stool" : "armchair"); } };
     const drawFeature = f => {
       if (f.type === "column" && f.natural) { // a natural column where stalactite met stalagmite: lumpy, with rings
         const jr = RNG(map.seed + "|ncol|" + f.x.toFixed(2)); ctx.beginPath(); for (let k = 0; k <= 14; k++) { const a = k / 14 * Math.PI * 2, rr2 = f.r * jr.range(0.85, 1.1); k ? ctx.lineTo((f.x + Math.cos(a) * rr2) * S, (f.y + Math.sin(a) * rr2) * S) : ctx.moveTo((f.x + Math.cos(a) * rr2) * S, (f.y + Math.sin(a) * rr2) * S); } ctx.closePath();
@@ -6092,12 +6100,12 @@ function renderMap(canvas, map, st, S) {
       } else if (f.type === "roundtable") { // a round table, chairs set round it
         ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035);
         const n = f.chairs || 4, jr = RNG(map.seed + "|chairs|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), style = chairStyle(jr), turn = jr.range(0, Math.PI * 2);
-        for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + turn + jr.range(-0.2, 0.2), d0 = f.r + 0.13; seat(jr, f.x + Math.cos(a) * d0, f.y + Math.sin(a) * d0, a + Math.PI, Math.cos(a), Math.sin(a), style); }
+        for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + turn + jr.range(-0.2, 0.2), d0 = f.r + 0.17; seat(jr, f.x + Math.cos(a) * d0, f.y + Math.sin(a) * d0, a + Math.PI, Math.cos(a), Math.sin(a), style); }
         ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S * 0.7, 0, Math.PI * 2); ctx.stroke();
       } else if (f.type === "squaretable") { // a square table, a chair on each side
         const h2 = f.w / 2, jr = RNG(map.seed + "|chairs|" + f.x.toFixed(2) + "," + f.y.toFixed(2)), style = chairStyle(jr);
-        for (const [dx, dy] of DIRS) seat(jr, f.x + dx * (h2 + 0.13), f.y + dy * (h2 + 0.13), Math.atan2(-dy, -dx), dx, dy, style);
+        for (const [dx, dy] of DIRS) seat(jr, f.x + dx * (h2 + 0.17), f.y + dy * (h2 + 0.17), Math.atan2(-dy, -dx), dx, dy, style);
         ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(1, S * 0.035); ctx.fillRect((f.x - h2) * S, (f.y - h2) * S, f.w * S, f.w * S); ctx.strokeRect((f.x - h2) * S, (f.y - h2) * S, f.w * S, f.w * S);
       } else if (f.type === "bench" || f.type === "pew") { // a bench; a pew has its back on the side away from what it faces
         const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S;
@@ -6126,12 +6134,14 @@ function renderMap(canvas, map, st, S) {
         const jr = RNG(map.seed + "|fire|" + f.x + "," + f.y); ctx.fillStyle = pal.chasm || pal.ink; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.3, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.7, S * 0.02); for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2; ctx.fillStyle = pal.floorAlt; ctx.beginPath(); ctx.ellipse((f.x + Math.cos(a) * 0.34) * S, (f.y + Math.sin(a) * 0.34) * S, S * jr.range(0.07, 0.1), S * 0.065, a, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
         ctx.strokeStyle = pal.floor; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.beginPath(); for (let k = -1; k <= 1; k++) { ctx.moveTo((f.x + k * 0.08) * S, (f.y + 0.12) * S); ctx.quadraticCurveTo((f.x + k * 0.08 - 0.08) * S, f.y * S, (f.x + k * 0.05) * S, (f.y - 0.14) * S); } ctx.stroke();
-      } else if (f.type === "rug") { // a rug: a border, a pattern, fringes at the ends
+      } else if (f.type === "rug") { // a rug: a border, a pattern, fringes at the ends; turned a little as it was laid (f.rot)
+        if (f.rot) { ctx.save(); ctx.translate(f.x * S, f.y * S); ctx.rotate(f.rot); ctx.translate(-f.x * S, -f.y * S); }
         const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, long = w >= h;
         ctx.fillStyle = mixHex(pal.floorAlt, pal.wallFill, 0.35); ctx.fillRect(x0, y0, w, h);
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.strokeRect(x0, y0, w, h); const i = S * 0.12; ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.strokeRect(x0 + i, y0 + i, w - 2 * i, h - 2 * i);
         ctx.beginPath(); const cx = x0 + w / 2, cy = y0 + h / 2, a2 = Math.min(w, h) * 0.28; ctx.moveTo(cx - a2, cy); ctx.lineTo(cx, cy - a2); ctx.lineTo(cx + a2, cy); ctx.lineTo(cx, cy + a2); ctx.closePath(); ctx.stroke();
         ctx.beginPath(); for (let t = 0.1; t < 0.95; t += 0.1) { if (long) { for (const xx of [x0, x0 + w]) { ctx.moveTo(xx, y0 + h * t); ctx.lineTo(xx + (xx === x0 ? -1 : 1) * S * 0.08, y0 + h * t); } } else { for (const yy of [y0, y0 + h]) { ctx.moveTo(x0 + w * t, yy); ctx.lineTo(x0 + w * t, yy + (yy === y0 ? -1 : 1) * S * 0.08); } } } ctx.stroke();
+        if (f.rot) ctx.restore();
       } else if (f.type === "chandelier") { // hung overhead: a dashed ring, its arms, a candle at the end of each
         ctx.strokeStyle = pal.ink; ctx.setLineDash([S * 0.12, S * 0.08]); ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
         ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; ctx.moveTo(f.x * S, f.y * S); ctx.lineTo((f.x + Math.cos(a) * f.r) * S, (f.y + Math.sin(a) * f.r) * S); } ctx.stroke();
