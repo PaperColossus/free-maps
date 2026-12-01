@@ -3800,7 +3800,7 @@ function addEntrances(map, o, firstId) {
     map.exits.push({ x: x + dx * 2, y: y + dy * 2, d, room: r.id, outer: true, cells: [], main: kinds.includes("double") }); return true; };
   if (front) { // the front door (double doors where the wall allows), centred on the wall of a room fit to be the foyer:
     // a plain-shaped room of modest size (not a great hall), the nearer the house's first room the better
-    const fit = q => { const a = q.w * q.h, plainShape = ["rect", "roundrect", "chamfer"].includes(q.shape.type); return (a >= 9 && a <= 42 ? 0 : 25) + (plainShape ? 0 : 8) + Math.abs(a - 20) * 0.3 + (q === first ? -3 : 0) + (q.depth || 0) * 0.6 + rng.f() * 6; };
+    const fit = q => { const a = q.w * q.h, plainShape = ["rect", "roundrect", "chamfer"].includes(q.shape.type); return (a >= 9 && a <= 42 ? 0 : 25) + (plainShape ? 0 : 8) + Math.abs(a - 20) * 0.3 + (q === first ? -3 : 0) + (q.depth || 0) * 0.6 + (q.twin ? 30 : q.axis ? -4 : 0) + rng.f() * 6; }; // a symmetric house: the foyer on its axis
     for (const r of rooms.filter(q => !PRIVATE_ROLES.has(q.role)).map(q => [fit(q), q]).sort((a, b) => a[0] - b[0]).map(e => e[1]))
       if (outerDoor(r, ["double", "double", "door"], true)) { map.entryRoom = r.id; used.add(r.id); break; }
     for (const r of order) { if (map.exits.filter(e => !e.main).length >= want) break; // side doors: the kitchen door, the garden door
@@ -3833,7 +3833,8 @@ function mirrorDecor(map, axC) {
   const out = [];
   for (const f of map.features) {
     if (f.type === "stairs" || f.type === "key") { out.push(f); continue; }
-    const r = byId.get(at(f.x, f.y));
+    const r = byId.get(at(f.x, f.y)), fo = q => q && (q.purpose === "foyer" || (q.twin && (byId.get(q.twin) || {}).purpose === "foyer"));
+    if (fo(r)) { out.push(f); continue; } // a foyer and its twin keep their own furnishings (the front door is on one side only)
     if (r && r.mirror && r.twin) continue;
     const mD = d => d === 0 ? 2 : d === 2 ? 0 : d;
     const mf = () => { const m = { ...f, x: mxp(f.x), head: f.head === 0 ? 2 : f.head === 2 ? 0 : f.head }; if (f.d !== undefined) m.d = mD(f.d); if (f.rot) m.rot = -f.rot; if (f.a !== undefined) m.a = Math.PI - f.a; return m; };
@@ -4342,7 +4343,7 @@ function furnish(map, seed, o = {}) {
       : THEME === THEMES.dwarven ? r => area(r) >= 15 && prng.chance(0.35) ? "dormitory" : area(r) >= 12 && prng.chance(0.3) ? "mushroom" : "storeroom"
       : r => area(r) >= 15 && prng.chance(0.35) ? "dormitory" : area(r) <= 30 ? "storeroom" : "empty";
     for (const r of prng.shuffle([...free])) { if (free.size <= nEmpty) { take(r, "empty"); continue; } take(r, filler(r)); }
-    for (const r of rooms) if (r.twin && r.primary && r.purpose) { const t = byIdR.get(r.twin); if (t) t.purpose = r.purpose; } // a mirrored pair matches
+    for (const r of rooms) if (r.twin && r.primary && r.purpose && r.purpose !== "foyer") { const t = byIdR.get(r.twin); if (t && t.purpose !== "foyer") t.purpose = r.purpose; } // a mirrored pair matches (but the foyer is the foyer)
     for (const r of rooms) if (!r.purpose && !r.role) r.purpose = "empty";
   }
   function furnishPurpose(r) {
