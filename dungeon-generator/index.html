@@ -3823,36 +3823,42 @@ function addEntrances(map, o, firstId) {
   }
 }
 
-// In symmetric layouts, furnishings and lakes are copied from each room to
-// its twin, and rooms on the axis keep their right half and reflect it.
+// In symmetric layouts the construction is symmetric, not the furnishing: columns, wall pillars, pools, basins,
+// fountains and wells (and lakes) are copied from each room to its twin, and rooms on the axis keep their right half
+// of them and reflect it. Furniture and props are each room's own. A piece of the twin's furniture that would stand
+// on a copied column or fountain is taken away.
+const STRUCTURE = new Set(["column", "pilaster", "pool", "basin", "well", "font", "fountain", "wallfountain"]);
 function mirrorDecor(map, axC) {
   const { W, cells, rooms } = map;
   const byId = new Map(rooms.map(r => [r.id, r]));
   const at = (x, y) => cells[Math.floor(y) * W + Math.floor(x)];
   const mxp = x => 2 * axC + 1 - x, mid = axC + 0.5;
-  const out = [];
+  const out = [], copied = [];
   for (const f of map.features) {
-    if (f.type === "stairs" || f.type === "key") { out.push(f); continue; }
-    const r = byId.get(at(f.x, f.y)), fo = q => q && (q.purpose === "foyer" || (q.twin && (byId.get(q.twin) || {}).purpose === "foyer"));
-    if (fo(r)) { out.push(f); continue; } // a foyer and its twin keep their own furnishings (the front door is on one side only)
-    if (r && r.mirror && r.twin) continue;
+    const r = byId.get(at(f.x, f.y));
+    if (!STRUCTURE.has(f.type) || f.natural || !r || (!r.axis && !r.twin)) { out.push(f); continue; }
     const mD = d => d === 0 ? 2 : d === 2 ? 0 : d;
-    const mf = () => { const m = { ...f, x: mxp(f.x), head: f.head === 0 ? 2 : f.head === 2 ? 0 : f.head }; if (f.d !== undefined) m.d = mD(f.d); if (f.rot) m.rot = -f.rot; if (f.a !== undefined) m.a = Math.PI - f.a; return m; };
-    if (r && r.primary && r.twin) { out.push(f, mf()); continue; }
-    if (!r || r.axis) { if (f.x > mid + 0.02) out.push(f, mf()); else if (f.x >= mid - 0.02) out.push(f); continue; }
+    const mf = () => { const m = { ...f, x: mxp(f.x) }; if (f.d !== undefined) m.d = mD(f.d); if (f.rot) m.rot = -f.rot; if (f.a !== undefined) m.a = Math.PI - f.a; copied.push(m); return m; };
+    if (r.mirror && r.twin) continue; // its twin's are copied in
+    if (r.primary && r.twin) { out.push(f, mf()); continue; }
+    if (r.axis) { if (f.x > mid + 0.02) out.push(f, mf()); else if (f.x >= mid - 0.02) out.push(f); continue; }
     out.push(f);
   }
-  map.features = out;
+  const ext = f => f.w !== undefined && f.h !== undefined ? [f.w / 2, f.h / 2] : [f.r || 0.25, f.r || 0.25];
+  const clash = (a, b) => { const [aw, ah] = ext(a), [bw, bh] = ext(b); return Math.abs(a.x - b.x) < aw + bw && Math.abs(a.y - b.y) < ah + bh; };
+  map.features = out.filter(f => STRUCTURE.has(f.type) || f.type === "stairs" || !(f.block && f.block.move) || !copied.some(c => clash(f, c)));
   const mirrorBlobs = blobs => blobs.map(b => orient(b.map(([x, y]) => [mxp(x), y])));
   const lakes = [];
   for (const l of map.lakes || []) {
     const r = byId.get(l.room);
     if (r && r.mirror && r.twin) continue;
-    if (r && r.primary && r.twin) { lakes.push(l, { room: r.twin, blobs: mirrorBlobs(l.blobs) }); continue; }
-    if (r && r.axis) { lakes.push({ room: l.room, blobs: l.blobs.concat(mirrorBlobs(l.blobs)) }); continue; }
+    if (r && r.primary && r.twin) { lakes.push(l, { room: r.twin, blobs: mirrorBlobs(l.blobs), copy: true }); continue; }
+    if (r && r.axis) { lakes.push({ room: l.room, blobs: l.blobs.concat(mirrorBlobs(l.blobs)), copy: true }); continue; }
     lakes.push(l);
   }
-  map.lakes = lakes;
+  map.lakes = lakes; // a copied pool of water takes away whatever of the room's own furnishing stood where it lies
+  const wetCopy = (x, y) => lakes.some(l => l.copy && l.blobs.some(b => inPoly(b, x, y)));
+  map.features = map.features.filter(f => STRUCTURE.has(f.type) || f.type === "stairs" || f.x === undefined || !wetCopy(f.x, f.y));
 }
 
 /* Mine rails: one track network laid through the whole mine. Every chamber and every drift is a region; the ways
@@ -4256,7 +4262,7 @@ function furnish(map, seed, o = {}) {
   const neighbours = r => { const s = new Set(); for (const d of doors) { const [a, b] = doorRooms(d); if (a === r.id && b > 0) s.add(b); if (b === r.id && a > 0) s.add(a); } return [...s].map(id => byIdR.get(id)); };
   const floorN = new Map(); for (let i = 0; i < map.cells.length; i++) if (map.cells[i] > 0) floorN.set(map.cells[i], (floorN.get(map.cells[i]) || 0) + 1);
   const area = r => r.shape.type === "cave" ? floorN.get(r.id) || 0 : r.w * r.h; // a cave's own floor, not its bounding box
-  const plain = rooms.filter(r => !r.role && (r.shape.type !== "cave" || THEME.cavePurposes) && !r.shape.pool && !r.shape.hole && !(map.voids || []).some(v => v.room === r.id) && !(r.mirror && r.twin));
+  const plain = rooms.filter(r => !r.role && (r.shape.type !== "cave" || THEME.cavePurposes) && !r.shape.pool && !r.shape.hole && !(map.voids || []).some(v => v.room === r.id));
   const maxDepth = Math.max(1, ...rooms.map(r => r.depth || 0)), deepness = r => (r.depth || 0) / maxDepth;
   const free = new Set(plain); const take = (r, p) => { r.purpose = p; free.delete(r); };
   if (THEME.frontDoor && map.entryRoom) { const er = byIdR.get(map.entryRoom); if (er) take(er, "foyer"); } // the room behind the front door greets you
@@ -4343,7 +4349,6 @@ function furnish(map, seed, o = {}) {
       : THEME === THEMES.dwarven ? r => area(r) >= 15 && prng.chance(0.35) ? "dormitory" : area(r) >= 12 && prng.chance(0.3) ? "mushroom" : "storeroom"
       : r => area(r) >= 15 && prng.chance(0.35) ? "dormitory" : area(r) <= 30 ? "storeroom" : "empty";
     for (const r of prng.shuffle([...free])) { if (free.size <= nEmpty) { take(r, "empty"); continue; } take(r, filler(r)); }
-    for (const r of rooms) if (r.twin && r.primary && r.purpose && r.purpose !== "foyer") { const t = byIdR.get(r.twin); if (t && t.purpose !== "foyer") t.purpose = r.purpose; } // a mirrored pair matches (but the foyer is the foyer)
     for (const r of rooms) if (!r.purpose && !r.role) r.purpose = "empty";
   }
   function furnishPurpose(r) {
@@ -4376,17 +4381,13 @@ function furnish(map, seed, o = {}) {
         const open = doorEdge.has(edgeKey(x, y, d)) || (r.shape.type === "cave" && caveRoom(n)) || (n === -1 && map.tunnels && map.tunnels[(y + dy) * W + x + dx] && r.shape.type === "cave");
         if (!open) continue;
         if (inR.has(key(x, y))) must.add(key(x, y)); else for (const [ex, ey] of DIRS) if (inR.has(key(x + ex, y + ey))) must.add(key(x + ex, y + ey)); } }
-    // a mirrored pair is furnished alike: keep clear the doorways of the twin too, seen from this room
-    const twin = r.primary && r.twin ? byIdR.get(r.twin) : null;
-    if (twin) for (const d of doors) { const [a, b] = doorRooms(d); if (a !== twin.id && b !== twin.id) continue;
-      const c = d.o === "v" ? (a === twin.id ? [d.x - 1, d.y] : [d.x, d.y]) : (a === twin.id ? [d.x, d.y - 1] : [d.x, d.y]);
-      const k = key(r.x + (twin.x + twin.w - 1 - c[0]), c[1]); if (inR.has(k)) must.add(k); }
+
     const taken = new Set();
     const joined = () => { const m = [...must].filter(k => !taken.has(k)); if (m.length <= 1) return true;
       const seen = new Set([m[0]]), q = [m[0]];
       while (q.length) { const [x, y] = q.pop().split(",").map(Number); for (const [dx, dy] of DIRS) { const k = key(x + dx, y + dy); if (inR.has(k) && !taken.has(k) && !seen.has(k)) { seen.add(k); q.push(k); } } }
       return m.every(k => seen.has(k)); };
-    const axisMid = r.axis ? r.x + r.w / 2 : null;
+    const axisMid = null; // symmetry is the building's, not the furnishing's: rooms on the axis are furnished freely
     const axisOK = cs => axisMid === null || cs.every(([x]) => x + 0.5 > axisMid + 0.01) || Math.abs(cs.reduce((s, [x]) => s + x + 0.5, 0) / cs.length - axisMid) < 0.01;
     const claim = cs0 => { if (!axisOK(cs0)) return false;
       // on the axis the left half will mirror the right: claim both, so the lanes are checked as they will be
@@ -4664,7 +4665,7 @@ function furnish(map, seed, o = {}) {
         const d = horiz ? (prng.chance(0.5) ? 1 : 3) : (prng.chance(0.5) ? 0 : 2), runs = wallRuns(d, 2);
         let n = 0; for (const cs of runs) { if (n >= Math.round(3 * density)) break; if (!claim(cs)) continue; n++;
           wallPiece("trough", cs, d, 0.3, blocks(true, false)); const [dx, dy] = DIRS[d], [x, y] = cs[cs.length - 1], [sx, sy] = d % 2 ? [1, 0] : [0, 1];
-          if (!must.has(key(x + sx, y + sy))) feats.push({ type: "partition", x: x + 0.5 + sx * 0.5 + dx * 0.5 - dx * 0.85, y: y + 0.5 + sy * 0.5 + dy * 0.5 - dy * 0.85, w: dx ? 1.7 : 0.08, h: dx ? 0.08 : 1.7, ...blocks(true, true) }); }
+          if (inR.has(key(x + sx, y + sy)) && !must.has(key(x + sx, y + sy))) feats.push({ /* the stall's side, where the floor runs on */ type: "partition", x: x + 0.5 + sx * 0.5 + dx * 0.5 - dx * 0.85, y: y + 0.5 + sy * 0.5 + dy * 0.5 - dy * 0.85, w: dx ? 1.7 : 0.08, h: dx ? 0.08 : 1.7, ...blocks(true, true) }); }
         break; }
       case "burial": case "falsetomb": { // a sarcophagus in the middle, on its long axis; the true tomb has its grave goods and lights
         const cc = centreCells(), cx0 = r.x + r.w / 2, cy0 = r.y + r.h / 2;
@@ -4955,7 +4956,7 @@ function furnish(map, seed, o = {}) {
   if (THEME === THEMES.lair) for (let i = 0; i < cells.length; i++) if (cells[i] === -1 && prng.chance(0.06)) feats.push({ type: "claws", x: (i % W) + prng.range(0.3, 0.7), y: Math.floor(i / W) + prng.range(0.3, 0.7), a: prng.range(0, Math.PI) });
   // guardian statues just inside some doorways (tombs; now and then in a dwarven hold)
   if (THEME.guardians) for (const r of rooms) {
-    if (r.shape.type === "cave" || Math.min(r.w, r.h) < 3 || (r.mirror && r.twin)) continue;
+    if (r.shape.type === "cave" || Math.min(r.w, r.h) < 3) continue;
     for (const d of doors) {
       const [a, b] = doorRooms(d); if (a !== r.id && b !== r.id) continue; if (!["door", "double", "locked", "arch", "secret"].includes(d.type) || !prng.chance(THEME.guardians)) continue;
       const c = d.o === "v" ? (a === r.id ? [d.x - 1, d.y] : [d.x, d.y]) : (a === r.id ? [d.x, d.y - 1] : [d.x, d.y]), along = d.o === "v" ? [0, 1] : [1, 0];
