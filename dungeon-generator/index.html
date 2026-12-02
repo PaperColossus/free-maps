@@ -2988,6 +2988,7 @@ function addElevation(map, o, axC) {
   // ---- pits (a drop to the level below) and chimneys (a shaft up), in plain rooms and caves ----
   for (const r of roomsInOrder) {
     if (r.role || r.shape.pool || r.shape.hole || r.w * r.h < 25 || voidRoom(r)) continue;
+    if (feats.some(f => f.type === "chimney" && f.entrance && f.room === r.id)) continue; // the room's way in is already a shaft
     for (const kind of ["pit", "chimney"]) {
       if (!chance(0.025 * ((kind === "pit" ? THEME.pits : THEME.chimneys) || 1))) continue; // each is another way off the level, so they stay rare
       const cand = [];
