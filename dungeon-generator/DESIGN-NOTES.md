@@ -620,3 +620,43 @@ axis are furnished freely, and a twin's furniture that would stand on a copied c
 - **Conservatory** (manors and sanctums): a fountain in the middle or one in the wall, planters along the walls, potted
   trees and palms in the corners, a settee.
 
+## Ways in, by theme
+
+Every theme has its own kinds of way in (`ENTRY`), weighted for the main way in and for the others (the Entrances
+setting asks for one to three), and the main way in leads into a room fitted out as an entrance:
+
+| Theme | Main way in | Other ways in | Entrance room |
+|---|---|---|---|
+| Classic | stair, stair passage, built tunnel, gate | built tunnels, stair passages, stairs, a secret passage | guardroom |
+| Tomb | sealed great door down a passage, stair passage | robbers' rough tunnels breaking through a wall, a secret way | antechamber |
+| Dwarven hold | great gate down a wide passage | built tunnels, stair passages, stairs | gate hall |
+| Temple | great doors down a processional way, stair passage | stair passages, a side passage, a secret way | narthex |
+| Natural caverns | winding cave passage, a shaft from above | cave passages, shafts | (a cave) |
+| Monster lair | wide cave mouth, cave passage | cave passages, a mouth, a shaft | (the den's mouth) |
+| Mine | adit (wide, straight or bending), a shaft | adits, shafts | pithead |
+| Sewer | manhole and ladder, outfall culvert behind a grate, stair passage | manholes, outfalls | junction |
+| Fortress | gate in the outer wall | sally ports, a secret escape | gate hall |
+| Manor house | front door | side doors | foyer |
+| Arcane sanctum | stair, great doors, an arrival circle | an arrival circle, secret passages, stairs | anteroom |
+
+Kinds: a **stair** up in the room; a **stair passage**, a short built passage with steps up out of the level at its far
+end; a **built tunnel**; a **gate** (great doors or a portcullis) in a building's outer wall or at the mouth of a passage,
+two squares wide where the theme runs to it; a **door** or **sally port** in an outer wall; a **cave passage**, winding
+through the rock (the cheapest way out with turns cheap and each square's cost rough, so it wanders) and drawn as a
+natural tunnel; a **cave mouth**, a wide natural tunnel; **robbers' tunnels**, rough and winding, breaking through a wall in
+a ragged breach; a **secret passage** behind a secret door (rough and winding in a tomb); an **adit**; an **outfall**, a
+culvert barred by a grate (a sewer's channel runs down it); a **shaft** or **manhole** from above with its ladder (in a
+mine with its windlass overhead); an **arrival circle** in the floor. A main way in tries the theme's kinds in weighted
+order (in-room kinds in the first room, or for shafts and circles the nearest roomy one; passages from the first room or
+the nearest that can reach out; doors and gates in a building from the room fit to greet visitors), falling back to a
+stair; other ways in go far from the first, on other sides of the map.
+
+Entrance rooms: a **gate hall** has guards either side of the gate (suits of armour, or a hold's ancestors in stone),
+weapon racks, a bench, braziers; a **narthex** the holy water by the door, benches, a rack of candles, the god's image
+facing the door; an **antechamber** guardians on plinths either side of the way in, braziers, urns on plinths, jars of
+offerings; an **anteroom** the arrival circle (for a sanctum entered by magic) or a bench, a lectern with the visitors'
+book, candelabras, a cloak stand; a **pithead** the clerk's tally table, lamp and tool racks, crates of gear; a classic
+dungeon's way in leads into a guardroom, a sewer's into a junction, a manor's into the foyer.
+
+A **star** marks the start, where the main way in meets the dungeon (shown with the room numbers; "Start" in the key).
+
