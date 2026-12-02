@@ -455,15 +455,21 @@ function inPoly(pts, px, py) {
   }
   return c;
 }
-function inRoom(r, px, py) {
-  if (r.holes && r.holes.some(hp => inPoly(hp, px, py))) return false;
-  for (const p of r.poly) if (inPoly(p, px, py)) return true;
+const CAVE_POLY = new WeakMap(), POLY_BOX = new WeakMap();
+const polyBox = p => { let b = POLY_BOX.get(p); if (!b) { b = [Infinity, Infinity, -Infinity, -Infinity]; for (const [x, y] of p) { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; } POLY_BOX.set(p, b); } return b; };
+function inRoom(r, px, py) { // a quick test against each polygon's box before the full one
+  if (r.holes && r.holes.some(hp => { const b = polyBox(hp); return px >= b[0] && px <= b[2] && py >= b[1] && py <= b[3] && inPoly(hp, px, py); })) return false;
+  if (!r.poly && r.shape && r.shape.type === "cave") { if (!CAVE_POLY.has(r.shape)) roomPoly({ x: 0, y: 0, w: r.w, h: r.h, shape: r.shape }); const qx = px - r.x, qy = py - r.y; // its outline where the cave's box starts at 0, 0
+    for (const p of CAVE_POLY.get(r.shape)) { const b = polyBox(p); if (qx >= b[0] && qx <= b[2] && qy >= b[1] && qy <= b[3] && inPoly(p, qx, qy)) return true; } return false; }
+  for (const p of r.poly) { const b = polyBox(p); if (px >= b[0] && px <= b[2] && py >= b[1] && py <= b[3] && inPoly(p, px, py)) return true; }
   return false;
 }
 const arcPts = (cx, cy, R, a0, a1, n) => { const pts = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; pts.push([cx + Math.cos(a) * R, cy + Math.sin(a) * R]); } return pts; };
 const circlePts = (cx, cy, R) => { const n = Math.max(32, Math.round(R * 22)), pts = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; pts.push([cx + Math.cos(a) * R, cy + Math.sin(a) * R]); } return pts; };
 // Solid centres ("ring" rooms): the floor runs round a block of rock.
 function roomHoles(r) {
+  if (r.shape && r.shape.type === "cave" && r.shape.islands) return r.shape.islands.map(c => { const n = c.rad.length, pts = [];
+    for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; pts.push([r.x + c.x + Math.cos(a) * c.rad[i], r.y + c.y + Math.sin(a) * c.rad[i]]); } return orient(pts); });
   const sh = r.shape, hole = sh && sh.hole;
   if (!hole) return [];
   const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
@@ -478,12 +484,13 @@ function roomPoly(r) {
     return [orient([[x, y + hb.y], [x + w, y + hb.y], [x + w, y + hb.y + hb.h], [x, y + hb.y + hb.h]]),
             orient([[x + vb.x, y], [x + vb.x + vb.w, y], [x + vb.x + vb.w, y + h], [x + vb.x, y + h]])];
   }
-  if (sh.type === "cave") {
-    return sh.circles.map(c => {
-      const n = c.rad ? c.rad.length : 32, pts = [];
-      for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, rr2 = c.rad ? c.rad[i] : c.r; pts.push([x + c.x + Math.cos(a) * rr2, y + c.y + Math.sin(a) * rr2]); }
-      return orient(pts);
-    });
+  if (sh.type === "cave") { // its lumps' outlines, worked out once for the shape and moved to where the room stands
+    let rel = CAVE_POLY.get(sh);
+    if (!rel) { rel = sh.circles.map(c => { const n = c.rad ? c.rad.length : 32, pts = [];
+        for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, rr2 = c.rad ? c.rad[i] : c.r; pts.push([c.x + Math.cos(a) * rr2, c.y + Math.sin(a) * rr2]); }
+        return orient(pts); });
+      CAVE_POLY.set(sh, rel); }
+    return rel.map(p => { const q = p.map(([a, b]) => [x + a, y + b]), bb = polyBox(p); POLY_BOX.set(q, [bb[0] + x, bb[1] + y, bb[2] + x, bb[3] + y]); return q; });
   }
   if (sh.type === "quatrefoil") { // a square core with a half-circle lobe on each side
     const cx = x + w / 2, cy = y + h / 2, rl = w / 4, k = w / 2;
@@ -573,21 +580,49 @@ function doorOK(r, x, y, d) {
 // (each new one centred on existing floor, as in Brogue's chunky rooms),
 // plus smooth "mouth" lobes touching the sides so halls and doors can attach.
 // Angular caves (a mine's chambers, cut with picks) are the same lumps drawn as a few flat, uneven faces.
-function makeCave(rng, w, h, angular) {
-  const circles = [];
+/* Cave styles (style): "chamber", the blob above; "gallery", a long winding cave along a wandering spine, swelling and
+   narrowing, with side pockets; "lobed", a central chamber with two to four arms reaching out to the walls; "twin", two
+   chambers joined by a narrow neck; "grand", a vast cavern of many lobes with pillars of living rock standing in it
+   (islands: holes in its floor). Every style ends with the mouths on its sides, so passages can meet it. */
+function makeCave(rng, w, h, angular, style = "chamber") {
+  const circles = [], islands = [];
   const lumpy = (cx, cy, r) => { const rad = []; let v = 0;
     if (angular) for (let i = 0; i < 8; i++) rad.push(r * (1 + rng.range(-0.16, 0.05)));
-    else for (let i = 0; i < 28; i++) { v = v * 0.55 + rng.range(-0.09, 0.07); rad.push(r * (1 + v)); }
+    else for (let i = 0; i < 28; i++) { v = v * 0.6 + rng.range(-0.15, 0.11); rad.push(r * (1 + v)); } // rough: bulges and dents, not a circle
     circles.push({ x: cx, y: cy, r, rad }); };
   const inFloor = (px, py) => circles.some(c => (px - c.x) ** 2 + (py - c.y) ** 2 < (c.r * 0.8) ** 2);
-  lumpy(w / 2, h / 2, Math.max(1.2, Math.min(w, h) / 2 - 0.8));
-  const want = rng.int(3, 3 + Math.round(w * h / 9));
-  for (let t = 0, made = 0; t < 300 && made < want; t++) {
-    const r = rng.range(1.1, Math.max(1.2, Math.min(2.6, Math.min(w, h) / 2 - 0.2)));
-    const cx = rng.range(r * 1.12, w - r * 1.12), cy = rng.range(r * 1.12, h - r * 1.12);
-    if (cx < r || cy < r || !inFloor(cx, cy)) continue;
-    lumpy(cx, cy, r); made++;
-  }
+  const clampC = (cx, cy, r) => [Math.max(r + 0.05, Math.min(w - r - 0.05, cx)), Math.max(r + 0.05, Math.min(h - r - 0.05, cy))];
+  const chain = (x0, y0, x1, y1, r0, r1, wob) => { // lumps along a line, swelling and narrowing, wandering sideways
+    const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(2, Math.ceil(L / 1.1)), nx = -(y1 - y0) / (L || 1), ny = (x1 - x0) / (L || 1); let off = 0;
+    for (let k = 0; k <= n; k++) { const t = k / n; off = off * 0.6 + rng.range(-wob, wob); const r = Math.max(0.9, (r0 + (r1 - r0) * t) * rng.range(0.85, 1.15));
+      const [cx, cy] = clampC(x0 + (x1 - x0) * t + nx * off, y0 + (y1 - y0) * t + ny * off, r); lumpy(cx, cy, r); } };
+  const blob = (cx, cy, R, extra) => { lumpy(cx, cy, R); for (let t = 0, made = 0; t < 200 && made < extra; t++) { const r = rng.range(1.0, Math.max(1.1, R * 0.9)), a = rng.range(0, Math.PI * 2), d = rng.range(0.3, 1) * R;
+      const [px, py] = clampC(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r); if (!inFloor(px, py)) continue; lumpy(px, py, r); made++; } };
+  const long = w >= h, Lw = long ? w : h, Sw = long ? h : w, P = (u, v) => long ? [u, v] : [v, u]; // u along the cave's length, v across
+  if (style === "gallery") { // from the middle out to both ends, so the first lump (where the number would like to be) is in the middle
+    const rMax = Math.max(1, Math.min(2.2, Sw / 2 - 0.2)), mid = P(Lw / 2, Sw / 2);
+    chain(...mid, ...P(1.3, Sw / 2 + rng.range(-0.3, 0.3) * Sw), rMax, rMax * 0.75, Sw * 0.18); circles.push(circles.splice(0, 1)[0]); circles.unshift(circles.pop());
+    chain(...mid, ...P(Lw - 1.3, Sw / 2 + rng.range(-0.3, 0.3) * Sw), rMax * 0.9, rMax * 0.7, Sw * 0.18);
+    for (let k = 0, n = rng.int(1, 3); k < n; k++) { const u = rng.range(2, Lw - 2), [px, py] = P(u, Sw / 2); if (inFloor(px, py)) blob(...clampC(px + rng.range(-1, 1), py + rng.range(-1, 1), 1.1), 1.1, 1); } }
+  else if (style === "lobed") { const R = Math.max(1.4, Math.min(w, h) * 0.24); blob(w / 2, h / 2, R, 2); // the arms, each a chain out to a wall
+    const arms = rng.int(2, 4), a0 = rng.range(0, Math.PI * 2);
+    for (let k = 0; k < arms; k++) { const a = a0 + k * Math.PI * 2 / arms + rng.range(-0.35, 0.35), ex = w / 2 + Math.cos(a) * (w / 2 - 1.2), ey = h / 2 + Math.sin(a) * (h / 2 - 1.2);
+      chain(w / 2, h / 2, ex, ey, R * 0.8, rng.range(1.0, 1.5), 0.5); if (rng.chance(0.5)) blob(...clampC(ex, ey, 1.4), 1.4, 1); } }
+  else if (style === "twin") { const R = Math.max(1.4, Math.min(Sw / 2 - 0.3, Lw / 4 - 0.2));
+    blob(...P(Lw * 0.25 + 0.3, Sw / 2), R, 3); blob(...P(Lw * 0.75 - 0.3, Sw / 2), R * rng.range(0.8, 1.05), 3);
+    chain(...P(Lw * 0.25, Sw / 2), ...P(Lw * 0.75, Sw / 2 + rng.range(-0.5, 0.5)), 0.95, 0.95, 0.3); } // the narrow neck between
+  else { const R = Math.max(1.2, Math.min(w, h) / 2 - (style === "grand" ? 1.6 : 0.8)); lumpy(w / 2, h / 2, R);
+    const want = style === "grand" ? rng.int(10, 10 + Math.round(w * h / 10)) : rng.int(3, 3 + Math.round(w * h / 9));
+    for (let t = 0, made = 0; t < (style === "grand" ? 900 : 300) && made < want; t++) {
+      const r = rng.range(1.1, Math.max(1.2, Math.min(style === "grand" ? 3.2 : 2.6, Math.min(w, h) / 2 - 0.2)));
+      const cx = rng.range(r * 1.12, w - r * 1.12), cy = rng.range(r * 1.12, h - r * 1.12);
+      if (cx < r || cy < r || !inFloor(cx, cy)) continue;
+      lumpy(cx, cy, r); made++; }
+    if (style === "grand") { // pillars of living rock standing in the floor, each with floor all round it
+      const deep = (px, py, m) => [[m, 0], [-m, 0], [0, m], [0, -m], [m * 0.7, m * 0.7], [-m * 0.7, m * 0.7], [m * 0.7, -m * 0.7], [-m * 0.7, -m * 0.7]].every(([a, b]) => inFloor(px + a, py + b));
+      for (let t = 0, made = 0, n = rng.int(1, 4); t < 200 && made < n; t++) { const r = rng.range(0.45, 1.1), px = rng.range(2, w - 2), py = rng.range(2, h - 2);
+        if (!deep(px, py, r + 1.6) || islands.some(q => Math.hypot(q.x - px, q.y - py) < q.r + r + 1.6) || Math.hypot(px - w / 2, py - h / 2) < r + 1.4) continue;
+        const rad = []; let v = 0; for (let i = 0; i < 18; i++) { v = v * 0.5 + rng.range(-0.18, 0.14); rad.push(r * (1 + v)); } islands.push({ x: px, y: py, r, rad }); made++; } } }
   for (let side = 0; side < 4; side++) {
     for (let t = 0; t < 16; t++) {
       const r = rng.range(1.7, Math.max(1.7, Math.min(2.3, Math.min(w, h) / 2)));
@@ -604,7 +639,13 @@ function makeCave(rng, w, h, angular) {
       break;
     }
   }
-  return { type: "cave", circles };
+  if (!angular) { // nooks and crevices: small lumps pushed out from the floor's edge, so the walls are broken, not bubbles
+    const n0 = circles.length, want = Math.round(2 + w * h / 14);
+    for (let t = 0, made = 0; t < 400 && made < want; t++) { const c = circles[rng.int(0, n0 - 1)], a = rng.range(0, Math.PI * 2), r = rng.range(0.55, 1.0), d = c.r * rng.range(0.9, 1.15);
+      const px = c.x + Math.cos(a) * d, py = c.y + Math.sin(a) * d; if (px - r < 0.05 || py - r < 0.05 || px + r > w - 0.05 || py + r > h - 0.05) continue;
+      if (islands.some(q => Math.hypot(q.x - px, q.y - py) < q.r + r + 0.9)) continue; const rad = []; let v = 0; for (let i = 0; i < 14; i++) { v = v * 0.5 + rng.range(-0.25, 0.2); rad.push(r * (1 + v)); }
+      circles.push({ x: px, y: py, r, rad }); made++; } }
+  return islands.length ? { type: "cave", circles, islands } : { type: "cave", circles };
 }
 // Hewn room: an irregular polygon cut from its footprint. Each corner gets
 // its own cut (angled at an uneven slope, stepped, or left square), all on
@@ -642,8 +683,15 @@ function pickShape(rng, w, h, variety, first) {
   if (variety === "caves" && (!first || THEME.caveAll)) {
     if (!THEME.caveAll && (!rng.chance(0.8) || Math.min(w, h) < 4)) return rect;
     if (THEME.caveAll && Math.min(w, h) < 4) { w = Math.max(w, 4); h = Math.max(h, 4); }
-    const cw = w + rng.int(1, 3), ch = h + rng.int(1, 3);
-    return [cw, ch, makeCave(rng, cw, ch, THEME.tunnels === "mine")];
+    // the cave's style (the theme's leanings), and its box: a gallery long and narrow, a lobed or twin cave roomier, a grand cavern vast
+    let style = themePick(rng, THEME.caveStyles || { chamber: 5, gallery: 1, lobed: 1 }), turn = rng.chance(0.5);
+    if (style === "grand") { if (pickShape.grand) style = "lobed"; else pickShape.grand = true; } // one grand cavern to a level
+    let cw = w + rng.int(1, 3), ch = h + rng.int(1, 3);
+    if (style === "gallery") { const L = Math.min(18, Math.max(10, Math.max(w, h) * 2 + rng.int(-1, 2))), Wd = rng.int(4, 6); [cw, ch] = turn ? [L, Wd] : [Wd, L]; }
+    else if (style === "lobed") { cw = Math.min(14, Math.max(9, w + rng.int(3, 5))); ch = Math.min(14, Math.max(9, h + rng.int(3, 5))); }
+    else if (style === "twin") { const L = rng.int(11, 15), Wd = rng.int(5, 7); [cw, ch] = turn ? [L, Wd] : [Wd, L]; }
+    else if (style === "grand") { cw = rng.int(13, 17); ch = rng.int(11, 15); }
+    return [cw, ch, makeCave(rng, cw, ch, THEME.tunnels === "mine", style)];
   }
   if (first || variety === "rect" || !rng.chance((variety === "many" ? 0.65 : 0.33) * (THEME.rectBias ? 1 - THEME.rectBias * 0.5 : 1) * (THEME.shapes ? 1.3 : 1))) return rect;
   const opts = [];
@@ -1315,12 +1363,12 @@ const THEMES = {
       noun: ["Clan Ulbrek", "Clan Durvik", "the Anvil-King", "the Hearthguard", "Clan Morrak", "the Stone Kings", "Clan Hrolm"] },
     zoneNoun: ["Halls", "Deeps", "Galleries", "Ways"] },
 };
-THEMES.caverns = { pilasters: 0, name: "Natural caverns", forceShapes: "caves", caveAll: true, clustersOff: true, riverMin: "some", magma: 0.35, chasms: 1.5, elevationUp: true, cavePurposes: true,
+THEMES.caverns = { pilasters: 0, name: "Natural caverns", caveStyles: { chamber: 3, gallery: 3, lobed: 2, twin: 2, grand: 1 }, sizeUp: [0, 2], forceShapes: "caves", caveAll: true, clustersOff: true, riverMin: "some", magma: 0.35, chasms: 1.5, elevationUp: true, cavePurposes: true,
   doors: [["arch", 0.7], ["door", 0.18], ["secret", 0.07], ["locked", 0.05]],
   purposes: ["camp", "grotto", "fungus", "crystal", "camp"], filler: ["grotto", "grotto", "fungus", "crystal"], emptyBoost: -0.05,
   names: { place: ["Caverns", "Grottoes", "Deeps", "Hollows", "Underdark", "Caves", "Sinks"], adj: ["Glimmering", "Dripping", "Echoing", "Lightless", "Weeping", "Fungal", "Crystal", "Sunless", "Hollow"], noun: ["Worm", "Deep Mother", "Blind Fish", "Lantern-Moth", "Stone Ear", "Drowned Choir"] },
   zoneNoun: ["Caverns", "Grottoes", "Galleries", "Sinks"] };
-THEMES.lair = { pilasters: 0, name: "Monster lair", forceShapes: "caves", clustersOff: true, ruinMin: 0.5, cavePurposes: true, chasms: 0.8,
+THEMES.lair = { pilasters: 0, name: "Monster lair", caveStyles: { chamber: 4, lobed: 2, twin: 1, gallery: 1, grand: 1 }, forceShapes: "caves", clustersOff: true, ruinMin: 0.5, cavePurposes: true, chasms: 0.8,
   doors: [["arch", 0.6], ["door", 0.2], ["bars", 0.1], ["secret", 0.1]],
   purposes: ["den", "nests", "larder", "midden", "trophy", "nests"], filler: ["nests", "midden", "larder"], emptyBoost: 0.05,
   names: { place: ["Lair", "Den", "Warren", "Burrows", "Nest", "Hollow", "Pits"], adj: ["Gnawed", "Reeking", "Bloodied", "Scratching", "Hungry", "Splintered", "Rotting"], noun: ["Wyrm", "Ogre", "Ghoul", "Manticore", "Broodmother", "Troll", "Owlbear"] },
@@ -1333,7 +1381,7 @@ THEMES.temple = { name: "Temple complex", plants: 0.45, pilasters: 0.35,
   names: { place: ["Abbey", "Temple", "Priory", "Cathedral", "Sanctuary", "Cloisters", "Minster"], adj: ["Silent", "Gilded", "Hallowed", "Fallen", "Ashen", "Seven-Bell", "Sunken", "Starlit"], noun: ["Saint Varro", "the Dawn", "the Veiled Mother", "Saint Ilsabet", "the Last Light", "the Lantern"] },
   zoneNoun: ["Cloisters", "Chapels", "Halls", "Sanctum"] };
 // A mine is cut from the living rock: rough chambers (caves) joined by rough drifts (natural tunnels), no masonry.
-THEMES.mine = { pilasters: 0, name: "Mine", tunnels: "mine",
+THEMES.mine = { pilasters: 0, name: "Mine", caveStyles: { chamber: 5, gallery: 2, lobed: 1 }, tunnels: "mine",
   forceShapes: "caves", caveAll: true, clustersOff: true, cavePurposes: true, layout: "halls", hallShape: "winding", hallLonger: 2,
   ruinMin: 0.35, pits: 4, chasms: 1.3,
   doors: [["arch", 0.55], ["door", 0.3], ["locked", 0.1], ["secret", 0.05]],
@@ -1427,7 +1475,7 @@ function linkLevels(map, o) {
   }
 }
 function generateLevel(o) {
-  THEME = THEMES[o.theme] || THEMES.classic;
+  THEME = THEMES[o.theme] || THEMES.classic; pickShape.grand = false;
   const rng = RNG(o.seed + "|layout");
   const grid = new Int16Array(G * G);
   const I = (x, y) => y * G + x;
@@ -1514,10 +1562,11 @@ function generateLevel(o) {
       else if (d === 2) r = { x: ex - w + 1, y: ey - off, w, h };
       else if (d === 1) r = { x: ex - off, y: ey, w, h };
       else r = { x: ex - off, y: ey - h + 1, w, h };
-      r.shape = shape; r.poly = roomPoly(r);
+      r.shape = shape; if (shape.type !== "cave") r.poly = roomPoly(r); // a cave is tested on its cached outline; its own made once it is chosen
       if (entryOK(r, ex, ey, d)) fits.push(r);
     }
-    return fits.length ? rng.pick(fits) : null;
+    const pick = fits.length ? rng.pick(fits) : null; if (pick && !pick.poly) pick.poly = roomPoly(pick);
+    return pick;
   }
   function rectFree(r, clear, allow) {
     for (let y = r.y - clear; y < r.y + r.h + clear; y++) for (let x = r.x - clear; x < r.x + r.w + clear; x++) {
@@ -1657,7 +1706,7 @@ function generateLevel(o) {
     else if (m.type === "hewn") m.pts = m.pts.map(([px, py]) => [w - px, py]);
     else if (m.type === "ell") m.corner = [1, 0, 3, 2][m.corner];
     else if (m.type === "bars") m.vb.x = w - m.vb.x - m.vb.w;
-    else if (m.type === "cave") m.circles.forEach(c => {
+    else if (m.type === "cave") m.circles.concat(m.islands || []).forEach(c => {
       c.x = w - c.x;
       if (c.rad) { const n = c.rad.length, src = c.rad.slice(); for (let i = 0; i < n; i++) c.rad[i] = src[((n >> 1) - i + n) % n]; }
     });
@@ -1672,7 +1721,7 @@ function generateLevel(o) {
     if (w % 2 === 0) w++;
     if (sh.type === "hewn") sh = makeHewn(rng, w, h, true);
     if (sh.type === "bars") { let vw = sh.vb.w; if ((w - vw) % 2) vw = vw + 1 <= w - 2 ? vw + 1 : vw - 1; sh = { type: "bars", hb: sh.hb, vb: { x: (w - vw) / 2, w: vw } }; }
-    if (sh.type === "cave") sh = { type: "cave", circles: sh.circles.concat(mirrorShape({ type: "cave", circles: sh.circles }, w).circles) };
+    if (sh.type === "cave") { const m = mirrorShape({ type: "cave", circles: sh.circles, islands: sh.islands || [] }, w); sh = { type: "cave", circles: sh.circles.concat(m.circles) }; if (m.islands.length) sh.islands = (sh.islands || []).concat(m.islands); }
     return [w, h, sh];
   }
   function proposeAxis(p, d, hall) { // a room centred on the axis, straight above or below p
@@ -7429,6 +7478,14 @@ function renderMap(canvas, map, st, S) {
       ctx.save(); ctx.translate(bx * S, by * S); ctx.rotate(jr.range(0, Math.PI)); workedStone(ctx, 0, 0, sz * jr.range(1.1, 1.6) * S, sz * S, jr.f()); ctx.restore();
     }
   }
+  // ---- pillars of living rock standing in a grand cavern: the paper, hatched like the rock round the map, inside their wall ----
+  for (const r of map.rooms) for (const hp of (r.shape && r.shape.islands ? r.holes || [] : [])) {
+    ctx.save(); const path = new Path2D(); hp.forEach(([x, y], i) => i ? path.lineTo(x * S, y * S) : path.moveTo(x * S, y * S)); path.closePath(); ctx.clip(path);
+    ctx.fillStyle = pal.bg; ctx.fill(path); const jr = RNG(map.seed + "|island|" + r.id + "|" + hp[0][0].toFixed(2)), xs = hp.map(q => q[0]), ys = hp.map(q => q[1]), b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.6, S * 0.02); ctx.lineCap = "round"; ctx.beginPath();
+    for (let y = b[1] - 0.2; y < b[3] + 0.2; y += 0.3) for (let x = b[0] - 0.2; x < b[2] + 0.2; x += 0.3) { const a = jr.range(0, Math.PI), cx = x + jr.range(0, 0.3), cy = y + jr.range(0, 0.3), L = 0.17;
+      for (let k = -1; k <= 1; k++) { const ox = -Math.sin(a) * k * 0.07, oy = Math.cos(a) * k * 0.07; ctx.moveTo((cx + ox - Math.cos(a) * L) * S, (cy + oy - Math.sin(a) * L) * S); ctx.lineTo((cx + ox + Math.cos(a) * L) * S, (cy + oy + Math.sin(a) * L) * S); } }
+    ctx.stroke(); ctx.restore(); ctx.lineCap = "butt"; }
   // ---- the start: a star where the main way in meets the dungeon ----
   { const sp = st.numbers && startPoint(map); if (sp) { const [sx, sy] = sp, R = S * 0.24; ctx.beginPath();
       for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? R * 0.45 : R; k ? ctx.lineTo(sx * S + Math.cos(a) * rr, sy * S + Math.sin(a) * rr) : ctx.moveTo(sx * S + Math.cos(a) * rr, sy * S + Math.sin(a) * rr); } ctx.closePath();

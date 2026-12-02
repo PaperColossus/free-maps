@@ -660,3 +660,15 @@ dungeon's way in leads into a guardroom, a sewer's into a junction, a manor's in
 
 A **star** marks the start, where the main way in meets the dungeon (shown with the room numbers; "Start" in the key).
 
+## Cave shapes and sizes
+
+Caves come in five styles, picked by the theme (`caveStyles`): **chamber** (the lumpy blob), **gallery** (a long
+winding cave, 10-18 squares, along a wandering spine that swells and narrows, with side pockets), **lobed** (a central
+chamber with two to four arms reaching to the walls), **twin** (two chambers joined by a narrow neck) and **grand** (a
+vast cavern of many lobes, 13-17 by 11-15, with pillars of living rock standing in it, hatched like the rock outside;
+one to a level). Every cave's walls are rough (bulges and dents, not circles) and broken by small nooks and crevices
+pushed out from the floor's edge. Natural caverns lean to galleries, lobed and twin caves and are a little larger;
+lairs keep more chambers; a mine's chambers stay mostly hewn chambers with some galleries. The median cavern floor rose
+from about 39 to 59 squares, the largest from 78 to about 160. Cave outlines are worked out once per shape and tested
+against boxes first, so the larger caves generate in about the same time as before.
+
