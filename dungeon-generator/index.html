@@ -2585,6 +2585,10 @@ function generateLevel(o) {
   map.lakes = addLakes(map, o.seed, o.water);
   if (SYM !== "none") mirrorDecor(map, AX - ox);
   addElevation(map, o, SYM !== "none" ? AX - ox : null);
+  if (SYM !== "none") { // a rise copied into a mirrored room (construction) takes away the room's own furniture standing on its edge
+    const rises = map.features.filter(f => f.pts && f.type !== "gallery");
+    map.features = map.features.filter(f => !(f.w !== undefined && f.h !== undefined && !f.pts && !isStructure(f) && f.type !== "rug" && f.type !== "carpet" && f.type !== "flight" && f.type !== "stairs"
+      && rises.some(e => e.pts.some(([x, y]) => Math.abs(x - f.x) < f.w / 2 && Math.abs(y - f.y) < f.h / 2)))); }
   addRuin(map, o, entryId);
   addDrops(map, o, entryId);
   addZones(map, o);

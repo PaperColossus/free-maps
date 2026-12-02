@@ -96,7 +96,8 @@ const { chromium } = require('playwright');
         const ax = m.rooms.find(r => r.axis); if (!ax) continue;
         const mid = ax.x + ax.w / 2;
         for (const t of ['dais', 'ledge', 'gallery', 'flight', 'pit', 'chimney', 'catwalk', 'upper']) {
-          const L = m.features.filter(f => f.type === t && f.x < mid - 0.01).length, R = m.features.filter(f => f.type === t && f.x > mid + 0.01).length;
+          const mine = f => f.type === t && !f.up && !f.entrance; // ways in (a stair passage's steps, a shaft from above) are one-offs, like the entrance stair
+          const L = m.features.filter(f => mine(f) && f.x < mid - 0.01).length, R = m.features.filter(f => mine(f) && f.x > mid + 0.01).length;
           if (L !== R) note('asymmetric', o.seed, [t, L, R]);
         }
       }

@@ -596,7 +596,7 @@ table, sometimes a settee, and a chandelier.
 A symmetric layout mirrors the building: walls, room shapes, doorways, level changes, columns, pillars built into the
 walls, and pools, basins, fountains, wells and fonts that were built with a room by its plan (a court's fountain, a
 hub's pool), and lakes. Furniture and props are each room's own: mirrored rooms choose their own purposes, rooms on the
-axis are furnished freely, and a twin's furniture that would stand on a copied column or pool is taken away.
+axis are furnished freely, and a twin's furniture that would stand on a copied column, pool or rise is taken away.
 
 ## Pillars, wall pillars, plants, fountains and armour
 
