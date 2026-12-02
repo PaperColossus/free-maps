@@ -3824,7 +3824,7 @@ function addEntrances(map, o, firstId) {
   const E = ENTRY[o.theme] || ENTRY.classic, building = !!E.building;
   const fit = q => { const a = q.w * q.h, plainShape = ["rect", "roundrect", "chamfer"].includes(q.shape.type); return (THEME.frontDoor === "gate" && q.role === "gate" ? -60 : 0) + (a >= 9 && a <= 42 ? 0 : 25) + (plainShape ? 0 : 8) + Math.abs(a - 20) * 0.3 + (q === first ? -3 : 0) + (q.depth || 0) * 0.6 + (q.twin ? 30 : q.axis ? -4 : 0) + rng.f() * 6; };
   // a winding way through the rock: the cheapest path, turns cheap, each square's cost rough with noise so it wanders
-  const windingRoute = (r, wander) => { const nz = i => { let h = (i * 2654435761 + 1013904223) >>> 0; h ^= h >>> 15; return (h % 1000) / 1000; };
+  const windingRoute = (r, wander) => { const nz = i => { let h = (i * 2654435761 + 1013904223) >>> 0; h = (h ^ (h >>> 15)) >>> 0; return (h % 1000) / 1000; }; // in [0, 1): never a negative cost
     const solid = (x, y) => at(x, y) === 0 && DIRS.every(([dx, dy]) => { const v = at(x + dx, y + dy); return v === 0 || v === r.id; });
     const dist = new Map(), prev = new Map(), salt = rng.int(1, 9999), hp = [], // a binary heap of [cost, key]
       push = e => { hp.push(e); let n = hp.length - 1; while (n) { const pa = (n - 1) >> 1; if (hp[pa][0] <= hp[n][0]) break; [hp[pa], hp[n]] = [hp[n], hp[pa]]; n = pa; } },
@@ -3832,7 +3832,8 @@ function addEntrances(map, o, firstId) {
     for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d];
       for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) { if (at(x, y) !== r.id || at(x + dx, y + dy) !== 0 || !doorOK(r, x, y, d) || !solid(x + dx, y + dy)) continue;
         const k = ((y + dy) * W + x + dx) * 4 + d; dist.set(k, 0); prev.set(k, [x, y]); push([0, k]); } }
-    while (hp.length) { const [c, k] = pop(); if (c > dist.get(k)) continue; const ii = k >> 2, h = k & 3, x = ii % W, y = (ii - x) / W;
+    let pops = 0; const cap = 70 * (1 + wander); // no further than a long tunnel's cost, and only so much searching
+    while (hp.length) { const [c, k] = pop(); if (c > dist.get(k)) continue; if (c > cap || ++pops > 30000) return null; const ii = k >> 2, h = k & 3, x = ii % W, y = (ii - x) / W;
       if (x === 0 || y === 0 || x === W - 1 || y === H - 1) { const d = x === 0 ? 2 : y === 0 ? 3 : x === W - 1 ? 0 : 1; if (d !== h) continue;
         const path = []; let t = k; while (typeof prev.get(t) === "number") { path.push([(t >> 2) % W, Math.floor((t >> 2) / W)]); t = prev.get(t); } path.push([(t >> 2) % W, Math.floor((t >> 2) / W)]);
         path.reverse(); const [sx, sy] = prev.get(t); if (path.length < 3 || path.length > 70) continue; return { sx, sy, d0: t & 3, d, path }; }
