@@ -877,6 +877,10 @@ function buildGeometry(map) {
     const ring = p => [p.map(([x, y]) => [x, y]).concat([[p[0][0], p[0][1]]])];
     try {
       map.outline = polygonClipping.union(...polys.map(ring));
+      // slivers of rock left enclosed where rough cave lumps don't quite meet are floor: anything under a square's worth
+      const area = rg => { let s = 0; for (let i = 0; i + 1 < rg.length; i++) s += rg[i][0] * rg[i + 1][1] - rg[i + 1][0] * rg[i][1]; return Math.abs(s) / 2; };
+      const slivers = map.outline.flatMap(poly => poly.slice(1).filter(rg => area(rg) < 0.8));
+      if (slivers.length) { for (const rg of slivers) polys.push(orient(rg.slice(0, -1).map(([x, y]) => [x, y]))); map.outline = polygonClipping.union(...polys.map(ring)); }
       if (holes.length) map.outline = polygonClipping.difference(map.outline, ...holes.map(ring));
     }
     catch (e) { map.outline = null; }
@@ -2747,7 +2751,9 @@ function addElevation(map, o, axC) {
     }
     // ---- cave ledges ----
     if (t === "cave" && r.w * r.h >= 30 && rng.chance(lots ? 0.7 : 0.4)) {
-      for (let tries = 0; tries < 12; tries++) {
+      // a big cave may step down more than once: two cliffs (now and then three), each well apart from the others
+      const nWant = r.w * r.h >= 90 && rng.chance(0.35) ? 3 : r.w * r.h >= 45 && rng.chance(lots ? 0.6 : 0.4) ? 2 : 1, mine = [];
+      for (let tries = 0; tries < 12 * nWant && mine.length < nWant; tries++) {
         // the ledge follows the rock: walked out both ways from a point in the cave, its heading bending steadily (a sweep
         // one way, sometimes an S) and wavering, its edge rough; it runs until it meets the cave wall
         const ang0 = rng.range(0, Math.PI * 2), bend = rng.range(-0.11, 0.11) * (rng.chance(0.25) ? 0 : 1), sBend = rng.chance(0.3);
@@ -2759,14 +2765,14 @@ function addElevation(map, o, axC) {
             const px = x - Math.sin(a) * j, py = y + Math.cos(a) * j; if (!(inRoom(r, px, py) && map.floorAt(px, py))) break; out.push([px, py]); } return out; };
         const back = walk(-1), fwd = walk(1), pts = back.reverse().concat([[cx, cy]], fwd);
         if (pts.length < 14 || pts.some(([x, y]) => busy(x, y, 0.25))) continue;
+        if (mine.some(q => q.pts.some(([a, b]) => pts.some(([x, y]) => Math.hypot(a - x, b - y) < 1.6)))) continue; // a square and more of floor between cliffs
         { let turn = 0; for (let k = 2; k < pts.length; k++) { const a1 = Math.atan2(pts[k - 1][1] - pts[k - 2][1], pts[k - 1][0] - pts[k - 2][0]), a2 = Math.atan2(pts[k][1] - pts[k - 1][1], pts[k][0] - pts[k - 1][0]); let d = a2 - a1; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; turn += d; }
           if (Math.abs(turn) > Math.PI * 0.9) continue; } // a sweep, not a loop back on itself
         // the way between the two levels: a natural ramp (the drop dies away into a slope), a scree slope, or carved steps
-        const way = rng.pick(["ramp", "ramp", "ramp", "scree", "steps", "steps"]), wide = way === "steps" ? 5 : rng.int(6, 9);
+        const way = rng.pick(["ramp", "ramp", "ramp", "scree", "steps", "steps"]), wide = way === "steps" ? 4 : rng.int(7, 10);
         const g0 = Math.max(3, Math.floor(pts.length * rng.range(0.25, 0.65)) - (wide >> 1)), g1 = Math.min(pts.length - 4, g0 + wide);
         if (g1 - g0 < 4) continue;
-        add({ type: "ledge", x: cx, y: cy, pts, low: rng.chance(0.5) ? 1 : -1, gap: [g0, g1], way }, r);
-        break;
+        const lf = { type: "ledge", x: cx, y: cy, pts, low: rng.chance(0.5) ? 1 : -1, gap: [g0, g1], way }; add(lf, r); mine.push(lf);
       }
     }
   }
@@ -6979,7 +6985,7 @@ function renderMap(canvas, map, st, S) {
         for (let k = 0; k < pts.length - 1; k++) for (const t of [0, 0.5]) { // a stroke every eighth of a square
           if ((k >= g0 && k < g1) || (k === pts.length - 2 && t)) continue; // none where the way across is
           const px = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * t, py = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * t, [nx, ny] = nrm(k + (t ? 1 : 0));
-          const dg = Math.min(Math.abs(k + t - g0), Math.abs(k + t - g1)), fade = f.way === "ramp" || f.way === "scree" ? Math.min(1, 0.25 + dg / 4) : 1; // a natural slope: the drop dies away into it
+          const dg = Math.min(Math.abs(k + t - g0), Math.abs(k + t - g1)), fade = 1; // (at a natural ramp the drop dies away round the curl at the cliff's end)
           const len = face * fade * (0.86 + 0.14 * Math.sin(k * 2.3 + t * 5)); // near-even, as one drop
           ctx.moveTo((px + nx * 0.04) * S, (py + ny * 0.04) * S); ctx.lineTo((px + nx * len) * S, (py + ny * len) * S);
         }
@@ -6987,25 +6993,35 @@ function renderMap(canvas, map, st, S) {
         ctx.lineWidth = Math.max(1.2, S * 0.045); ctx.beginPath();
         for (const [a, b] of [[0, g0], [g1, pts.length - 1]]) { ctx.moveTo(pts[a][0] * S, pts[a][1] * S); for (let k = a + 1; k <= b; k++) ctx.lineTo(pts[k][0] * S, pts[k][1] * S); }
         ctx.stroke();
-        if (f.way === "ramp" || f.way === "scree") { // a slope: a faint shade down its fall and long thin strokes spaced wide, all running
-          // the one way down (a gentle slope, after Lehmann), longest in the middle and dying away at the sides; scree strewn with loose stones
-          const jr = RNG(map.seed + "|slope|" + pts[g0][0].toFixed(2) + "," + pts[g0][1].toFixed(2)), n = g1 - g0;
-          let mx = 0, my = 0; for (let k = g0; k <= g1; k++) { const [a, b] = nrm(k); mx += a; my += b; } const ml = Math.hypot(mx, my) || 1; mx /= ml; my /= ml; // the fall line
-          const reach = t => 0.5 + 0.55 * Math.sin(t * Math.PI); // how far down the slope runs
-          ctx.beginPath(); for (let k = g0; k <= g1; k++) ctx.lineTo(pts[k][0] * S, pts[k][1] * S); for (let k = g1; k >= g0; k--) { const t = (k - g0) / n, L = reach(t); ctx.lineTo((pts[k][0] + mx * L) * S, (pts[k][1] + my * L) * S); }
-          ctx.closePath(); ctx.globalAlpha = 0.45; ctx.fillStyle = pal.shadow; ctx.fill(); ctx.globalAlpha = 1;
-          ctx.lineWidth = Math.max(0.6, S * 0.015); ctx.beginPath();
-          for (let k = g0; k <= g1; k++) { const t = (k - g0) / n; if (t < 0.08 || t > 0.92 || (f.way === "scree" && k % 3)) continue; /* scree: only a few strokes among the stones */ const L = reach(t) * (0.85 + jr.range(0, 0.15)), [px, py] = pts[k];
-            ctx.moveTo((px + mx * 0.06) * S, (py + my * 0.06) * S); ctx.lineTo((px + mx * L) * S, (py + my * L) * S); }
-          ctx.stroke();
-          if (f.way === "scree") { ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(0.5, S * 0.014);
-            for (let q = 0; q < n * 2.4; q++) { const kf = g0 + jr.range(0.1, 0.9) * n, k0 = Math.floor(kf), fr = kf - k0, px = pts[k0][0] + (pts[Math.min(g1, k0 + 1)][0] - pts[k0][0]) * fr, py = pts[k0][1] + (pts[Math.min(g1, k0 + 1)][1] - pts[k0][1]) * fr;
-              const d = jr.range(0.1, 1) * reach((kf - g0) / n) + jr.range(-0.05, 0.12), rr = jr.range(0.035, 0.085), a = jr.range(0, Math.PI);
+        if (f.way === "ramp" || f.way === "scree") {
+          // A natural ramp is left blank, as gentle ground is on a hachured map: the cliff dies away at each side of it, its top
+          // line curling back into the high ground and its hachures shortening to nothing round the curl. Scree is the same
+          // gap strewn with loose stones.
+          const curl = (k, dir) => { // from pts[k], carrying on the way the ledge runs (dir +1 forward, -1 back), turning toward the high side
+            const [ax, ay] = pts[k], [bx, by] = pts[k - dir], l = Math.hypot(ax - bx, ay - by) || 1; let hx = (ax - bx) / l, hy = (ay - by) / l;
+            const [lx, ly] = nrm(k), turnSign = Math.sign((-hy) * -lx + hx * -ly) || 1, out = [[ax, ay]]; let x = ax, y = ay, a = Math.atan2(hy, hx);
+            for (let s = 0; s < 8; s++) { a += turnSign * 0.21; x += Math.cos(a) * 0.09; y += Math.sin(a) * 0.09; out.push([x, y]); } return out; };
+          for (const [k, dir] of [[g0, 1], [g1, -1]]) { const c = curl(k, dir), n = c.length;
+            ctx.lineWidth = Math.max(1.2, S * 0.045); ctx.beginPath(); c.forEach(([x, y], q) => q ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S)); ctx.stroke();
+            ctx.lineWidth = Math.max(0.8, S * 0.022); ctx.beginPath(); // the hachures, on the low side of the curl, dying away
+            for (let q = 1; q < n - 1; q++) { const [x0, y0] = c[q - 1], [x1, y1] = c[q + 1], l = Math.hypot(x1 - x0, y1 - y0) || 1, s2 = dir * f.low, nx = -(y1 - y0) / l * s2, ny = (x1 - x0) / l * s2, L = face * (1 - q / (n - 1)) * 0.9;
+              if (L < 0.04) continue; ctx.moveTo((c[q][0] + nx * 0.04) * S, (c[q][1] + ny * 0.04) * S); ctx.lineTo((c[q][0] + nx * L) * S, (c[q][1] + ny * L) * S); }
+            ctx.stroke(); }
+          if (f.way === "scree") { const jr = RNG(map.seed + "|slope|" + pts[g0][0].toFixed(2) + "," + pts[g0][1].toFixed(2)), n = g1 - g0;
+            let mx = 0, my = 0; for (let k = g0; k <= g1; k++) { const [a, b] = nrm(k); mx += a; my += b; } const ml = Math.hypot(mx, my) || 1; mx /= ml; my /= ml;
+            ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(0.5, S * 0.014);
+            for (let q = 0; q < n * 2.4; q++) { const kf = g0 + jr.range(0.18, 0.82) * n, k0 = Math.floor(kf), fr = kf - k0, px = pts[k0][0] + (pts[Math.min(g1, k0 + 1)][0] - pts[k0][0]) * fr, py = pts[k0][1] + (pts[Math.min(g1, k0 + 1)][1] - pts[k0][1]) * fr;
+              const d = jr.range(-0.3, 0.9), rr = jr.range(0.035, 0.085), a = jr.range(0, Math.PI);
               ctx.beginPath(); ctx.ellipse((px + mx * d) * S, (py + my * d) * S, rr * S, rr * 0.7 * S, a, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); } }
-        } else { // a flight cut into the drop: treads following the ledge's own curve, one every step down the face, a side at each end
-          ctx.lineWidth = Math.max(1, S * 0.028); ctx.beginPath(); const n = g1 - g0, at = (q, o2) => { const k0 = Math.min(g1 - 1, Math.floor(q)), fr = q - k0, [nx, ny] = nrm(k0); return [(pts[k0][0] + (pts[k0 + 1][0] - pts[k0][0]) * fr + nx * o2) * S, (pts[k0][1] + (pts[k0 + 1][1] - pts[k0][1]) * fr + ny * o2) * S]; };
-          for (let k = 0; k <= 4; k++) { const o2 = k * face / 4; let first = true; for (let q = g0; q <= g1 + 1e-9; q += 0.5) { const [px, py] = at(q, o2); if (first) { ctx.moveTo(px, py); first = false; } else ctx.lineTo(px, py); } }
-          for (const q of [g0, g1]) { ctx.moveTo(...at(q, 0)); ctx.lineTo(...at(q, face)); }
+        } else { // a flight cut down the cliff: it runs from the top edge straight down the fall to the low floor, its treads across
+          // the fall (along the cliff), narrowing toward the bottom as every flight on the map does
+          const [ax, ay] = pts[g0], [bx, by] = pts[g1], mxp = (ax + bx) / 2, myp = (ay + by) / 2, l = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / l, uy = (by - ay) / l;
+          let fx = 0, fy = 0; for (let k = g0; k <= g1; k++) { const [a, b] = nrm(k); fx += a; fy += b; } const fl = Math.hypot(fx, fy) || 1; fx /= fl; fy /= fl;
+          const W0 = Math.min(0.95, l), W1 = W0 * 0.55, D = 1.0, top = -0.05, P = (u, v) => [(mxp + ux * u + fx * v) * S, (myp + uy * u + fy * v) * S];
+          ctx.fillStyle = pal.floor; ctx.beginPath(); ctx.moveTo(...P(-W0 / 2, top)); ctx.lineTo(...P(W0 / 2, top)); ctx.lineTo(...P(W1 / 2, D)); ctx.lineTo(...P(-W1 / 2, D)); ctx.closePath(); ctx.fill();
+          ctx.lineWidth = Math.max(1, S * 0.03); ctx.stroke();
+          ctx.lineWidth = Math.max(0.8, S * 0.024); ctx.beginPath();
+          for (let k = 1; k <= 5; k++) { const v = top + (D - top) * k / 6, w = W0 + (W1 - W0) * (v - top) / (D - top); ctx.moveTo(...P(-w / 2, v)); ctx.lineTo(...P(w / 2, v)); }
           ctx.stroke();
         }
       } else if (f.type === "steps") { // a flight within the level: treads narrowing toward the low end (d points down it)

@@ -672,15 +672,19 @@ lairs keep more chambers; a mine's chambers stay mostly hewn chambers with some 
 from about 39 to 59 squares, the largest from 78 to about 160. Cave outlines are worked out once per shape and tested
 against boxes first, so the larger caves generate in about the same time as before.
 
-## Cave ledges: curving, with ramps, scree and steps
+## Cave ledges: curving cliffs, ramps left blank, steps down the face
 
-Following hand-drawn cave maps (Dyson Logos's caves) and the hachure conventions for slopes (Lehmann: a sheer drop is
-short, close, heavy strokes; a gentle slope long, thin, widely spaced ones), a cave ledge now follows the rock: it is
-walked out both ways from a point in the cave, its heading bending steadily (a sweep, sometimes an S) and wavering,
-until it meets the cave wall (never looping back on itself). The way between its two levels is one of:
-- **a natural ramp** (half of ledges): a gap 1.5-2.25 squares wide where the cliff's hachures shorten and die away into
-  a slope, drawn as a faint shade with long thin strokes all running the one way down its fall, longest in the middle;
-- **a scree slope**: the same, strewn with loose stones of mixed size, only a few strokes among them;
-- **carved steps** (a third): a flight cut into the drop, treads following the ledge's own curve, a side at each end.
-The key reads "Natural slope between levels" and "Scree slope (loose rock)" where they appear.
+Hachure maps mark a slope with strokes down its steepest fall, packed close where it is steep, and leave gentle ground
+blank (Lehmann's system; see Wikipedia, "Hachure map"); battle-map cliff tutorials (Fantastic Maps) likewise read
+close-set edge lines as a sheer drop and spread ones as a gradual rise. So:
+- **Cliffs curve**: walked out both ways from a point in the cave, the heading bending steadily (a sweep, sometimes an
+  S) and wavering until it meets the cave wall, never looping back. A big cave may step down more than once: two cliffs
+  (three in the largest), each a square and more from the others.
+- **A ramp is blank floor**: a gap 1.75-2.5 squares wide where the cliff dies away. At each side the cliff's top line
+  curls back into the high ground and its hachures shorten to nothing round the curl. Scree is the same gap strewn
+  with loose stones.
+- **Steps run down the face**: a flight from the cliff's top edge straight down the fall to the low floor, its treads
+  across the fall (along the cliff), narrowing toward the bottom as every flight on the map does.
+- **Slivers**: rough cave lumps that don't quite meet could enclose a crumb of rock inside a cave, drawn as a black
+  wedge of wall; any enclosed pocket under a square in area is now floor.
 
