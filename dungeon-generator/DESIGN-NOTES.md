@@ -561,6 +561,14 @@ A fortress or a manor stands in the open, so its outer walls are pierced. An out
 - **Manor**: windows, drawn as a frame through the wall with the pane along the middle.
 - The key lists arrow slits, windows, corner towers and murder holes when a map has them. Not built yet: the fortress wall walk (an upper level), the manor's main corridor and a servants' stair.
 
+### Trails
+
+Some themes carry a route across the floor, from room to room. Each route is the cheapest walk: it goes through doorways and open cave mouths, round water, chasms, lakes and furniture, and keeps off the walls.
+
+- **Monster lair**: a worn trail (a darker band, scuffed) runs from the far end of the main way in to the den's nest. Claw marks and bones lie along it, and two to four heaps of dung sit beside it against the wall. Drag marks (three thin furrows) run from the den to the larder or midden.
+- **Temple**: a processional way (a paved band with a kerb each side, laid under the doorways) runs from the main gate to the high altar. The high altar is the nave's, else the deepest altar in the greatest room. With no altar, the way runs up the nave's centre line to its far end. Turns cost extra, so the way keeps straight. It is dropped if it would cross furniture, wind through more than five rooms, or run longer than 48 squares, so roughly three temples in five have one.
+- Not built yet: the ambulatory and a baptismal pool.
+
 ### Schools of magic
 
 Each sanctum belongs to one school (`SCHOOLS`), chosen from the seed (`"|school"`) or by the School setting, the same on

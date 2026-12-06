@@ -1387,12 +1387,12 @@ THEMES.caverns = { pilasters: 0, name: "Natural caverns", caveStyles: { chamber:
   purposes: ["camp", "grotto", "fungus", "crystal", "camp"], filler: ["grotto", "grotto", "fungus", "crystal"], emptyBoost: -0.05,
   names: { place: ["Caverns", "Grottoes", "Deeps", "Hollows", "Underdark", "Caves", "Sinks"], adj: ["Glimmering", "Dripping", "Echoing", "Lightless", "Weeping", "Fungal", "Crystal", "Sunless", "Hollow"], noun: ["Worm", "Deep Mother", "Blind Fish", "Lantern-Moth", "Stone Ear", "Drowned Choir"] },
   zoneNoun: ["Caverns", "Grottoes", "Galleries", "Sinks"] };
-THEMES.lair = { pilasters: 0, name: "Monster lair", caveStyles: { chamber: 4, lobed: 2, twin: 1, gallery: 1, grand: 1 }, forceShapes: "caves", clustersOff: true, ruinMin: 0.5, cavePurposes: true, chasms: 0.8,
+THEMES.lair = { pilasters: 0, trails: "lair", name: "Monster lair", caveStyles: { chamber: 4, lobed: 2, twin: 1, gallery: 1, grand: 1 }, forceShapes: "caves", clustersOff: true, ruinMin: 0.5, cavePurposes: true, chasms: 0.8,
   doors: [["arch", 0.6], ["door", 0.2], ["bars", 0.1], ["secret", 0.1]],
   purposes: ["den", "nests", "larder", "midden", "trophy", "nests"], filler: ["nests", "midden", "larder"], emptyBoost: 0.05,
   names: { place: ["Lair", "Den", "Warren", "Burrows", "Nest", "Hollow", "Pits"], adj: ["Gnawed", "Reeking", "Bloodied", "Scratching", "Hungry", "Splintered", "Rotting"], noun: ["Wyrm", "Ogre", "Ghoul", "Manticore", "Broodmother", "Troll", "Owlbear"] },
   zoneNoun: ["Burrows", "Tunnels", "Dens", "Warrens"] };
-THEMES.temple = { name: "Temple complex", plants: 0.45, pilasters: 0.35,
+THEMES.temple = { name: "Temple complex", trails: "procession", plants: 0.45, pilasters: 0.35,
   shapes: { apse: 4, chamfer: 3, bars: 2, circle: 2, quatrefoil: 2, capsule: 1 }, rectBias: 0.5,
   clusters: { processional: 5, basilica: 4, courtyard: 3, library: 2, cellblock: 2, hub: 2, crypt: 2, gallery: 1, suite: 1 },
   doors: [["door", 0.45], ["arch", 0.4], ["locked", 0.07], ["secret", 0.05], ["bars", 0.03]], columns: 0.7, niches: 0.45, guardians: 0.12,
@@ -2688,6 +2688,7 @@ function generateLevel(o) {
   addRuin(map, o, entryId);
   addDrops(map, o, entryId);
   if (THEME.outerWorks) addOuterWorks(map, THEME.outerWorks);
+  if (THEME.trails) addTrails(map, THEME.trails, o.seed);
   addZones(map, o);
   addLights(map, o);
   if (SCHOOL) { for (const f of map.features) if (f.type === "stairs") f.spiral = true; addLey(map); } // a sanctum is a tower: its stairs wind
@@ -3646,6 +3647,83 @@ function addOuterWorks(map, kind) {
       for (let k = 0; k < 2; k++) { const cx = mx + dx * k, cy = my + dy * k; if (at(cx, cy) !== rid) break;
         if (map.features.some(f => f.block && f.block.move && f.x !== undefined && Math.abs(f.x - cx - 0.5) < 0.6 && Math.abs(f.y - cy - 0.5) < 0.6)) break;
         map.features.push({ type: "murderhole", x: cx + 0.5, y: cy + 0.5, s: 0.3 }); } } }
+}
+/* Trails across the floor, from room to room. In a lair the beasts have worn a path from the main way in to the den,
+   clawed and strewn with bones, with dung dropped beside it, and dragged their kills from the den to the larder (or the
+   midden). In a temple a processional way is paved from the main gate to the high altar. Each is the cheapest walk:
+   through doorways and open cave mouths, round water, chasms, lakes and furniture, away from the walls; a processional
+   way also keeps straight (turns are dear) and is given up if it would have to cross furniture or wind through more
+   than five rooms. */
+function addTrails(map, kind, seed) {
+  const { W, H, cells, rooms } = map, N = W * H, F = map.features, rng = RNG(seed + "|trails");
+  const caveIds = new Set(rooms.filter(r => r.shape.type === "cave").map(r => r.id)), doorSet = new Set(map.doors.map(d => d.o + d.x + "," + d.y));
+  const lakeAt = (x, y) => (map.lakes || []).some(l => l.blobs.some(b => inPoly(b, x, y)));
+  const bad = new Uint8Array(N), heavy = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const x = i % W, y = (i - x) / W;
+    if (cells[i] === 0 || cells[i] === -2 || (map.wet && map.wet[i]) || (map.void && map.void[i] === 1) || lakeAt(x + 0.5, y + 0.5) || (map.wetAt && map.wetAt(x + 0.5, y + 0.5))) { bad[i] = 1; continue; }
+    for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H || cells[ny * W + nx] === 0) heavy[i] += 0.7; } } // keep off the walls
+  const blocked = new Uint8Array(N);
+  const soft = new Set(["rug", "carpet", "claws", "circle", "chandelier", "sconce", "bones", "shards", "murderhole", "dung", "hoard", "lantern", "bellrope"]); // things a trail may run over or past
+  for (const f of F) { if (f.x === undefined || f.pts || soft.has(f.type) || (f.d !== undefined && !(f.block && f.block.move)) || (!f.block && !(f.r >= 0.3))) continue; const hw = (f.w !== undefined ? f.w : 2 * (f.r || (f.s ? f.s / 2 : 0.3))) / 2 - 0.05, hh = (f.h !== undefined ? f.h : 2 * (f.r || (f.s ? f.s / 2 : 0.3))) / 2 - 0.05;
+    for (let y = Math.floor(f.y - hh); y <= Math.floor(f.y + hh); y++) for (let x = Math.floor(f.x - hw); x <= Math.floor(f.x + hw); x++) if (x >= 0 && y >= 0 && x < W && y < H) blocked[y * W + x] = 1; }
+  for (const f of F) if (f.type === "stairs" && f.x !== undefined) { const i = Math.floor(f.y) * W + Math.floor(f.x); if (i >= 0 && i < N) blocked[i] = 1; }
+  const passOK = (a, b, key) => a === b || (caveIds.has(a) && caveIds.has(b)) || (a === -1 && b === -1) || ((a === -1 && caveIds.has(b)) || (b === -1 && caveIds.has(a))) && !!map.tunnels || doorSet.has(key);
+  // the cheapest walk from any of `from` to any of `to` (square indices), turns costing `turn`
+  const walk = (from, to, turn, furn) => { const goal = new Set(to), dist = new Map(), prev = new Map(), hp = [];
+    const push = e => { hp.push(e); let n = hp.length - 1; while (n) { const pa = (n - 1) >> 1; if (hp[pa][0] <= hp[n][0]) break; [hp[pa], hp[n]] = [hp[n], hp[pa]]; n = pa; } };
+    const pop = () => { const top = hp[0], last = hp.pop(); if (hp.length) { hp[0] = last; let n = 0; for (;;) { const l = 2 * n + 1, rr = l + 1; let m = n; if (l < hp.length && hp[l][0] < hp[m][0]) m = l; if (rr < hp.length && hp[rr][0] < hp[m][0]) m = rr; if (m === n) break; [hp[m], hp[n]] = [hp[n], hp[m]]; n = m; } } return top; };
+    for (const i of from) { const k = i * 5 + 4; dist.set(k, 0); push([0, k]); }
+    while (hp.length) { const [c, k] = pop(); if (c > dist.get(k)) continue; const i = Math.floor(k / 5), h = k % 5, x = i % W, y = (i - x) / W;
+      if (goal.has(i)) { const path = []; let t = k; while (t !== undefined) { path.push(Math.floor(t / 5)); t = prev.get(t); } return path.reverse(); }
+      for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d], nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (bad[j]) continue;
+        const key = dx ? "v" + (dx > 0 ? nx : x) + "," + y : "h" + x + "," + (dy > 0 ? ny : y); if (!passOK(cells[i], cells[j], key)) continue;
+        const nk = j * 5 + d, nc = c + 1 + heavy[j] + (blocked[j] ? furn : 0) + (h !== 4 && h !== d ? turn : 0) + rng.f() * 0.3;
+        if (nc < (dist.has(nk) ? dist.get(nk) : Infinity)) { dist.set(nk, nc); prev.set(nk, k); push([nc, nk]); } } }
+    return null; };
+  const centre = i => [i % W + 0.5, Math.floor(i / W) + 0.5];
+  const smooth = (pts, n) => { for (let k = 0; k < n; k++) { const out = [pts[0]]; for (let j = 0; j < pts.length - 1; j++) { const [ax, ay] = pts[j], [bx, by] = pts[j + 1]; out.push([ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25], [ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75]); } out.push(pts[pts.length - 1]); pts = out; } return pts; };
+  const roomCellsOf = r => { const out = []; for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) { const i = y * W + x; if (cells[i] === r.id && !bad[i]) out.push(i); } return out; };
+  const main = (map.exits || []).find(e => e.main) || (map.exits || [])[0]; if (!main) return;
+  const startCells = (main.cells && main.cells.length ? main.cells : []).filter(i => !bad[i]); if (main.mouth) startCells.push(main.mouth[1] * W + main.mouth[0]);
+  if (!startCells.length) return;
+  const nearest = (cs, px, py) => cs.slice().sort((a, b) => Math.hypot(centre(a)[0] - px, centre(a)[1] - py) - Math.hypot(centre(b)[0] - px, centre(b)[1] - py)).slice(0, 4);
+  map.trails = [];
+  if (kind === "lair") {
+    const den = rooms.find(r => r.purpose === "den") || rooms.find(r => r.purpose === "nests"); if (!den) return;
+    const nest = F.find(f => f.type === "nest" && cells[Math.floor(f.y) * W + Math.floor(f.x)] === den.id);
+    const denCells = roomCellsOf(den), aim = nest ? nearest(denCells.filter(i => !blocked[i]), nest.x, nest.y) : nearest(denCells, den.x + den.w / 2, den.y + den.h / 2);
+    // start where the passage meets the map's edge (the far end of the way in), so the trail runs its whole length
+    const outer = main.cells && main.cells.length ? [main.cells.filter(i => !bad[i]).sort((a, b) => Math.hypot(centre(a)[0] - main.x - 0.5, centre(a)[1] - main.y - 0.5) - Math.hypot(centre(b)[0] - main.x - 0.5, centre(b)[1] - main.y - 0.5))[0]].filter(i => i !== undefined) : startCells;
+    const path = walk(outer.length ? outer : startCells, aim, 0.4, 25); if (!path || path.length < 4) return;
+    const pts = smooth(path.map(i => { const [x, y] = centre(i); return [x + rng.range(-0.12, 0.12), y + rng.range(-0.12, 0.12)]; }), 2);
+    if (nest) pts.push([nest.x, nest.y]);
+    map.trails.push({ kind: "worn", pts, dots: pts.filter(() => rng.chance(0.5)).map(([x, y]) => [x + rng.range(-0.3, 0.3), y + rng.range(-0.3, 0.3), rng.range(0.02, 0.05)]) });
+    const onPath = new Set(path), free = i => !blocked[i] && !bad[i] && !F.some(f => f.x !== undefined && Math.abs(f.x - centre(i)[0]) < 0.5 && Math.abs(f.y - centre(i)[1]) < 0.5);
+    // claw marks and bones along the way; dung dropped beside it
+    for (let k = 2; k < path.length - 2; k += rng.int(3, 5)) { const i = path[k]; if (!free(i)) continue; const [x, y] = centre(i);
+      F.push(rng.chance(0.7) ? { type: "claws", x: x + rng.range(-0.15, 0.15), y: y + rng.range(-0.15, 0.15), a: rng.range(0, Math.PI) } : { type: "bones", x, y, r: 0.24, s: rng.f() }); }
+    let dung = rng.int(2, 4);
+    for (const k of rng.shuffle([...path.keys()].slice(3, -3))) { if (dung <= 0) break; const [x, y] = centre(path[k]);
+      for (const [dx, dy] of rng.shuffle(DIRS.slice())) { const j = (y - 0.5 + dy) * W + (x - 0.5 + dx); if (onPath.has(j) || cells[j] === 0 || !free(j) || heavy[j] < 0.6) continue;
+        F.push({ type: "dung", x: x + dx * 0.95, y: y + dy * 0.95, r: rng.range(0.18, 0.26), s: rng.f() }); dung--; break; } }
+    const larder = rooms.find(r => r.purpose === "larder") || rooms.find(r => r.purpose === "midden");
+    if (larder && larder !== den) { const from = nest ? aim : denCells, lc = roomCellsOf(larder), to = nearest(lc.filter(i => !blocked[i]), larder.x + larder.w / 2, larder.y + larder.h / 2);
+      const drag = walk(from, to.length ? to : lc, 0.6, 25); if (drag && drag.length >= 4) map.trails.push({ kind: "drag", pts: smooth(drag.map(i => { const [x, y] = centre(i); return [x + rng.range(-0.08, 0.08), y + rng.range(-0.08, 0.08)]; }), 2) }); }
+  } else if (kind === "procession") {
+    const altars = F.filter(f => f.type === "altar");
+    if (!altars.length) { // no altar: up the nave to its far end
+      const nave = rooms.find(q => q.role === "nave"); if (!nave) return; const [sx, sy] = centre(startCells[0]), long = nave.w >= nave.h, mid = long ? nave.y + nave.h / 2 : nave.x + nave.w / 2;
+      const far = roomCellsOf(nave).filter(i => !blocked[i] && Math.abs(centre(i)[long ? 1 : 0] - mid) <= 0.5).sort((a, b) => Math.hypot(centre(b)[0] - sx, centre(b)[1] - sy) - Math.hypot(centre(a)[0] - sx, centre(a)[1] - sy));
+      if (!far.length) return; const [fx, fy] = centre(far[0]); altars.push({ x: fx, y: fy }); }
+    const byRole = a => { const r = rooms.find(q => q.id === cells[Math.floor(a.y) * W + Math.floor(a.x)]); return r ? (r.role === "nave" ? -1000 : 0) - (r.depth || 0) * 10 - r.w * r.h * 0.5 : 9999; }; // the high altar: the nave's, else the deepest in the greatest room
+    const altar = altars.sort((a, b) => byRole(a) - byRole(b))[0], ar = cells[Math.floor(altar.y) * W + Math.floor(altar.x)];
+    // the floor before the altar, on the side it faces (or the nearest free squares to it)
+    const r = rooms.find(q => q.id === ar); if (!r) return;
+    const before = roomCellsOf(r).filter(i => !blocked[i]).sort((a, b) => Math.hypot(centre(a)[0] - altar.x, centre(a)[1] - altar.y) - Math.hypot(centre(b)[0] - altar.x, centre(b)[1] - altar.y)).slice(0, 2);
+    const path = walk(startCells, before, 6, 1000); if (!path || path.length < 5 || path.some(i => blocked[i])) return;
+    if (new Set(path.map(i => cells[i]).filter(v => v > 0)).size > 5 || path.length > 48) return; // a way of state, not a tour: through five rooms at most
+    map.trails.push({ kind: "procession", pts: path.map(centre).filter((p, k, a) => k === 0 || k === a.length - 1 || !((a[k - 1][0] === p[0] && a[k + 1][0] === p[0]) || (a[k - 1][1] === p[1] && a[k + 1][1] === p[1]))) });
+  }
 }
 function addLights(map, o) {
   const rng = RNG(o.seed + "|lights"), { W, H, cells, rooms } = map, feats = map.features;
@@ -6173,6 +6251,8 @@ function legendFor(map, st) {
   if (st.decor && has("refuse")) add("f:refuse", "Refuse heap");
   if (st.decor && has("sconce")) add("sconce", "Torch sconce");
   if (st.decor && has("brazier")) add("brazier", "Brazier");
+  for (const [k, label] of [["worn", "Worn trail"], ["drag", "Drag marks"], ["procession", "Processional way"]]) if ((map.trails || []).some(t => t.kind === k)) add("trail:" + k, label);
+  if (has("dung")) add("f:dung", "Dung");
   if ((map.openings || []).some(w => w.kind === "slit")) add("slit", "Arrow slit");
   if ((map.openings || []).some(w => w.kind === "window")) add("window", "Window");
   if ((map.bastions || []).length) add("tower", "Corner tower");
@@ -6866,6 +6946,19 @@ function renderMap(canvas, map, st, S) {
     for (const r of map.rooms) { if (r.zone === undefined) continue; ctx.fillStyle = tints[r.zone % 4]; for (const p of r.poly || roomPoly(r)) { const pp = new Path2D(); tracePoly(pp, p, S); ctx.fill(pp); } }
     ctx.restore();
   }
+
+  // ---- trails across the floor (points in squares): a lair's worn path (a darker band, scuffed), its drag marks (three
+  // thin furrows side by side), a temple's processional way (a paved band with a kerb each side, under the doorways) ----
+  function drawTrail(t) { const P = t.pts; if (!P || P.length < 2) return; ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+    const line = (off, w, style) => { ctx.beginPath(); P.forEach(([x, y], k) => { const [ax, ay] = P[Math.max(0, k - 1)], [bx, by] = P[Math.min(P.length - 1, k + 1)], l = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / l, ny = (bx - ax) / l;
+      const px = (x + nx * off) * S, py = (y + ny * off) * S; k ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.lineWidth = w; ctx.strokeStyle = style; ctx.stroke(); };
+    if (t.kind === "worn") { line(0, S * 0.78, pal.shadow); line(0, S * 0.42, pal.shadow); ctx.fillStyle = pal.detail;
+      for (const [x, y, r] of t.dots || []) { ctx.beginPath(); ctx.arc(x * S, y * S, Math.max(0.5, r * S), 0, Math.PI * 2); ctx.fill(); } }
+    else if (t.kind === "drag") { for (const o of [-0.13, 0, 0.13]) line(o, Math.max(0.6, S * 0.022), pal.detail); }
+    else if (t.kind === "procession") { ctx.lineCap = "butt"; ctx.lineJoin = "miter"; line(0, S * 0.98, pal.ink); line(0, S * 0.98 - Math.max(1.6, S * 0.06), pal.floorAlt);
+      line(0, S * 0.62, mixHex(pal.floorAlt, pal.ink, 0.06)); ctx.setLineDash([S * 0.32, S * 0.18]); line(0, Math.max(0.6, S * 0.02), pal.detail); ctx.setLineDash([]); }
+    ctx.restore(); }
+  if (map.trails && map.trails.length) { ctx.save(); ctx.clip(floorPath); for (const t of map.trails) drawTrail(t); ctx.restore(); }
 
   // ---- shadows ----
   if (st.shadow !== "none") {
@@ -7622,6 +7715,10 @@ function renderMap(canvas, map, st, S) {
         const jr = pieceRng(f, "hoard"); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.5, S * 0.014);
         for (let k = 0; k < 40; k++) { const a = jr.range(0, Math.PI * 2), d = Math.sqrt(jr.f()) * f.r; ctx.fillStyle = jr.chance(0.7) ? "#e3c36a" : "#c9a24a"; ctx.beginPath(); ctx.arc((f.x + Math.cos(a) * d) * S, (f.y + Math.sin(a) * d) * S, S * 0.045, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
         ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(0.8, S * 0.025); const cx = (f.x + 0.08) * S, cy = (f.y - 0.06) * S; ctx.fillRect(cx - S * 0.13, cy - S * 0.09, S * 0.26, S * 0.18); ctx.strokeRect(cx - S * 0.13, cy - S * 0.09, S * 0.26, S * 0.18);
+      } else if (f.type === "dung") { // a heap of dung: lumps piled, the biggest at the bottom
+        const rr2 = RNG("dung" + f.s), R = f.r * S; ctx.save(); ctx.fillStyle = mixHex(pal.wallFill, pal.ink, 0.35); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.6, S * 0.018);
+        for (let k = 0; k < 4; k++) { const a = rr2.range(0, Math.PI * 2), d = k ? R * 0.45 : 0, rad = R * (k ? rr2.range(0.38, 0.5) : 0.6); ctx.beginPath(); ctx.arc(f.x * S + Math.cos(a) * d, f.y * S + Math.sin(a) * d, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        ctx.restore();
       } else if (f.type === "claws") { // claw marks gouged in the floor
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.7, S * 0.02); ctx.lineCap = "round"; ctx.beginPath();
         for (let k = -1; k <= 1; k++) { const ox = Math.cos(f.a + Math.PI / 2) * k * 0.1, oy = Math.sin(f.a + Math.PI / 2) * k * 0.1, ux = Math.cos(f.a), uy = Math.sin(f.a);
@@ -8562,6 +8659,7 @@ function renderMap(canvas, map, st, S) {
       ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.moveTo(S * 0.5, S * 0.98); ctx.lineTo(S * 0.36, S * 0.76); ctx.lineTo(S * 0.64, S * 0.76); ctx.closePath(); ctx.fill(); }
     else if (kind === "barred") { wall(true); doorBox(); ctx.lineWidth = Math.max(1.5, S * 0.07); ctx.beginPath(); ctx.moveTo(S * 0.11, S * 0.25); ctx.lineTo(S * 0.89, S * 0.25); ctx.stroke(); }
     else if (kind === "arch") wall(true);
+    else if (kind.startsWith("trail:")) drawTrail({ kind: kind.slice(6), pts: kind === "trail:procession" ? [[-0.1, 0.5], [1.1, 0.5]] : [[0.02, 0.62], [0.35, 0.45], [0.65, 0.55], [0.98, 0.38]], dots: [[0.3, 0.35, 0.03], [0.6, 0.7, 0.025], [0.8, 0.4, 0.03]] });
     else if (kind === "slit" || kind === "window") { wall(false); opening(kind, S * 0.5, S * 0.5, false, -1, Math.max(1.5, S * 0.14)); }
     else if (kind === "tower") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.lineCap = "butt"; towerAt(S * 0.42, S * 0.58, S * 0.4);
       ctx.fillStyle = pal.floor; ctx.fillRect(S * 0.42, 0, S, S * 0.58); ctx.beginPath(); ctx.moveTo(S * 0.42, 0); ctx.lineTo(S * 0.42, S * 0.58); ctx.lineTo(S, S * 0.58); ctx.stroke(); }
@@ -8655,6 +8753,7 @@ function renderMap(canvas, map, st, S) {
       else if (t === "ward") keyFeature({ type: t, x: 0.5, y: 0.5, o: "h" });
       else if (t === "vent") keyFeature({ type: t, x: 0.5, y: 0.5, s: 0.62 });
       else if (t === "murderhole") keyFeature({ type: t, x: 0.5, y: 0.5, s: 0.5 });
+      else if (t === "dung") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.3, s: 0.4 });
       else if (t === "orrery" || t === "vortex") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.44, seed: 2 });
       else if (t === "scrying") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.4 });
       else if (t === "cage") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.76, h: 0.76, beast: true, seed: 1 });
