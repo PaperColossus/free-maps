@@ -710,3 +710,21 @@ the windlass over a mine's entrance shaft) read as something standing on the flo
 bell tower's ringing chamber shows the bell rope's end coiled on the floor instead; mine props are their two posts.
 Galleries, catwalks and shafts up stay dashed: they are architecture, a floor or an opening above, not objects.
 
+## Floors
+
+- **Flagstones**: courses half a square deep, stones of mixed lengths (a third of a square to a square and a quarter)
+  laid broken-bond across the grid, corners a little out of true, some shaded or cracked.
+- **Cobbles**: small rounded setts, about seven to a square in staggered rows, packed close, each a little lumpy.
+- **Dungeon tiles**, a square each or four to a square: square-cut stone on the grid with a mortar joint; some
+  cracked, some with a corner broken off, the odd tile missing (its bed of earth and grit showing).
+
+## A working mine's clutter
+
+Mine battle-map sets carry carts, track, timber props, lanterns, picks and shovels, buckets, wheelbarrows, boulders and
+rubble, ore heaps, barrels and crates; the mine already had the first four. Now every chamber (busiest on a sorting floor
+or at the pithead, sparsest in an office or bunkhouse) gets boulders fallen against the rock (the bigger ones block
+sight), loose rocks, picks and shovels left lying by the wall, buckets (of ore, water, or empty), a wheelbarrow (laden or
+not), now and then an ore heap glinting with metal, and crates and barrels of stores. A cave's walls are its edge squares
+(a usable square beside one that isn't). Along the drifts, by the wall and off the rails and props: a bucket, a pick or
+shovel, a few rocks. Nothing stands on the track or in a doorway's lane.
+

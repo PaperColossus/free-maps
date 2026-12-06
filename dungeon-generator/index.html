@@ -4517,7 +4517,7 @@ function furnish(map, seed, o = {}) {
     for (const r of rooms) if (!r.purpose && !r.role) r.purpose = "empty";
   }
   function furnishPurpose(r) {
-    const P = r.purpose; if (!P || P === "empty") return false;
+    const P = r.purpose, mineJunk = THEME.tunnels === "mine"; if (!P || (P === "empty" && !mineJunk)) return false; // a mine's empty chambers still hold the clutter of the work
     // the room's whole squares, and which sides of each are plain wall
     const key = (x, y) => x + "," + y, inR = new Set(), cellsR = [];
     const stairF = feats.filter(f => f.type === "stairs" && at(f.x, f.y) === r.id);
@@ -4660,6 +4660,21 @@ function furnish(map, seed, o = {}) {
         for (const s2 of prng.shuffle([-1, 1])) { const c = [c0[0] - ny * s2, c0[1] + nx * s2]; if (!inR.has(key(...c)) || must.has(key(...c)) || !claim([c])) continue;
           feats.push({ type: "coatrack", x: c[0] + 0.5 - nx * 0.22 - ny * s2 * 0.15, y: c[1] + 0.5 - ny * 0.22 + nx * s2 * 0.15, ...blocks(true, false) }); return true; } } return false; };
     const stool = (px, py) => feats.push({ type: "stool", x: px, y: py, ...blocks(false, false) });
+    /* The clutter of a working mine, in every chamber: boulders fallen against the walls, loose rock, picks and shovels left
+       lying by the wall, buckets, a wheelbarrow, an ore heap, crates and barrels of stores. Never on the track, never in a
+       doorway's lane. Busier on a sorting floor or at the pithead, sparser in an office or bunkhouse. */
+    const mineClutter = () => { const busy = { sorting: 1.6, pithead: 1.5, toolstore: 1.3, empty: 1, powder: 0.4, foreman: 0.3, dormitory: 0.3, dining: 0.3, kitchen: 0.3, treasury: 0.2 }[P] || 0.6, k = busy * density * Math.min(1.6, W2 / 30);
+      // squares against the rock (a cave's walls are its edge squares: a usable square beside one that isn't), and the way to the rock
+      const edge = prng.shuffle(cellsR.filter(c => !must.has(key(...c)) && !onRail(...c)).map(c => [c, [0, 1, 2, 3].filter(d => !inR.has(key(c[0] + DIRS[d][0], c[1] + DIRS[d][1])))]).filter(e => e[1].length));
+      let ei = 0; const nextEdge = () => { while (ei < edge.length) { const e = edge[ei++]; if (!taken.has(key(...e[0]))) return e; } return null; };
+      const place = (fn, block) => { for (let t = 0; t < 6; t++) { const e = nextEdge(); if (!e) return false; const [c, ds] = e; if (block && !claim([c])) continue; if (!block) taken.add(key(...c)); const d = prng.pick(ds), [dx, dy] = DIRS[d]; fn(c[0] + 0.5, c[1] + 0.5, dx, dy, d); return true; } return false; };
+      for (let q = 0; q < Math.round(k * 1.5); q++) place((cx, cy, dx, dy) => { const rr2 = prng.range(0.26, 0.4); feats.push({ type: "boulder", x: cx + dx * (0.44 - rr2) + prng.range(-0.06, 0.06), y: cy + dy * (0.44 - rr2) + prng.range(-0.06, 0.06), r: rr2, ...blocks(true, rr2 > 0.35) }); }, true);
+      for (let q = 0; q < Math.round(k * 2); q++) { const c = prng.pick(cellsR); if (must.has(key(...c)) || onRail(...c) || taken.has(key(...c))) continue; feats.push({ type: "rocks", x: c[0] + prng.range(0.25, 0.75), y: c[1] + prng.range(0.25, 0.75), r: prng.range(0.25, 0.4) }); }
+      for (let q = 0; q < Math.max(1, Math.round(k * 1.5)); q++) place((cx, cy, dx, dy) => feats.push({ type: prng.chance(0.55) ? "pick" : "shovel", x: cx + dx * 0.26, y: cy + dy * 0.26, a: Math.atan2(dx, -dy) + prng.range(-0.35, 0.35), ...blocks(false, false) }), false);
+      for (let q = 0; q < Math.max(1, Math.round(k * 1.2)); q++) place((cx, cy, dx, dy) => feats.push({ type: "bucket", x: cx + dx * 0.25 + prng.range(-0.12, 0.12), y: cy + dy * 0.25 + prng.range(-0.12, 0.12), r: 0.13, full: prng.pick(["ore", "water", "empty"]), ...blocks(false, false) }), false);
+      if (prng.chance(Math.min(0.85, 0.4 * busy))) place((cx, cy, dx, dy) => feats.push({ type: "wheelbarrow", x: cx + dx * 0.05, y: cy + dy * 0.05, a: Math.atan2(dx, -dy) + (prng.chance(0.5) ? Math.PI : 0) + prng.range(-0.3, 0.3), full: prng.chance(0.6), ...blocks(true, false) }), true);
+      if (prng.chance(Math.min(0.9, 0.35 * busy))) place((cx, cy, dx, dy) => feats.push({ type: "orepile", x: cx + dx * 0.1, y: cy + dy * 0.1, r: 0.45, s: prng.f(), ...blocks(true, false) }), true);
+      for (let q = 0; q < Math.round(k); q++) place((cx, cy, dx, dy) => stack([[Math.floor(cx), Math.floor(cy)]], [0, 1, 2, 3].find(d => DIRS[d][0] === dx && DIRS[d][1] === dy)), true); };
     // a potted plant in a corner (a fern, a palm, flowers or a little tree), drawn in toward the corner
     const plant = kind => { for (const c of prng.shuffle(cornerCell())) { if (!claim([c])) continue; const ws = wallsOf(...c), [ax, ay] = ws.reduce(([a, b], d) => [a + DIRS[d][0], b + DIRS[d][1]], [0, 0]), k = kind || prng.pick(["fern", "fern", "palm", "flowers", "tree"]);
         feats.push({ type: "plant", kind: k, x: c[0] + 0.5 + ax * 0.12, y: c[1] + 0.5 + ay * 0.12, r: k === "tree" ? 0.42 : k === "flowers" ? 0.28 : 0.34, ...blocks(true, false) }); return true; } return false; };
@@ -5140,6 +5155,7 @@ function furnish(map, seed, o = {}) {
       case "wellroom": { onAxis(0.9, 0.9, (px, py) => feats.push({ type: "well", x: px, y: py }), [1.5, -1.5, 0, 1, -1, 2.5, -2.5]); many(Math.round(density), () => put(1, undefined, stack)); break; }
     }
     trapDoor();
+    if (mineJunk) mineClutter();
     return true;
   }
   for (const r of rooms) {
@@ -5182,6 +5198,12 @@ function furnish(map, seed, o = {}) {
   // ore carts left on the mine's tracks, on straight runs of tunnel
   if (map.rails) for (let i = 0; i < cells.length; i++) { const b = map.rails.dirs[i]; if (cells[i] !== -1 || (b !== 5 && b !== 10) || !prng.chance(0.04)) continue; const x = i % W, y = (i - x) / W;
     if (feats.some(f => Math.hypot((f.x || 0) - x - 0.5, (f.y || 0) - y - 0.5) < 2)) continue; feats.push({ type: "cart", x: x + 0.5, y: y + 0.5, horiz: b === 5 }); }
+  if (map.rails) for (let i = 0; i < cells.length; i++) { const b = map.rails.dirs[i]; if (cells[i] !== -1 || (b !== 5 && b !== 10) || !prng.chance(0.06)) continue; const x = i % W, y = (i - x) / W;
+    if ((x * 3 + y * 5) % 4 === 0 || feats.some(f => f.x !== undefined && Math.hypot(f.x - x - 0.5, f.y - y - 0.5) < 1.2)) continue; // clear of a prop's posts and of carts
+    const s = prng.chance(0.5) ? 1 : -1, ox = b === 5 ? 0 : s * 0.38, oy = b === 5 ? s * 0.38 : 0, kind = prng.pick(["bucket", "pick", "shovel", "rocks", "rocks"]);
+    if (kind === "bucket") feats.push({ type: "bucket", x: x + 0.5 + ox, y: y + 0.5 + oy, r: 0.1, full: prng.pick(["ore", "water", "empty"]) });
+    else if (kind === "rocks") feats.push({ type: "rocks", x: x + 0.5 + ox, y: y + 0.5 + oy, r: 0.16 });
+    else feats.push({ type: kind, x: x + 0.5 + ox * 1.05, y: y + 0.5 + oy * 1.05, a: (b === 5 ? 0 : Math.PI / 2) + prng.range(-0.25, 0.25), small: true }); }
   // claw marks scored into the floor of the lair's tunnels
   if (THEME === THEMES.lair) for (let i = 0; i < cells.length; i++) if (cells[i] === -1 && prng.chance(0.06)) feats.push({ type: "claws", x: (i % W) + prng.range(0.3, 0.7), y: Math.floor(i / W) + prng.range(0.3, 0.7), a: prng.range(0, Math.PI) });
   // guardian statues just inside some doorways (tombs; now and then in a dwarven hold)
@@ -5529,6 +5551,10 @@ function shadowLayer(map, st, runs, wallSq, k, pal) {
       else if (f.type === "armchair" || f.type === "settee") disc(low, f, f.type === "settee" ? 0.4 : 0.24);
       else if (f.type === "coatrack" || f.type === "telescope") disc(tall, f, 0.12);
       else if (f.type === "dummy") disc(tall, f, 0.2);
+      else if (f.type === "boulder") disc(tall, f, f.r * 0.9);
+      else if (f.type === "wheelbarrow") disc(low, f, 0.3);
+      else if (f.type === "orepile") disc(low, f, f.r * 0.8);
+      else if (f.type === "bucket") disc(low, f, f.r || 0.13);
       else if (f.type === "stove") box(tall, f);
       else if (f.type === "washtub") box(low, f);
       else if (f.type === "chopblock") disc(low, f, f.r || 0.24);
@@ -5615,7 +5641,7 @@ function legendFor(map, st) {
   if (map.river && map.river.magma) add("magma", "Magma");
   if ((map.crossings || []).length || (map.voids || []).some(v => v.spans.length)) add("bridge", "Bridge");
   if (st.decor) for (const [t, label] of [["crate", "Crates"], ["barrel", "Barrels"], ["sack", "Sacks"], ["hearth", "Hearth"], ["oven", "Oven"], ["cauldron", "Cauldron"], ["bench", "Workbench"], ["forge", "Forge"], ["anvil", "Anvil"], ["trough", "Trough"], ["weaponrack", "Weapon rack"], ["armourstand", "Armour stand"], ["manacles", "Manacles"], ["rack", "Rack"], ["trophy", "Trophy"], ["privy", "Privy"], ["vat", "Brewing vat"], ["mushrooms", "Mushroom bed"], ["slab", "Embalming slab"], ["pew", "Pews"], ["roundtable", "Round table"], ["squaretable", "Square table"],
-    ["desk", "Desk"], ["wardrobe", "Wardrobe"], ["washstand", "Washstand"], ["tapestry", "Tapestry"], ["banner", "Banner"], ["rug", "Rug"], ["lantern", "Lantern"], ["candelabra", "Candelabra"], ["lectern", "Lectern"], ["firepit", "Fire pit"], ["stalagmite", "Stalagmites"], ["crystal", "Crystals"], ["fungus", "Fungus"], ["rimstone", "Rimstone pool"], ["bedroll", "Bedroll"], ["nest", "Nest"], ["bones", "Bones"], ["hoard", "Hoard"], ["claws", "Claw marks"], ["bellrope", "Bell rope"], ["ladder", "Ladder"], ["cart", "Ore cart"], ["spoil", "Spoil heap"], ["grate", "Grate"], ["stove", "Cooking range"], ["washtub", "Sink"], ["chopblock", "Chopping block"], ["trapdoor", "Trap door"], ["plant", "Potted plant"], ["planter", "Planter"], ["fountain", "Fountain"], ["wallfountain", "Wall fountain"], ["armour", "Suit of armour"], ["pilaster", "Pillar built into the wall"],
+    ["desk", "Desk"], ["wardrobe", "Wardrobe"], ["washstand", "Washstand"], ["tapestry", "Tapestry"], ["banner", "Banner"], ["rug", "Rug"], ["lantern", "Lantern"], ["candelabra", "Candelabra"], ["lectern", "Lectern"], ["firepit", "Fire pit"], ["stalagmite", "Stalagmites"], ["crystal", "Crystals"], ["fungus", "Fungus"], ["rimstone", "Rimstone pool"], ["bedroll", "Bedroll"], ["nest", "Nest"], ["bones", "Bones"], ["hoard", "Hoard"], ["claws", "Claw marks"], ["bellrope", "Bell rope"], ["ladder", "Ladder"], ["cart", "Ore cart"], ["spoil", "Spoil heap"], ["grate", "Grate"], ["stove", "Cooking range"], ["washtub", "Sink"], ["chopblock", "Chopping block"], ["trapdoor", "Trap door"], ["boulder", "Boulder"], ["rocks", "Loose rocks"], ["orepile", "Ore heap"], ["bucket", "Bucket"], ["wheelbarrow", "Wheelbarrow"], ["pick", "Pickaxe"], ["shovel", "Shovel"], ["plant", "Potted plant"], ["planter", "Planter"], ["fountain", "Fountain"], ["wallfountain", "Wall fountain"], ["armour", "Suit of armour"], ["pilaster", "Pillar built into the wall"],
     ["bookcase", "Bookcase"], ["cupboard", "Kitchen dresser"], ["sideboard", "Sideboard"], ["nightstand", "Bedside table"], ["armchair", "Armchair"], ["settee", "Settee"], ["lowtable", "Low table"],
     ["screen", "Folding screen"], ["tub", "Bathtub"], ["coatrack", "Coat stand"], ["bunk", "Bunk beds"], ["writingtable", "Writing table"], ["maptable", "Map table"], ["dummy", "Training dummy"],
     ["target", "Archery butt"], ["circle", "Summoning circle"], ["telescope", "Telescope"], ["winerack", "Wine rack"], ["painting", "Painting"], ["stool", "Stool"], ["dresser", "Dresser"],
@@ -6594,6 +6620,41 @@ function renderMap(canvas, map, st, S) {
         const jr = pieceRng(f, "sack"); ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03);
         ctx.beginPath(); ctx.ellipse(f.x * S, f.y * S, f.r * S, f.r * S * 0.82, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.beginPath(); ctx.arc(f.x * S, (f.y - f.r * 0.6) * S, f.r * S * 0.22, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      } else if (f.type === "boulder" || f.type === "rocks") { // a boulder: a rough block with a facet or two and a crack; loose rocks: a few small ones together
+        const jr = pieceRng(f, f.type), stoneAt = (cx, cy, R, facets) => { const n = 7 + jr.int(0, 3), pts = []; for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + jr.range(-0.2, 0.2), rr2 = R * jr.range(0.78, 1.05); pts.push([cx + Math.cos(a) * rr2, cy + Math.sin(a) * rr2]); }
+            ctx.beginPath(); pts.forEach(([px, py], k) => k ? ctx.lineTo(px * S, py * S) : ctx.moveTo(px * S, py * S)); ctx.closePath(); ctx.fillStyle = mixHex(pal.floorAlt, pal.wallFill, 0.35); ctx.fill(); ctx.stroke();
+            if (facets) { ctx.lineWidth = Math.max(0.5, S * 0.014); ctx.beginPath(); const k0 = jr.int(0, n - 1); ctx.moveTo(pts[k0][0] * S, pts[k0][1] * S); ctx.lineTo((cx + jr.range(-0.2, 0.2) * R) * S, (cy + jr.range(-0.2, 0.2) * R) * S); ctx.lineTo(pts[(k0 + 3) % n][0] * S, pts[(k0 + 3) % n][1] * S); ctx.stroke(); } };
+        ctx.strokeStyle = pal.ink; ctx.lineJoin = "round";
+        if (f.type === "boulder") { ctx.lineWidth = Math.max(1, S * 0.035); stoneAt(f.x, f.y, f.r, true); }
+        else { const n = 3 + jr.int(0, 3); for (let k = 0; k < n; k++) { ctx.lineWidth = Math.max(0.6, S * 0.02); stoneAt(f.x + jr.range(-0.6, 0.6) * f.r, f.y + jr.range(-0.6, 0.6) * f.r, jr.range(0.04, 0.09), false); } }
+        ctx.lineJoin = "miter";
+      } else if (f.type === "bucket") { // a wooden bucket from above: its rim, the hoop, the bail handle across it; ore, water or nothing in it
+        const x = f.x * S, y = f.y * S, r = (f.r || 0.13) * S; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.025);
+        ctx.fillStyle = mixHex(pal.floorAlt, "#a07040", 0.25); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = f.full === "water" ? pal.water : f.full === "ore" ? mixHex(pal.wallFill, pal.ink, 0.35) : pal.shadow; ctx.beginPath(); ctx.arc(x, y, r * 0.74, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = Math.max(0.5, S * 0.012); ctx.stroke();
+        if (f.full === "ore") { ctx.fillStyle = mixHex(pal.floorAlt, "#c9a227", 0.4); for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(x + Math.cos(k * 2.1) * r * 0.35, y + Math.sin(k * 2.1) * r * 0.35, r * 0.18, 0, Math.PI * 2); ctx.fill(); } }
+        ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.beginPath(); ctx.ellipse(x, y, r * 1.12, r * 0.5, pieceRng(f, "bail").range(0, Math.PI), 0, Math.PI); ctx.stroke(); // the bail, folded down
+      } else if (f.type === "wheelbarrow") { // a barrow from above: the tray narrowing to the wheel, the wheel edge-on at the front, the two handles behind
+        const s = 1; ctx.save(); ctx.translate(f.x * S, f.y * S); ctx.rotate(f.a || 0); const X = v => v * S * s; // local +x toward the wheel
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03); ctx.lineJoin = "round";
+        ctx.fillStyle = pal.ink; ctx.fillRect(X(0.33), X(-0.04), X(0.16), X(0.08)); // the wheel, edge-on
+        ctx.beginPath(); ctx.moveTo(X(-0.45), X(-0.17)); ctx.lineTo(X(0.36), X(-0.06)); ctx.moveTo(X(-0.45), X(0.17)); ctx.lineTo(X(0.36), X(0.06)); ctx.stroke(); // the frame, the handles
+        ctx.fillStyle = mixHex(pal.floorAlt, "#a07040", 0.25); ctx.beginPath(); ctx.moveTo(X(-0.25), X(-0.22)); ctx.lineTo(X(0.12), X(-0.24)); ctx.lineTo(X(0.32), X(-0.1)); ctx.lineTo(X(0.32), X(0.1)); ctx.lineTo(X(0.12), X(0.24)); ctx.lineTo(X(-0.25), X(0.22)); ctx.closePath(); ctx.fill(); ctx.stroke(); // the tray
+        if (f.full) { const jr = pieceRng(f, "load"); ctx.fillStyle = mixHex(pal.wallFill, pal.ink, 0.3); ctx.lineWidth = Math.max(0.5, S * 0.012); for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.arc(X(jr.range(-0.15, 0.2)), X(jr.range(-0.13, 0.13)), X(jr.range(0.04, 0.07)), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); } }
+        else { ctx.lineWidth = Math.max(0.5, S * 0.012); ctx.beginPath(); ctx.moveTo(X(-0.17), X(-0.15)); ctx.lineTo(X(0.08), X(-0.16)); ctx.lineTo(X(0.22), X(-0.06)); ctx.lineTo(X(0.22), X(0.06)); ctx.lineTo(X(0.08), X(0.16)); ctx.lineTo(X(-0.17), X(0.15)); ctx.closePath(); ctx.stroke(); }
+        ctx.restore(); ctx.lineJoin = "miter";
+      } else if (f.type === "pick" || f.type === "shovel") { // a tool lying on the floor: the haft, and a pick's curved head or a shovel's blade and grip
+        const L = f.small ? 0.42 : 0.55; ctx.save(); ctx.translate(f.x * S, f.y * S); ctx.rotate(f.a || 0); const X = v => v * S;
+        ctx.strokeStyle = pal.ink; ctx.lineCap = "round"; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.moveTo(X(-L / 2), 0); ctx.lineTo(X(L / 2), 0); ctx.stroke();
+        ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.fillStyle = mixHex(pal.floorAlt, "#8796a6", 0.5);
+        if (f.type === "pick") { ctx.beginPath(); ctx.moveTo(X(L / 2 - 0.02), X(-0.17)); ctx.quadraticCurveTo(X(L / 2 + 0.07), 0, X(L / 2 - 0.02), X(0.17)); ctx.lineTo(X(L / 2 - 0.05), X(0.15)); ctx.quadraticCurveTo(X(L / 2 + 0.02), 0, X(L / 2 - 0.05), X(-0.15)); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+        else { ctx.beginPath(); ctx.moveTo(X(L / 2), X(-0.07)); ctx.lineTo(X(L / 2 + 0.13), X(-0.08)); ctx.quadraticCurveTo(X(L / 2 + 0.2), 0, X(L / 2 + 0.13), X(0.08)); ctx.lineTo(X(L / 2), X(0.07)); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(X(-L / 2), X(-0.05)); ctx.lineTo(X(-L / 2), X(0.05)); ctx.stroke(); } // the T grip
+        ctx.restore(); ctx.lineCap = "butt";
+      } else if (f.type === "orepile") { // a heap of ore: rubble with glinting nuggets of metal in it
+        const jr = pieceRng(f, "ore"); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.6, S * 0.016);
+        for (let k = 0; k < 16; k++) { const a = jr.range(0, Math.PI * 2), d = Math.sqrt(jr.f()) * f.r * 0.85, rr2 = jr.range(0.05, 0.1), ore = jr.chance(0.35);
+          ctx.beginPath(); ctx.arc((f.x + Math.cos(a) * d) * S, (f.y + Math.sin(a) * d) * S, rr2 * S, 0, Math.PI * 2); ctx.fillStyle = ore ? mixHex(pal.floorAlt, "#c9a227", 0.55) : mixHex(pal.wallFill, pal.ink, 0.25); ctx.fill(); ctx.stroke(); }
       } else if (f.type === "trapdoor") { // a trap door in the floor: boards across, the iron hinges on one side, a ring to lift it
         const s = (f.s || 0.8) * S, x = f.x * S, y = f.y * S; ctx.save(); ctx.translate(x, y); ctx.rotate((f.d || 0) * Math.PI / 2);
         ctx.fillStyle = mixHex(pal.floorAlt, pal.wallFill, 0.25); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.fillRect(-s / 2, -s / 2, s, s); ctx.strokeRect(-s / 2, -s / 2, s, s);
@@ -7711,6 +7772,12 @@ function renderMap(canvas, map, st, S) {
       else if (t === "spoil") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.34, s: 0.5 });
       else if (t === "grate") keyFeature({ type: t, x: 0.5, y: 0.5, s: 0.6 });
       else if (t === "trapdoor") keyFeature({ type: t, x: 0.5, y: 0.5, s: 0.66 });
+      else if (t === "boulder") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.34, seed: 2 });
+      else if (t === "rocks") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.36, seed: 5 });
+      else if (t === "orepile") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.38, seed: 4 });
+      else if (t === "bucket") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.18, full: "ore", seed: 1 });
+      else if (t === "wheelbarrow") keyFeature({ type: t, x: 0.5, y: 0.5, a: 0, full: true, seed: 3 });
+      else if (t === "pick" || t === "shovel") keyFeature({ type: t, x: 0.42, y: 0.5, a: 0 });
       else if (t === "chopblock") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.26, seed: 3 });
       else if (t === "plant") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.36, kind: "fern", seed: 7 });
       else if (t === "fountain") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.44, shape: "octagon" });
