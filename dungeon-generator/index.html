@@ -707,7 +707,8 @@ function pickShape(rng, w, h, variety, first) {
     else if (style === "grand") { cw = rng.int(13, 17); ch = rng.int(11, 15); }
     return [cw, ch, makeCave(rng, cw, ch, THEME.tunnels === "mine", style)];
   }
-  if (first || variety === "rect" || !rng.chance((variety === "many" ? 0.65 : 0.33) * (THEME.rectBias ? 1 - THEME.rectBias * 0.5 : 1) * (THEME.shapes ? 1.3 : 1))) return rect;
+  const share = THEME.shapeShare !== undefined ? Math.min(0.9, THEME.shapeShare * (variety === "many" ? 1.25 : 1)) : (variety === "many" ? 0.65 : 0.33) * (THEME.rectBias ? 1 - THEME.rectBias * 0.5 : 1) * (THEME.shapes ? 1.3 : 1);
+  if (first || variety === "rect" || !rng.chance(share)) return rect;
   const opts = [];
   if (Math.max(w, h) >= 4) opts.push("circle");
   if (Math.min(w, h) >= 3) opts.push("apse");
@@ -1371,7 +1372,7 @@ const THEMES = {
       noun: ["King", "Queen", "Abbot", "Saint", "Warlord", "Priest-King", "Witch", "Pharaoh", "Matriarch"] },
     zoneNoun: ["Catacombs", "Galleries", "Crypts", "Passages"] },
   dwarven: { name: "Dwarven hold", armourHalls: true, armourGuards: 0.06, pilasters: 0.25,
-    shapes: { chamfer: 5, bars: 2, hex: 1, roundrect: 1 }, rectBias: 0.75, sizeUp: [1, 2],
+    shapes: { chamfer: 6, hex: 2, diamond: 1, bars: 1 }, rectBias: 0.75, sizeUp: [1, 2], shapeShare: 0.72, angleHalls: 0.92, runeDoors: true, vents: 0.35,
     clusters: { keep: 4, gatehouse: 4, barracks: 3, library: 2, vault: 3, gallery: 2, hub: 1, bath: 1, courtyard: 1, basilica: 1 },
     doors: [["door", 0.5], ["arch", 0.28], ["locked", 0.1], ["bars", 0.08], ["secret", 0.04]],
     chasms: 1.6, bridge: "stone", columns: 0.85, elevationUp: true, guardians: 0.15,
@@ -2665,6 +2666,7 @@ function generateLevel(o) {
   addEntrances(map, o, rooms[0] ? rooms[0].id : 1);
   if (map.entryRoom && rooms[0] && map.entryRoom !== rooms[0].id) renumberFrom(map, map.entryRoom); // a mine's adit came in elsewhere: that chamber is room 1
   const entryId = map.entryRoom || (rooms[0] ? rooms[0].id : 1);
+  if (THEME.angleHalls && o.shapes !== "rect") angleHalls(map, THEME.angleHalls);
   if (THEME.wideTunnels) widenTunnels(map, o, SYM !== "none" ? AX - ox : null);
   addRiver(map, o, entryId, SYM !== "none" ? AX - ox : null);
   addVoids(map, o, entryId, SYM !== "none" ? AX - ox : null);
@@ -3793,6 +3795,24 @@ const ENTRY = {
 
 /* Number the rooms again in walking order from room `id` (the way in): rooms joined by a doorway, an open cave mouth
    or a passage between them are neighbours. num and depth follow; nothing else moves. */
+// A dwarven hold's halls are cut and measured: a plain rectangular room (a planned group's hall too) five squares or
+// more each way has its corners cut back at 45 degrees, one square (two in a big hall), so long as no doorway, passage
+// or stair lies in a corner it would cut. Mirror twins decide alike (the choice hangs on the pair, not the room).
+function angleHalls(map, share) {
+  const at = (x, y) => x < 0 || y < 0 || x >= map.W || y >= map.H ? 0 : map.cells[y * map.W + x];
+  for (const r of map.rooms) { const sh = r.shape || { type: "rect" }; if (sh.type !== "rect" || sh.hole || r.w < 4 || r.h < 4) continue;
+    const pair = Math.min(r.id, r.twin || r.id), rng = RNG(map.seed + "|angle|" + pair + "|" + r.w + "x" + r.h); if (!rng.chance(share)) continue;
+    let c = Math.min(r.w, r.h) >= 9 && rng.chance(0.5) ? 2 : 1;
+    const nearCorner = (pos, lo, len, cc) => pos < lo + cc || pos >= lo + len - cc;
+    const blocked = cc => map.doors.some(d => { const [a, b] = d.o === "v" ? [at(d.x - 1, d.y), at(d.x, d.y)] : [at(d.x, d.y - 1), at(d.x, d.y)]; if (a !== r.id && b !== r.id) return false;
+        return d.o === "v" ? nearCorner(d.y, r.y, r.h, cc) : nearCorner(d.x, r.x, r.w, cc); });
+    // a passage or the outside coming in without a door (an open mouth on the room's edge)
+    const openEdge = cc => { for (let k = 0; k < cc; k++) for (const [x, y, dx, dy] of [[r.x + k, r.y, 0, -1], [r.x, r.y + k, -1, 0], [r.x + r.w - 1 - k, r.y, 0, -1], [r.x + r.w - 1, r.y + k, 1, 0], [r.x + k, r.y + r.h - 1, 0, 1], [r.x, r.y + r.h - 1 - k, -1, 0], [r.x + r.w - 1 - k, r.y + r.h - 1, 0, 1], [r.x + r.w - 1, r.y + r.h - 1 - k, 1, 0]]) {
+        if (at(x, y) !== r.id) return true; const n = at(x + dx, y + dy); if (n !== 0 && n !== r.id && !map.doors.some(d => d.o === (dx ? "v" : "h") && d.x === (dx > 0 ? x + 1 : x) && d.y === (dy > 0 ? y + 1 : y)) && n === -1) return true; } return false; };
+    while (c > 0 && (blocked(c) || openEdge(c))) c--;
+    if (c > 0) r.shape = { type: "chamfer", c, cut: true };
+  }
+}
 function renumberFrom(map, id) {
   const { W, H, cells, rooms } = map, N = W * H, caves = new Set(rooms.filter(r => r.shape.type === "cave").map(r => r.id));
   const door = new Set(map.doors.map(d => d.o + d.x + "," + d.y));
@@ -5439,6 +5459,7 @@ function furnish(map, seed, o = {}) {
         let f2 = 0; for (const d of [(far + 1) % 4, (far + 3) % 4, far, (far + 2) % 4]) { if (f2 >= 2) break; if (put(2, d, (cs, dd) => wallPiece("forge", cs, dd, 0.8, blocks(true, true)))) { f2++;
           const hz = lastPut.d % 2 === 1, anv = (px, py) => feats.push({ type: "anvil", x: px, y: py, w: hz ? 0.6 : 0.34, h: hz ? 0.34 : 0.6, horiz: hz, ...blocks(true, false) }); inFrontOfLast(1.6, 0.34, 0.6, anv) || inFrontOfLast(2.1, 0.34, 0.6, anv); } }
         put(2, undefined, (cs, d) => wallPiece("trough", cs, d, 0.38, blocks(true, false)));
+        if (THEME === THEMES.dwarven) put(3, undefined, (cs, d) => wallPiece("molten", cs, d, 0.44, blocks(true, false))) || put(2, undefined, (cs, d) => wallPiece("molten", cs, d, 0.44, blocks(true, false))) || put(1, undefined, (cs, d) => wallPiece("molten", cs, d, 0.44, blocks(true, false))); // a channel of molten metal run along a wall in its stone trough
         many(Math.round(density), () => put(1, undefined, (cs, d) => wallPiece("weaponrack", cs, d, 0.2, blocks(true, false))));
         break; }
       case "brewery": { // brewing vats in the middle, casks along the walls
@@ -5577,6 +5598,8 @@ function furnish(map, seed, o = {}) {
       case "wellroom": { onAxis(0.9, 0.9, (px, py) => feats.push({ type: "well", x: px, y: py }), [1.5, -1.5, 0, 1, -1, 2.5, -2.5]); many(Math.round(density), () => put(1, undefined, stack)); break; }
     }
     trapDoor();
+    if (THEME.vents && cellsR.length >= 16 && prng.chance(THEME.vents)) { // an air shaft up through the rock: a square grating in the floor
+      for (const c of prng.shuffle(cellsR.filter(c => !wallsOf(...c).length))) if (!must.has(key(...c)) && claim([c])) { feats.push({ type: "vent", x: c[0] + 0.5, y: c[1] + 0.5, s: 0.62, ...blocks(true, false) }); break; } }
     if (mineJunk) mineClutter();
     return true;
   }
@@ -6002,6 +6025,7 @@ function shadowLayer(map, st, runs, wallSq, k, pal) {
       else if (f.type === "scrying") disc(low, f, f.r || 0.6);
       else if (["mirror", "scrollrack", "bonewall"].includes(f.type)) box(tall, f);
       else if (f.type === "blackboard") box(low, f);
+      else if (f.type === "molten") box(low, f);
     }
     g.fillStyle = "#000"; g.fill(tall); lg.fillStyle = "#000"; lg.fill(low);
   }
@@ -6045,7 +6069,7 @@ function shadowLayer(map, st, runs, wallSq, k, pal) {
 function legendFor(map, st) {
   const items = [], has = t => map.features.some(f => f.type === t), add = (kind, label) => items.push({ kind, label });
   const dt = new Set(map.doors.map(d => d.type));
-  if (dt.has("door")) add("door", "Door");
+  if (dt.has("door")) add("door", map.theme === "dwarven" ? "Stone door, a rune cut in it" : "Door");
   if (dt.has("arch") || dt.has("open")) add("arch", "Archway");
   if (dt.has("locked")) add("locked", "Locked door");
   if (dt.has("secret")) add("secret", "Secret door");
@@ -6074,7 +6098,7 @@ function legendFor(map, st) {
   if (map.ley) add("ley", "Ley line, from the nexus to a circle");
   if (st.decor && has("ward")) add("f:ward", "Ward across a doorway");
   if (st.decor) for (const [t, label] of [["orrery", "Orrery"], ["scrying", "Scrying pool"], ["mirror", "Scrying mirror"], ["cage", "Cage"], ["golem", "Golem (in its frame while it is made)"], ["menhir", "Standing stone"], ["vortex", "Bound whirlwind"],
-    ["scrollrack", "Scroll rack"], ["blackboard", "Slate"], ["bonewall", "Bones stacked against the wall"]]) if (has(t)) add("f:" + t, label);
+    ["scrollrack", "Scroll rack"], ["blackboard", "Slate"], ["bonewall", "Bones stacked against the wall"], ["molten", "Channel of molten metal"], ["vent", "Air shaft, grated"]]) if (has(t)) add("f:" + t, label);
   if ((map.voids || []).some(v => v.kind === "chasm")) add("chasm", map.school ? "Rift, stones floating over it" : "Chasm");
   if ((map.river && !map.river.magma) || (map.lakes || []).length || (map.voids || []).some(v => v.kind === "flood")) add("water", "Water");
   if (map.river && map.river.magma) add("magma", "Magma");
@@ -6897,7 +6921,7 @@ function renderMap(canvas, map, st, S) {
     const pieceRng = (f, tag) => RNG(map.seed + "|" + tag + "|" + (f.seed !== undefined ? f.seed : f.x.toFixed(2) + "," + f.y.toFixed(2))); // a piece's own stream
     const TURNS_ITSELF = new Set(["crate", "rug"]); // these handle f.rot in their own drawing
     // Pillars: every pillar in a room (and its mirror twin) shares one shape, picked from the theme's leanings
-    const COLSHAPES = { classic: { round: 4, square: 2, octagon: 2, cluster: 1, fluted: 1 }, dwarven: { square: 4, octagon: 3, round: 1 }, tomb: { square: 3, octagon: 2, round: 1 },
+    const COLSHAPES = { classic: { round: 4, square: 2, octagon: 2, cluster: 1, fluted: 1 }, dwarven: { square: 6, octagon: 2 }, tomb: { square: 3, octagon: 2, round: 1 },
       temple: { fluted: 3, round: 2, cluster: 2, octagon: 1 }, manor: { fluted: 3, round: 2, square: 1 }, arcane: { octagon: 3, cluster: 2, round: 1 }, fortress: { square: 4, octagon: 1, round: 1 } };
     const colShapeCache = new Map();
     const colShape = f => { if (f.shape) return f.shape; const id = map.cells[Math.floor(f.y - (f.type === "pilaster" ? DIRS[f.d][1] * 0.3 : 0)) * map.W + Math.floor(f.x - (f.type === "pilaster" ? DIRS[f.d][0] * 0.3 : 0))], rm = map.rooms.find(q => q.id === id), key = rm ? Math.min(rm.id, rm.twin || rm.id) : 0;
@@ -6914,8 +6938,8 @@ function renderMap(canvas, map, st, S) {
         const jr = RNG(map.seed + "|ncol|" + f.x.toFixed(2)); ctx.beginPath(); for (let k = 0; k <= 14; k++) { const a = k / 14 * Math.PI * 2, rr2 = f.r * jr.range(0.85, 1.1); k ? ctx.lineTo((f.x + Math.cos(a) * rr2) * S, (f.y + Math.sin(a) * rr2) * S) : ctx.moveTo((f.x + Math.cos(a) * rr2) * S, (f.y + Math.sin(a) * rr2) * S); } ctx.closePath();
         ctx.fillStyle = mixHex(pal.wallFill, pal.floor, 0.25); ctx.fill(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.stroke();
         ctx.lineWidth = Math.max(0.5, S * 0.014); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * 0.55 * S, 0, Math.PI * 2); ctx.stroke();
-      } else if (f.type === "column") { // in the room's own shape: round, square, octagonal, clustered or fluted
-        ctx.beginPath(); colPath(colShape(f), f.x, f.y, 0.2);
+      } else if (f.type === "column") { // in the room's own shape: round, square, octagonal, clustered or fluted (massive in a dwarven hold)
+        ctx.beginPath(); colPath(colShape(f), f.x, f.y, map.theme === "dwarven" ? 0.25 : 0.2);
         ctx.fillStyle = st.walls === "stone" ? stoneFill : pal.ink; ctx.fill();
         ctx.lineWidth = Math.max(1, S * 0.04); ctx.strokeStyle = pal.ink; ctx.lineJoin = "miter"; ctx.stroke();
       } else if (f.type === "pilaster") { // a pillar built into the wall, standing proud of its face: half the room's pillar shape
@@ -7055,11 +7079,15 @@ function renderMap(canvas, map, st, S) {
           poly(shape(0.96, -L * 0.36, Wc * 0.12, 0.2)); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.stroke(); // the lid slid down toward the foot, askew
           ctx.lineWidth = Math.max(0.7, S * 0.02); poly(shape(0.76, -L * 0.36, Wc * 0.12, 0.2)); ctx.stroke(); }
         else { ctx.lineWidth = Math.max(0.7, S * 0.02); poly(shape(0.8)); ctx.stroke(); ctx.beginPath(); ctx.moveTo(...P(L * 0.34, 0)); ctx.lineTo(...P(-L * 0.12, 0)); ctx.moveTo(...P(L * 0.2, -Wc * 0.16)); ctx.lineTo(...P(L * 0.2, Wc * 0.16)); ctx.stroke(); }
-      } else if (["orrery", "scrying", "focus", "cage", "golem", "menhir", "vortex", "ward"].includes(f.type)) { // an arcane sanctum's things
+      } else if (["orrery", "scrying", "focus", "cage", "golem", "menhir", "vortex", "ward", "vent"].includes(f.type)) { // an arcane sanctum's things
         const jr = pieceRng(f, f.type), lw = Math.max(1, S * 0.032), thin = Math.max(0.6, S * 0.017), x = f.x * S, y = f.y * S, glow = mixHex(pal.ink, "#6a4fc0", 0.35);
         ctx.strokeStyle = pal.ink; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.lineWidth = lw;
         const disc = (cx2, cy2, r2, fill, w = lw) => { ctx.beginPath(); ctx.arc(cx2, cy2, r2, 0, Math.PI * 2); if (fill) { ctx.fillStyle = fill; ctx.fill(); } ctx.lineWidth = w; ctx.stroke(); };
-        if (f.type === "orrery") { // a great orrery: a round base, the planets' rings about the sun, each planet on its arm, a moon on one
+        if (f.type === "vent") { // an air shaft: a dark square opening up through the rock, a grating of bars over it in a stone kerb
+          const h2 = (f.s || 0.6) * S / 2; ctx.lineJoin = "miter"; ctx.fillStyle = pal.wallFill; ctx.fillRect(x - h2, y - h2, h2 * 2, h2 * 2); ctx.strokeRect(x - h2, y - h2, h2 * 2, h2 * 2);
+          const i = h2 * 0.28; ctx.fillStyle = pal.chasm || pal.ink; ctx.fillRect(x - h2 + i, y - h2 + i, (h2 - i) * 2, (h2 - i) * 2);
+          ctx.strokeStyle = pal.floorAlt; ctx.lineWidth = Math.max(1, S * 0.03); ctx.lineCap = "butt"; ctx.beginPath(); for (let k = 1; k < 4; k++) { const t = -h2 + i + (h2 - i) * 2 * k / 4; ctx.moveTo(x + t, y - h2 + i); ctx.lineTo(x + t, y + h2 - i); ctx.moveTo(x - h2 + i, y + t); ctx.lineTo(x + h2 - i, y + t); } ctx.stroke(); ctx.strokeStyle = pal.ink;
+        } else if (f.type === "orrery") { // a great orrery: a round base, the planets' rings about the sun, each planet on its arm, a moon on one
           const R = (f.r || 1) * S; disc(x, y, R * 0.24, pal.floorAlt);
           const orbits = R >= S * 0.9 ? 4 : 3, brass = mixHex(pal.floorAlt, "#c9a227", 0.4);
           ctx.setLineDash([S * 0.06, S * 0.05]); for (let k = 1; k <= orbits; k++) disc(x, y, R * (0.24 + 0.76 * k / orbits), null, thin); ctx.setLineDash([]);
@@ -7356,7 +7384,7 @@ function renderMap(canvas, map, st, S) {
           ctx.lineWidth = thin; ctx.beginPath(); ctx.moveTo(S * 0.1, -S * 0.095); ctx.lineTo(S * 0.1, S * 0.095); ctx.moveTo(S * 0.3, -S * 0.105); ctx.lineTo(S * 0.3, S * 0.105); ctx.stroke(); ctx.restore();
         }
         ctx.lineCap = "butt";
-      } else if (["hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "bench", "anvil", "rack", "partition", "carpet", "tapestry", "banner", "wardrobe", "dresser", "washstand", "candlerack", "ladder", "cupboard", "sideboard", "winerack", "painting", "planter", "stove", "washtub", "pipe", "mirror", "scrollrack", "blackboard", "bonewall"].includes(f.type) && !(f.type === "bench" && f.d === undefined)) {
+      } else if (["hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "bench", "anvil", "rack", "partition", "carpet", "tapestry", "banner", "wardrobe", "dresser", "washstand", "candlerack", "ladder", "cupboard", "sideboard", "winerack", "painting", "planter", "stove", "washtub", "pipe", "mirror", "scrollrack", "blackboard", "bonewall", "molten"].includes(f.type) && !(f.type === "bench" && f.d === undefined)) {
         const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, lw = Math.max(1, S * 0.035), thin = Math.max(0.7, S * 0.02);
         const [dx, dy] = f.d !== undefined ? DIRS[f.d] : [0, -1], along = dx ? h : w, deep = dx ? w : h;
         // local frame: u along the wall, v away from it (v = 0 at the wall face)
@@ -7374,6 +7402,11 @@ function renderMap(canvas, map, st, S) {
             ctx.beginPath(); ctx.arc(vx2, vy2, R2, 0, Math.PI * 2); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.stroke();
             ctx.lineWidth = thin; ctx.beginPath(); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 4 + 0.3; ctx.moveTo(vx2 + Math.cos(a) * R2, vy2 + Math.sin(a) * R2); ctx.lineTo(vx2 - Math.cos(a) * R2, vy2 - Math.sin(a) * R2); } ctx.stroke();
             ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(vx2, vy2, R2 * 0.25, 0, Math.PI * 2); ctx.fill(); } }
+        else if (f.type === "molten") { // a stone trough along the wall, molten metal running in it, its crust cracked and glowing
+          poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = pal.wallFill; ctx.fill(); ctx.stroke();
+          const i = Math.min(deep * 0.22, S * 0.08); poly([L(-along / 2 + i, i), L(along / 2 - i, i), L(along / 2 - i, deep - i), L(-along / 2 + i, deep - i)]); ctx.fillStyle = "#d8692b"; ctx.fill();
+          ctx.strokeStyle = "#f4b13c"; ctx.lineWidth = Math.max(1, S * 0.05); ctx.beginPath(); ctx.moveTo(...L(-along / 2 + i * 2, deep / 2)); for (let u = -along / 2 + i * 2; u < along / 2 - i * 2; u += S * 0.2) ctx.lineTo(...L(u, deep / 2 + Math.sin(u / S * 9) * deep * 0.12)); ctx.stroke();
+          ctx.strokeStyle = pal.ink; ctx.lineWidth = thin; poly([L(-along / 2 + i, i), L(along / 2 - i, i), L(along / 2 - i, deep - i), L(-along / 2 + i, deep - i)]); ctx.stroke(); }
         else if (f.type === "mirror") { // a great mirror on the wall: a gilt frame, the glass with a shine across it
           poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = mixHex(pal.floorAlt, "#c9a227", 0.4); ctx.fill(); ctx.stroke();
           const i = Math.min(deep * 0.3, S * 0.05); poly([L(-along / 2 + i * 1.5, i * 0.5), L(along / 2 - i * 1.5, i * 0.5), L(along / 2 - i * 1.5, deep - i), L(-along / 2 + i * 1.5, deep - i)]); ctx.fillStyle = mixHex(pal.water, pal.floor, 0.3); ctx.fill(); ctx.lineWidth = thin; ctx.stroke();
@@ -8248,6 +8281,11 @@ function renderMap(canvas, map, st, S) {
   // ---- doors ----
   ctx.lineCap = "butt"; ctx.lineJoin = "miter";
   const dw = Math.max(1, S * 0.05);
+  const runeMark = (cx, cy, v, two) => { // a dwarven door of stone: a rune cut in each leaf (a diamond with a stroke through it)
+    ctx.save(); ctx.lineWidth = Math.max(0.7, S * 0.022); ctx.strokeStyle = pal.ink; const r2 = S * 0.07;
+    for (const o of two ? [-1, 1] : [0]) { const x = cx + (v ? 0 : o * S * 0.15), y = cy + (v ? o * S * 0.15 : 0); ctx.beginPath(); ctx.moveTo(x, y - r2); ctx.lineTo(x + r2 * 0.7, y); ctx.lineTo(x, y + r2); ctx.lineTo(x - r2 * 0.7, y); ctx.closePath();
+      v ? (ctx.moveTo(x - r2, y), ctx.lineTo(x + r2, y)) : (ctx.moveTo(x, y - r2), ctx.lineTo(x, y + r2)); ctx.stroke(); }
+    ctx.restore(); };
   for (const d of map.doors) {
     const v = d.o === "v";
     const shift = 0; // walls (and so doors) sit on the grid line
@@ -8258,6 +8296,7 @@ function renderMap(canvas, map, st, S) {
       ctx.fillStyle = pal.floor; ctx.strokeStyle = pal.ink; ctx.lineWidth = dw;
       ctx.fillRect(cx - rw / 2, cy - rh / 2, rw, rh); ctx.strokeRect(cx - rw / 2, cy - rh / 2, rw, rh);
       if (d.type === "double") { ctx.beginPath(); if (v) { ctx.moveTo(cx - rw / 2, cy); ctx.lineTo(cx + rw / 2, cy); } else { ctx.moveTo(cx, cy - rh / 2); ctx.lineTo(cx, cy + rh / 2); } ctx.stroke(); } // two leaves meeting
+      if (map.theme === "dwarven" && (d.type === "door" || d.type === "double")) runeMark(cx, cy, v, d.type === "double");
       if (d.type === "barred") { // the bar, on the side it opens from
         const [bx, by] = DIRS[(d.dir + 2) % 4], o2 = (v ? rw : rh) / 2 + S * 0.1, half = (v ? rh : rw) / 2 + S * 0.08;
         ctx.lineWidth = Math.max(1.5, S * 0.07); ctx.beginPath();
@@ -8438,7 +8477,7 @@ function renderMap(canvas, map, st, S) {
     ctx.translate(X, Y); ctx.scale(s, s);
     const wall = (gap) => { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.lineCap = "butt"; ctx.beginPath(); if (gap) { ctx.moveTo(0, S * 0.5); ctx.lineTo(S * 0.18, S * 0.5); ctx.moveTo(S * 0.82, S * 0.5); ctx.lineTo(S, S * 0.5); } else { ctx.moveTo(0, S * 0.5); ctx.lineTo(S, S * 0.5); } ctx.stroke(); };
     const doorBox = () => { ctx.fillStyle = pal.floor; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.fillRect(S * 0.19, S * 0.36, S * 0.62, S * 0.28); ctx.strokeRect(S * 0.19, S * 0.36, S * 0.62, S * 0.28); };
-    if (kind === "door") { wall(true); doorBox(); }
+    if (kind === "door") { wall(true); doorBox(); if (typeof map !== "undefined" && map && map.theme === "dwarven") { ctx.lineWidth = Math.max(0.7, S * 0.022); const x = S * 0.5, y = S * 0.5, r2 = S * 0.07; ctx.beginPath(); ctx.moveTo(x - r2, y); ctx.lineTo(x, y - r2 * 0.7); ctx.lineTo(x + r2, y); ctx.lineTo(x, y + r2 * 0.7); ctx.closePath(); ctx.moveTo(x, y - r2); ctx.lineTo(x, y + r2); ctx.stroke(); } }
     else if (kind === "double") { wall(true); doorBox(); ctx.beginPath(); ctx.moveTo(S * 0.5, S * 0.36); ctx.lineTo(S * 0.5, S * 0.64); ctx.stroke(); }
     else if (kind === "oneway" || kind === "secret1") { wall(kind === "oneway"); if (kind === "oneway") doorBox(); else { ctx.font = `700 ${S * 0.5}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = pal.ink; ctx.fillText("S", S * 0.5, S * 0.16); }
       ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.moveTo(S * 0.5, S * 0.98); ctx.lineTo(S * 0.36, S * 0.76); ctx.lineTo(S * 0.64, S * 0.76); ctx.closePath(); ctx.fill(); }
@@ -8485,9 +8524,9 @@ function renderMap(canvas, map, st, S) {
       ctx.globalAlpha = 0.1; ctx.lineWidth = S * 0.32; ctx.stroke(); ctx.globalAlpha = 0.18; ctx.lineWidth = S * 0.14; ctx.stroke(); ctx.globalAlpha = 0.75; ctx.lineWidth = Math.max(0.8, S * 0.022); ctx.setLineDash([S * 0.22, S * 0.08, S * 0.04, S * 0.08]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineCap = "butt"; }
     else if (kind === "cavein") keyFeature && keyFeature({ type: "cavein", x: 0, y: 0 });
     else if (kind.startsWith("f:") && keyFeature) { // a piece of furniture, against a wall at the top of the square where it hangs on one
-      const t = kind.slice(2), wallT = ["pipe", "stove", "washtub", "planter", "wallfountain", "hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "tapestry", "banner", "wardrobe", "washstand", "desk", "cupboard", "sideboard", "winerack", "painting", "dresser", "mirror", "scrollrack", "blackboard", "bonewall"].includes(t);
+      const t = kind.slice(2), wallT = ["pipe", "stove", "washtub", "planter", "wallfountain", "hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "tapestry", "banner", "wardrobe", "washstand", "desk", "cupboard", "sideboard", "winerack", "painting", "dresser", "mirror", "scrollrack", "blackboard", "bonewall", "molten"].includes(t);
       if (wallT) { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, 0); ctx.stroke(); }
-      const D = { pipe: 0.24, hearth: 0.5, oven: 0.6, forge: 0.7, trough: 0.36, weaponrack: 0.2, manacles: 0.3, trophy: 0.3, privy: 0.55, tapestry: 0.2, banner: 0.4, wardrobe: 0.45, washstand: 0.4, desk: 0.45, stove: 0.55, washtub: 0.45, planter: 0.42, wallfountain: 0.44, cupboard: 0.46, sideboard: 0.4, winerack: 0.4, painting: 0.08, dresser: 0.42, mirror: 0.2, scrollrack: 0.34, blackboard: 0.14, bonewall: 0.34 }[t];
+      const D = { pipe: 0.24, hearth: 0.5, oven: 0.6, forge: 0.7, trough: 0.36, weaponrack: 0.2, manacles: 0.3, trophy: 0.3, privy: 0.55, tapestry: 0.2, banner: 0.4, wardrobe: 0.45, washstand: 0.4, desk: 0.45, stove: 0.55, washtub: 0.45, planter: 0.42, wallfountain: 0.44, cupboard: 0.46, sideboard: 0.4, winerack: 0.4, painting: 0.08, dresser: 0.42, mirror: 0.2, scrollrack: 0.34, blackboard: 0.14, bonewall: 0.34, molten: 0.44 }[t];
       if (wallT) keyFeature({ type: t, x: 0.5, y: D / 2 + 0.06, w: 0.84, h: D, d: 3, ...(t === "pipe" ? { valve: true, s: 0.5 } : {}) });
       else if (t === "crate") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.6, h: 0.6 });
       else if (t === "bench") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.84, h: 0.45 });
@@ -8532,6 +8571,7 @@ function renderMap(canvas, map, st, S) {
       else if (t === "circle") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.4 });
       else if (t.startsWith("circle:")) keyFeature({ type: "circle", kind: t.slice(7), x: 0.5, y: 0.5, r: 0.4, n: t === "circle:nexus" ? 8 : 5, letter: "A" });
       else if (t === "ward") keyFeature({ type: t, x: 0.5, y: 0.5, o: "h" });
+      else if (t === "vent") keyFeature({ type: t, x: 0.5, y: 0.5, s: 0.62 });
       else if (t === "orrery" || t === "vortex") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.44, seed: 2 });
       else if (t === "scrying") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.4 });
       else if (t === "cage") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.76, h: 0.76, beast: true, seed: 1 });
