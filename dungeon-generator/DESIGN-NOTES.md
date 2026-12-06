@@ -552,6 +552,55 @@ Drawn from above, true to size, each with a key entry and a shadow:
   charts on a map table, a writing table, bookcases), collection (shelves of jars, specimen jars on the floor, a
   dissecting slab, a bench of flasks and its stool). Names like "The Sanctum of Magister Orrin".
 
+### Schools of magic
+
+Each sanctum belongs to one school (`SCHOOLS`), chosen from the seed (`"|school"`) or by the School setting, the same on
+every level. A school gives its signature rooms (always placed, the first one before anything else but the nexus), the
+rest of its plan, the rooms it fills out with (an apprentice's cell where a room is small), the zone nouns and its names
+("The Retort of the Red Lion", "The Bone Vaults", "College of the Old Kings"). Empty rooms are fewer than elsewhere.
+
+| School | Signature rooms | Also |
+|---|---|---|
+| Conjurer | summoning, containment | menagerie, library, reagents, study, treasury, archive |
+| Diviner | scrying, orrery, observatory | library, archive, study |
+| Alchemist | stillroom, reagents, laboratory | conservatory, specimens, library, storeroom |
+| Artificer | golem forge, workshop, forge | storeroom, study, library, treasury |
+| Necromancer | preparation, ossuary, phylactery vault | specimens, library, summoning, containment |
+| Elementalist | chambers of fire, water, air and earth | library, study, observatory, treasury |
+| Academy | lecture hall, dormitory, library | dining, laboratory, study, archive, summoning, observatory |
+
+New rooms and what is in them:
+
+- **Nexus** (every sanctum, placed first, near the middle and in a round, hexagonal, four-lobed or chamfered room when
+  there is one): a great ring with an eight-pointed star and spokes, the focus crystal on its eight-sided dais at the
+  heart, candles, wards on the doors. In a room too small for the ring, the crystal alone.
+- **Teleport circles**: one pair (two in a big sanctum) in the two rooms farthest apart, each with the letter of its pair.
+- **Containment**: a binding circle staked out with four chains, or a cage with something in it; manacles; the
+  binder's lectern; wards. **Phylactery vault**: a casket on its plinth in a ward circle, a statue either side of each
+  way in facing whoever comes through, wards on the threshold.
+- **Scrying**: a dark pool in a carved rim (or a great mirror on the far wall), candles, a chair to watch from, books.
+  **Orrery**: the orrery in the middle (planets on arms over dashed orbits, a moon on one), star charts, a telescope.
+- **Stillroom**, **reagent store**, **golem forge** (a golem in its frame of beams, or stood against a wall; the forge
+  and anvil, a bench of gears), **menagerie** (cages along the walls, a great cage in a big room, a trough),
+  **archive** (scroll racks of pigeonholes, a reading table, a lectern), **lecture hall** (pews facing a lectern and a
+  slate), **preparation room**, **ossuary** (bones stacked against the walls with a row of skulls, heaps of bones, an
+  urn on a plinth), **apprentice's cell**.
+- **Elemental chambers**: fire (a great fire pit, braziers), water (a fountain, wall fountains), air (a bound whirlwind
+  in a ring of runes), earth (a ring of standing stones, or stones along the walls of a narrow room; boulders, rocks).
+
+Circles are inscribed in the floor and kept clear of furniture and stairs (`circleSpot`); they are walked across, so they
+do not block. Their kinds draw differently: summoning (a star), binding (a square seal, chains to iron rings), ward
+(rings within rings, a hexagon), nexus, teleport (inward ticks and the letter).
+
+**Ley lines** (`addLey`): from the nexus to each circle, the scrying pool, the whirlwind, the orrery, a golem, the
+vault's casket and each elemental chamber. Each is the cheapest way over the grid (a square of floor 1, through a
+doorway 1, through a wall 5, through rock 6), thinned and smoothed, and drawn as a faint glow in the floor, clipped
+to the floor and kept out of the circles, under the furniture and walls.
+
+**Spiral stairs**: every stair in a sanctum winds round a newel post, the landing open toward the room, the arrow
+following the turn (the far treads dark going down). **Rifts**: a chasm in a sanctum glows from below along its middle,
+with stones floating over it (their shadows far below) and motes rising, kept off the bridges.
+
 ## Room numbers are placed last
 
 Furnishing, columns, level changes and set pieces no longer keep clear of room numbers. Once everything else is in

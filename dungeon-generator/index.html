@@ -137,6 +137,18 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
           <option value="arcane">Arcane sanctum</option>
         </select>
       </div>
+      <div class="row" id="schoolRow" hidden><label for="school">School</label>
+        <select id="school">
+          <option value="">From the seed</option>
+          <option value="conjurer">Conjurer</option>
+          <option value="diviner">Diviner</option>
+          <option value="alchemist">Alchemist</option>
+          <option value="artificer">Artificer</option>
+          <option value="necromancer">Necromancer</option>
+          <option value="elementalist">Elementalist</option>
+          <option value="academy">Academy</option>
+        </select>
+      </div>
       <div class="row"><label for="rooms">Rooms</label>
         <div class="slide"><input id="rooms" type="range" min="3" max="60" value="14"><output for="rooms"></output></div>
       </div>
@@ -1421,8 +1433,28 @@ THEMES.arcane = { name: "Arcane sanctum", plants: 0.5, pilasters: 0.25, rectBias
   doors: [["door", 0.42], ["arch", 0.25], ["locked", 0.13], ["secret", 0.15], ["bars", 0.05]],
   purposes: ["summoning", "observatory", "laboratory", "library", "specimens", "conservatory", "study", "treasury", "quarters", "summoning", "storeroom"], filler: ["study", "specimens", "storeroom", "library"],
   names: { place: ["Sanctum", "Tower", "Athenaeum", "Spire", "Observatory", "Conclave", "Vaults"], adj: ["Azure", "Ninefold", "Silent", "Starry", "Hidden", "Shifting", "Ebon", "Glass", "Unseen"], noun: ["the Archmage", "the Ninth Circle", "Magister Orrin", "the Violet Order", "the Sleeping Star", "the Hollow Moon"] },
-  zoneNoun: ["Wing", "Halls", "Vaults", "Spire", "Galleries"] };
-let THEME = THEMES.classic;
+  zoneNoun: ["Wing", "Halls", "Vaults", "Spire", "Galleries"], schools: true, emptyBoost: -0.15, chasms: 0.3 };
+/* The school of magic a sanctum's master follows (picked by the seed, or chosen): it sets the signature rooms (always
+   placed where a room will take them), the mix of the rest, what the leftover rooms become, and the names. Every
+   sanctum may also have a nexus (the focus its ley lines run to) and a pair of teleport circles. */
+const SCHOOLS = {
+  conjurer: { name: "Conjurer", sig: ["summoning", "containment"], purposes: ["summoning", "menagerie", "library", "reagents", "study", "treasury", "quarters", "archive"], filler: ["study", "reagents", "cells", "menagerie"],
+    names: { place: ["Sanctum", "Circle", "Conclave", "Gate"], adj: ["Ninefold", "Ebon", "Bound", "Brass", "Burning"], noun: ["the Ninth Circle", "the Bound Prince", "Magister Orrin", "the Brass Gate"] }, zoneNoun: ["Circles", "Vaults", "Cells"] },
+  diviner: { name: "Diviner", sig: ["scrying", "orrery", "observatory"], purposes: ["library", "archive", "study", "quarters", "treasury", "scrying"], filler: ["archive", "study", "library"],
+    names: { place: ["Spire", "Observatory", "Tower", "Eyrie"], adj: ["Starry", "Silver", "Far-Seeing", "Moonlit", "Azure"], noun: ["the Sleeping Star", "the Hollow Moon", "the Seventh Sight", "Magister Vey"] }, zoneNoun: ["Spire", "Galleries", "Archives"] },
+  alchemist: { name: "Alchemist", sig: ["stillroom", "reagents", "laboratory"], purposes: ["conservatory", "specimens", "stillroom", "library", "study", "storeroom"], filler: ["reagents", "specimens", "storeroom", "stillroom"],
+    names: { place: ["Retort", "Distillery", "Athenaeum", "Laboratory"], adj: ["Gilded", "Quicksilver", "Smoking", "Green", "Bitter"], noun: ["the Red Lion", "the Philosopher", "Mother Vitriol", "the Seventh Tincture"] }, zoneNoun: ["Stills", "Stores", "Laboratories"] },
+  artificer: { name: "Artificer", sig: ["golemforge", "workshop", "forge"], purposes: ["storeroom", "study", "library", "treasury", "quarters", "workshop"], filler: ["workshop", "storeroom", "study"],
+    names: { place: ["Foundry", "Works", "Tower", "Engine-House"], adj: ["Clockwork", "Brass", "Iron", "Ticking", "Copper"], noun: ["the Iron Magus", "the Brass Automaton", "Master Gearwright", "the Thousand Cogs"] }, zoneNoun: ["Works", "Foundry", "Stores"] },
+  necromancer: { name: "Necromancer", sig: ["preparation", "ossuary", "phylactery"], purposes: ["specimens", "library", "summoning", "containment", "study", "ossuary"], filler: ["ossuary", "specimens", "storeroom", "preparation"],
+    names: { place: ["Sanctum", "Charnel Tower", "Necropolis", "Vaults"], adj: ["Pale", "Grey", "Whispering", "Hollow", "Bone"], noun: ["the Lich-King", "the Last Breath", "the Grey Widow", "the Unquiet Dead"] }, zoneNoun: ["Ossuaries", "Vaults", "Charnel Halls"] },
+  elementalist: { name: "Elementalist", sig: ["elemfire", "elemwater", "elemair", "elemearth"], purposes: ["library", "study", "observatory", "treasury", "quarters"], filler: ["study", "storeroom", "library"],
+    names: { place: ["Spire", "Crucible", "Tower", "Fane"], adj: ["Fourfold", "Storm", "Burning", "Tidal", "Stone"], noun: ["the Four Winds", "the Elemental Lords", "the Fourfold Crown", "Magister Ysolde"] }, zoneNoun: ["Spire", "Halls", "Crucibles"] },
+  academy: { name: "Academy", sig: ["lecture", "dormitory", "library"], purposes: ["dining", "laboratory", "study", "archive", "summoning", "observatory", "lecture"], filler: ["cells", "study", "library", "archive"],
+    names: { place: ["Academy", "College", "Collegium", "School"], adj: ["Violet", "Grey", "Old", "Royal", "Arcane"], noun: ["the Violet Order", "the Magi", "the Seven Masters", "Saint Corvin"] }, zoneNoun: ["Wing", "Halls", "Cloisters"] },
+};
+const schoolOf = o => { const T = THEMES[o.theme]; if (!T || !T.schools) return null; if (o.school && SCHOOLS[o.school]) return o.school; return RNG((o.baseSeed || o.seed) + "|school").pick(Object.keys(SCHOOLS)); };
+let THEME = THEMES.classic, SCHOOL = null;
 const themePick = (rng, weights) => { const list = Object.entries(weights), tot = list.reduce((s, [, w]) => s + w, 0); let t = rng.f() * tot; for (const [k, w] of list) { t -= w; if (t <= 0) return k; } return list[0][0]; };
 // One level of a dungeon. Level 1 uses the seed as given; deeper levels derive their own seed from it, so each level
 // of a dungeon is always the same, and they are linked by their stairs, pits and shafts (see linkLevels).
@@ -1452,7 +1484,8 @@ function generate(o) {
     const halls = (m) => { const ex = new Set((m.exits || []).flatMap(e => e.cells || [])); let n = 0; for (let i = 0; i < m.cells.length; i++) if (m.cells[i] === -1 && !ex.has(i)) n++; return n; };
     if (!halls(map)) break; const m2 = generateLevel({ ...o, seed: o.seed + "#" + k }); if (halls(m2) < halls(map)) map = m2; }
   map.level = level; map.levelName = "Level " + level; map.theme = o.theme || "classic";
-  map.title = dungeonName(o.baseSeed || o.seed, T);
+  const sk = schoolOf(o); if (sk) map.school = sk;
+  map.title = dungeonName(o.baseSeed || o.seed, sk ? { ...T, names: SCHOOLS[sk].names } : T);
   if (!o.noLinks) linkLevels(map, o);
   return map;
 }
@@ -1484,7 +1517,7 @@ function linkLevels(map, o) {
   }
 }
 function generateLevel(o) {
-  THEME = THEMES[o.theme] || THEMES.classic; pickShape.grand = false;
+  THEME = THEMES[o.theme] || THEMES.classic; pickShape.grand = false; SCHOOL = schoolOf(o) && SCHOOLS[schoolOf(o)];
   const rng = RNG(o.seed + "|layout");
   const grid = new Int16Array(G * G);
   const I = (x, y) => y * G + x;
@@ -2654,6 +2687,7 @@ function generateLevel(o) {
   addDrops(map, o, entryId);
   addZones(map, o);
   addLights(map, o);
+  if (SCHOOL) { for (const f of map.features) if (f.type === "stairs") f.spiral = true; addLey(map); } // a sanctum is a tower: its stairs wind
   placeLabels(map, SYM !== "none" ? AX - ox : null);
   return map;
 }
@@ -3461,12 +3495,12 @@ function addZones(map, o) {
     const PURPOSE_NOUN = { storeroom: "Storerooms", kitchen: "Kitchens", dining: "Halls", guardroom: "Guardrooms", armoury: "Armouries", forge: "Forges", workshop: "Workshops",
       laboratory: "Laboratories", dormitory: "Dormitories", prison: "Cells", torture: "Cells", treasury: "Treasury", stable: "Stables", audience: "Court", trophy: "Halls",
       foyer: "Entrance Hall", conservatory: "Conservatory", gatehall: "Gate Hall", narthex: "Narthex", antechamber: "Antechamber", anteroom: "Anteroom", pithead: "Pithead", warroom: "War Rooms", training: "Training Yards", commander: "Officers' Quarters", parlour: "Parlours", library: "Libraries", bedchamber: "Bedchambers", portraits: "Galleries", winecellar: "Wine Cellars",
-      summoning: "Circles", observatory: "Observatory", specimens: "Collections", foreman: "Offices", toolstore: "Tool Stores", powder: "Powder Stores", sorting: "Sorting Floors", junction: "Junctions", cistern: "Cisterns", hideout: "Thieves' Den", shrine: "Hidden Shrine", cellar: "Cellars", ratnest: "Rat Runs", maintenance: "Workrooms", smugglers: "Smugglers' Holes", vestry: "Vestries", belltower: "Bell Tower", reliquary: "Reliquaries", chapel: "Chapels", quarters: "Quarters", study: "Studies", camp: "Camps", grotto: "Grottoes", fungus: "Fungus Gardens", crystal: "Crystal Caves", den: "Den", nests: "Nests", larder: "Larders", midden: "Middens", burial: "Tombs", offering: "Chapels", embalming: "Embalming Halls", guardians: "Guardian Halls", falsetomb: "Tombs", forgehall: "Forges", brewery: "Brewhouses", mushroom: "Gardens", records: "Archives" };
+      summoning: "Circles", containment: "Cells", scrying: "Scrying Rooms", orrery: "Orrery", stillroom: "Stills", reagents: "Stores", golemforge: "Golem Forge", menagerie: "Menagerie", archive: "Archives", lecture: "Lecture Halls", preparation: "Preparation Rooms", ossuary: "Ossuaries", phylactery: "Vault", elemfire: "Crucibles", elemwater: "Crucibles", elemair: "Crucibles", elemearth: "Crucibles", nexus: "Nexus", portal: "Gates", cells: "Cells", observatory: "Observatory", specimens: "Collections", foreman: "Offices", toolstore: "Tool Stores", powder: "Powder Stores", sorting: "Sorting Floors", junction: "Junctions", cistern: "Cisterns", hideout: "Thieves' Den", shrine: "Hidden Shrine", cellar: "Cellars", ratnest: "Rat Runs", maintenance: "Workrooms", smugglers: "Smugglers' Holes", vestry: "Vestries", belltower: "Bell Tower", reliquary: "Reliquaries", chapel: "Chapels", quarters: "Quarters", study: "Studies", camp: "Camps", grotto: "Grottoes", fungus: "Fungus Gardens", crystal: "Crystal Caves", den: "Den", nests: "Nests", larder: "Larders", midden: "Middens", burial: "Tombs", offering: "Chapels", embalming: "Embalming Halls", guardians: "Guardian Halls", falsetomb: "Tombs", forgehall: "Forges", brewery: "Brewhouses", mushroom: "Gardens", records: "Archives" };
     const tally = {}; for (const r of rs) { const k = ROLE_NOUN[r.role] || PURPOSE_NOUN[r.purpose]; if (k) tally[k] = (tally[k] || 0) + r.w * r.h * (ROLE_NOUN[r.role] ? 1 : 0.6); }
     const caves = rs.filter(r => r.shape.type === "cave").length, wet = rs.some(r => (map.voids || []).some(v => v.room === r.id && v.kind === "flood")) || (map.river && rs.some(r => { for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (map.wet && map.wet[y * map.W + x]) return true; return false; }));
     const rift = rs.some(r => (map.voids || []).some(v => v.room === r.id && v.kind === "chasm"));
     let noun = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
-    noun = noun ? noun[0] : caves > rs.length / 2 ? "Caverns" : rng.pick(THEME.zoneNoun || ["Halls", "Cellars", "Passages", "Chambers", "Vaults"]);
+    noun = noun ? noun[0] : caves > rs.length / 2 ? "Caverns" : rng.pick((SCHOOL && SCHOOL.zoneNoun) || THEME.zoneNoun || ["Halls", "Cellars", "Passages", "Chambers", "Vaults"]);
     if (caves > rs.length / 2 && noun !== "Caverns" && !tally[noun]) noun = "Caverns";
     let adj = wet ? pickAdj(["Drowned", "Flooded", "Sunken", "Weeping"]) : rift ? pickAdj(["Broken", "Riven", "Sundered"]) : null;
     if (!adj) adj = z === 0 ? pickAdj(["Outer", "Upper", "Fore"]) : z === n - 1 ? pickAdj(["Deep", "Inner", "Lowest", "Forgotten"]) : pickAdj(["Middle", "Lower", "Old", "Silent", "Hollow"]);
@@ -3535,6 +3569,29 @@ function addDrops(map, o, firstId) {
 /* Light: torch sconces on the walls of lived-in built rooms (and the halls between them now and then), recorded with
    the braziers in map.lights = [{ x, y, kind, radius }] (radius in squares: bright light), ready for a tabletop
    export later. On paper they are symbols only. Seeded on its own. */
+// Ley lines: from the nexus's focus out to each circle and the sanctum's other workings (the scrying pool, the vortex,
+// the orrery, the master's vault), run under the floor. Each finds its way along the halls and through the doorways
+// where it can (cheapest over floor, dearer through a wall, dearest through rock), then is smoothed, so it reads as a
+// line in the stone that the builders followed rather than one drawn with a rule.
+function addLey(map) {
+  const { W, H, cells } = map, nx = map.features.find(f => f.type === "circle" && f.kind === "nexus") || map.features.find(f => f.type === "focus"); if (!nx) return;
+  const doorE = new Set(map.doors.map(d => d.o + d.x + "," + d.y)), at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
+  const targets = map.features.filter(f => f !== nx && !(f.type === "focus") && !(f.type === "circle" && f.kind === "nexus") && (f.type === "circle" || ["scrying", "vortex", "orrery", "golem"].includes(f.type) || (f.type === "plinth" && f.holds === "casket" && map.rooms.some(r => r.purpose === "phylactery" && at(Math.floor(f.x), Math.floor(f.y)) === r.id))));
+  for (const r of map.rooms) if (/^elem/.test(r.purpose || "")) { const c = map.features.find(f => ["firepit", "fountain", "menhir"].includes(f.type) && at(Math.floor(f.x), Math.floor(f.y)) === r.id); if (c) targets.push(c); } // each element's chamber draws on the nexus too
+  const step = (x, y, x2, y2) => { const a = at(x, y), b = at(x2, y2); if (!b) return 6; if (a === b) return 1; const e = x2 !== x ? "v" + Math.max(x, x2) + "," + y : "h" + x + "," + Math.max(y, y2); return doorE.has(e) ? 1 : 5; };
+  const sx = Math.floor(nx.x), sy = Math.floor(nx.y), dist = new Float64Array(W * H).fill(Infinity), prev = new Int32Array(W * H).fill(-1); dist[sy * W + sx] = 0;
+  const heap = [[0, sy * W + sx]], push = (d, i) => { heap.push([d, i]); let k = heap.length - 1; while (k) { const pk = (k - 1) >> 1; if (heap[pk][0] <= heap[k][0]) break; [heap[pk], heap[k]] = [heap[k], heap[pk]]; k = pk; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const a = 2 * k + 1, b = a + 1; let m = k; if (a < heap.length && heap[a][0] < heap[m][0]) m = a; if (b < heap.length && heap[b][0] < heap[m][0]) m = b; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+  while (heap.length) { const [d, i] = pop(); if (d > dist[i]) continue; const x = i % W, y = (i - x) / W;
+    for (const [dx, dy] of DIRS) { const x2 = x + dx, y2 = y + dy; if (x2 < 0 || y2 < 0 || x2 >= W || y2 >= H) continue; const j = y2 * W + x2, nd = d + step(x, y, x2, y2); if (nd < dist[j]) { dist[j] = nd; prev[j] = i; push(nd, j); } } }
+  const rng = RNG(map.seed + "|ley"), lines = [];
+  for (const t of targets.slice(0, 8)) { const tx = Math.floor(t.x), ty = Math.floor(t.y); if (dist[ty * W + tx] === Infinity || dist[ty * W + tx] > 160) continue;
+    let pts = [[t.x, t.y]]; for (let i = prev[ty * W + tx]; i >= 0 && i !== sy * W + sx; i = prev[i]) { const x = i % W, y = (i - x) / W; pts.push([x + 0.5, y + 0.5]); } pts.push([nx.x, nx.y]);
+    pts = pts.filter((q, k) => k === 0 || k === pts.length - 1 || k % 2 === 0); // thin the corners out a little before smoothing
+    for (let it = 0; it < 3; it++) { const o2 = [pts[0]]; for (let k = 0; k < pts.length - 1; k++) { const [a, b] = pts[k], [c, d] = pts[k + 1]; o2.push([a * 0.75 + c * 0.25, b * 0.75 + d * 0.25], [a * 0.25 + c * 0.75, b * 0.25 + d * 0.75]); } o2.push(pts[pts.length - 1]); pts = o2; }
+    lines.push({ pts: pts.map(([x, y]) => [+x.toFixed(3), +y.toFixed(3)]), to: t.type === "circle" ? t.kind : t.type }); }
+  if (lines.length) map.ley = lines;
+}
 function addLights(map, o) {
   const rng = RNG(o.seed + "|lights"), { W, H, cells, rooms } = map, feats = map.features;
   const at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
@@ -4678,14 +4735,37 @@ function furnish(map, seed, o = {}) {
       ["observatory", r => !has("observatory") && area(r) >= 16 ? (r.shape.type === "circle" ? 6 : 1) + prng.f() : null],
       ["specimens", r => area(r) >= 9 ? 1 + deepness(r) + prng.f() : null],
       ["conservatory", r => !has("conservatory") && area(r) >= 16 && Math.min(r.w, r.h) >= 4 ? 1.5 + prng.f() * 2 : null],
+      // the schools' rooms
+      ["containment", r => !has("containment") && area(r) >= 12 && Math.min(r.w, r.h) >= 4 ? 2 + deepness(r) * 5 + prng.f() : null],
+      ["scrying", r => !has("scrying") && area(r) >= 9 && Math.min(r.w, r.h) >= 3 ? (r.shape.type === "circle" || r.shape.type === "hex" ? 4 : 1) + deepness(r) * 2 + prng.f() : null],
+      ["orrery", r => !has("orrery") && area(r) >= 16 && Math.min(r.w, r.h) >= 4 ? (r.shape.type === "circle" || r.shape.type === "quatrefoil" ? 6 : 1) + prng.f() : null],
+      ["stillroom", r => area(r) >= 9 && Math.min(r.w, r.h) >= 3 ? 1 + prng.f() * 2 : null],
+      ["reagents", r => area(r) >= 6 ? (neighbours(r).some(n => n && ["stillroom", "laboratory"].includes(n.purpose)) ? 6 : 1) + prng.f() : null],
+      ["golemforge", r => !has("golemforge") && area(r) >= 16 && Math.min(r.w, r.h) >= 4 ? area(r) * 0.1 + prng.f() : null],
+      ["menagerie", r => !has("menagerie") && area(r) >= 12 ? 1 + prng.f() : null],
+      ["archive", r => area(r) >= 9 ? (neighbours(r).some(n => n && n.purpose === "library") ? 5 : 1) + prng.f() : null],
+      ["lecture", r => area(r) >= 24 && Math.min(r.w, r.h) >= 4 ? area(r) * 0.12 + (1 - deepness(r)) * 2 + prng.f() : null],
+      ["preparation", r => area(r) >= 9 && Math.min(r.w, r.h) >= 3 ? 1 + deepness(r) * 2 + prng.f() : null],
+      ["ossuary", r => area(r) >= 9 ? 1 + deepness(r) * 2 + prng.f() : null],
+      ["phylactery", r => !has("phylactery") && area(r) >= 9 && Math.min(r.w, r.h) >= 3 ? deepness(r) * 8 + prng.f() : null],
+      ...["elemfire", "elemwater", "elemair", "elemearth"].map(p => [p, r => !has(p) && area(r) >= 12 && Math.min(r.w, r.h) >= 3 ? (r.shape.type === "circle" || r.shape.type === "hex" || r.shape.type === "quatrefoil" ? 3 : 1) + area(r) * 0.05 + prng.f() : null]),
+      ["nexus", r => !has("nexus") && area(r) >= 16 && Math.min(r.w, r.h) >= 4 ? (["circle", "hex", "quatrefoil", "chamfer"].includes(r.shape.type) ? 4 : 0) - Math.hypot(r.x + r.w / 2 - map.W / 2, r.y + r.h / 2 - map.H / 2) * 0.15 + prng.f() : null],
     ]);
-    const plan = (THEME.purposes || ["guardroom", "dining", "kitchen", "storeroom", "armoury", "quarters", "study", "chapel", "forge", "dormitory", "prison", "torture", "laboratory", "treasury", "workshop", "stable", "audience", "trophy", "privy", "wellroom"]).map(p => [p, RULES[p]]);
+    const plan = (SCHOOL ? [...SCHOOL.sig, "nexus", ...SCHOOL.purposes] : THEME.purposes || ["guardroom", "dining", "kitchen", "storeroom", "armoury", "quarters", "study", "chapel", "forge", "dormitory", "prison", "torture", "laboratory", "treasury", "workshop", "stable", "audience", "trophy", "privy", "wellroom"]).map(p => [p, RULES[p]]);
     if (map.rails && map.rails.water) for (const r of [...free]) if (map.rails.rooms.has(r.id)) take(r, map.rails.pools.some(q => q.room === r.id && q.kind === "cistern") ? "cistern" : "junction"); // the channel runs through it: a junction; the dry rooms are left for the rest
     const nEmpty = Math.round(free.size * Math.min(0.85, emptyShare + (THEME.emptyBoost || 0)));
     const sure = new Set(["guardroom", "storeroom", "kitchen", "burial", "offering", "forgehall", "brewery", "camp", "den", "grotto"]);
-    for (const [p, score] of plan) { if (free.size <= nEmpty) break; if (prng.chance(sure.has(p) ? 0.9 : 0.6)) { const r = best(score); if (r) take(r, p); } }
+    const sig = new Set(SCHOOL ? [...SCHOOL.sig, "nexus"] : []); // every sanctum has its nexus
+    if (SCHOOL) { const r = best(RULES.nexus) || best(r => area(r) >= 9 ? area(r) * 0.05 + prng.f() : null); if (r) take(r, "nexus"); // the nexus first: the sanctum is built about it, then the school's first signature room
+      const p0 = SCHOOL.sig[0], r0 = best(RULES[p0]) || best(r => area(r) >= 9 ? area(r) * 0.05 + prng.f() : null) || best(r => area(r) >= 4 ? area(r) * 0.05 + prng.f() : null); if (r0) take(r0, p0); }
+    if (SCHOOL) { // teleport circles, a lettered pair in two rooms far apart (two pairs in a big sanctum)
+      const pairs = free.size >= 16 && prng.chance(0.5) ? 2 : free.size >= 6 && prng.chance(0.65) ? 1 : 0;
+      for (let k = 0; k < pairs; k++) { let cand = [...free].filter(r => area(r) >= 12 && Math.min(r.w, r.h) >= 4 && r.shape.type !== "cave"); if (cand.length < 2) cand = [...free].filter(r => area(r) >= 9 && Math.min(r.w, r.h) >= 3); if (cand.length < 2) break; let bp = null;
+        for (const a of cand) for (const b of cand) if (a.id < b.id) { const d = Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2) + Math.abs((a.depth || 0) - (b.depth || 0)) * 2 + prng.f(); if (!bp || d > bp[0]) bp = [d, a, b]; }
+        if (!bp) break; for (const r of [bp[1], bp[2]]) { take(r, "portal"); r.pair = "AB"[k]; } } }
+    for (const [p, score] of plan) { if (free.size <= nEmpty && !sig.has(p)) continue; if (SCHOOL && (p === "nexus" || p === SCHOOL.sig[0]) && has(p)) continue; if (sig.has(p) || prng.chance(sure.has(p) ? 0.9 : 0.6)) { const r = (score && best(score)) || (sig.has(p) && !has(p) ? best(r => area(r) >= 9 ? area(r) * 0.05 + prng.f() : null) : null); if (r) take(r, p); } } // a signature room goes in the best room that will take it
     // the rest: more of the everyday rooms, and the empty ones
-    const filler = THEME.filler ? r => area(r) >= 9 ? prng.pick(THEME.filler) : "empty" : THEME === THEMES.tomb ? r => area(r) >= 6 && prng.chance(0.5) ? "falsetomb" : area(r) <= 20 ? "storeroom" : "guardians"
+    const filler = SCHOOL ? r => area(r) >= 9 ? prng.pick(SCHOOL.filler) : prng.chance(0.6) ? "cells" : "empty" : THEME.filler ? r => area(r) >= 9 ? prng.pick(THEME.filler) : "empty" : THEME === THEMES.tomb ? r => area(r) >= 6 && prng.chance(0.5) ? "falsetomb" : area(r) <= 20 ? "storeroom" : "guardians"
       : THEME === THEMES.dwarven ? r => area(r) >= 15 && prng.chance(0.35) ? "dormitory" : area(r) >= 12 && prng.chance(0.3) ? "mushroom" : "storeroom"
       : r => area(r) >= 15 && prng.chance(0.35) ? "dormitory" : area(r) <= 30 ? "storeroom" : "empty";
     for (const r of prng.shuffle([...free])) { if (free.size <= nEmpty) { take(r, "empty"); continue; } take(r, filler(r)); }
@@ -4836,6 +4916,18 @@ function furnish(map, seed, o = {}) {
         for (const s2 of prng.shuffle([-1, 1])) { const c = [c0[0] - ny * s2, c0[1] + nx * s2]; if (!inR.has(key(...c)) || must.has(key(...c)) || !claim([c])) continue;
           feats.push({ type: "coatrack", x: c[0] + 0.5 - nx * 0.22 - ny * s2 * 0.15, y: c[1] + 0.5 - ny * 0.22 + nx * s2 * 0.15, ...blocks(true, false) }); return true; } } return false; };
     const stool = (px, py) => feats.push({ type: "stool", x: px, y: py, ...blocks(false, false) });
+    // a circle inscribed in the floor, up to Rmax across, on the room's axis: kept clear of furniture (walked across). [px, py, R] or null
+    const circleSpot = (Rmax, edge = 1.1, us = [0, 0.75, -0.75, 1.5, -1.5], minR = 0.7) => { const R = Math.min(Rmax, Math.min(r.w, r.h) / 2 - edge); if (R < minR) return null;
+      for (const u of us) { const [px, py] = at3(u, 0), cells = cellsR.filter(([x, y]) => Math.hypot(x + 0.5 - px, y + 0.5 - py) < R + 0.35);
+        if ([[R, 0], [-R, 0], [0, R], [0, -R], [R * 0.7, R * 0.7], [-R * 0.7, R * 0.7], [R * 0.7, -R * 0.7], [-R * 0.7, -R * 0.7]].some(([a, b]) => !inside(r, px + a * 1.15, py + b * 1.15, 0))) continue;
+        if (cells.some(c => taken.has(key(...c))) || feats.some(f => ["stairs", "flight", "steps", "ramp"].includes(f.type) && f.x !== undefined && Math.hypot((f.x + (f.type === "stairs" ? 0.5 : 0)) - px, (f.y + (f.type === "stairs" ? 0.5 : 0)) - py) < R + 0.75)) continue;
+        cells.forEach(c => keepOff.add(key(...c))); return [px, py, R]; } return null; };
+    // wards: a line of glyphs across each threshold, just inside
+    const ward = () => { for (const [mx, my, nx, ny] of dIn) feats.push({ type: "ward", x: mx + nx * 0.18, y: my + ny * 0.18, o: nx ? "v" : "h" }); };
+    // guardians either side of each way in, just inside, facing whoever comes through
+    const guardDoors = kind => { let n = 0; for (const [mx, my, nx, ny] of dIn) { const c0 = [Math.floor(mx + nx * 0.5), Math.floor(my + ny * 0.5)], pair = [-1, 1].map(s2 => [c0[0] - ny * s2, c0[1] + nx * s2]);
+        if (!pair.every(c => inR.has(key(...c)) && !must.has(key(...c))) || !claim(pair)) continue; const d = nx > 0 ? 2 : nx < 0 ? 0 : ny > 0 ? 3 : 1;
+        for (const c of pair) kind === "armour" ? armour(c[0] + 0.5, c[1] + 0.5, d) : figure("statue", c[0] + 0.5, c[1] + 0.5, d, { s: 0.6 }); n++; } return n; };
     /* The clutter of a working mine, in every chamber: boulders fallen against the walls, loose rock, picks and shovels left
        lying by the wall, buckets, a wheelbarrow, an ore heap, crates and barrels of stores. Never on the track, never in a
        doorway's lane. Busier on a sorting floor or at the pithead, sparser in an office or bunkhouse. */
@@ -5201,12 +5293,128 @@ function furnish(map, seed, o = {}) {
           if (cells.some(c => taken.has(key(...c)))) continue;
 
           cells.forEach(c => taken.add(key(...c))); at4 = [px, py]; break; } // kept clear of furniture (but walked across)
-        if (at4) { feats.push({ type: "circle", x: at4[0], y: at4[1], r: R, n: prng.chance(0.7) ? 5 : 6 }); for (const k of [...taken]) if (cellsR.some(c => key(...c) === k) && Math.hypot(+k.split(",")[0] + 0.5 - at4[0], +k.split(",")[1] + 0.5 - at4[1]) < R + 0.35) { taken.delete(k); keepOff.add(k); } }
+        if (at4) { feats.push({ type: "circle", kind: "summon", x: at4[0], y: at4[1], r: R, n: prng.chance(0.7) ? 5 : 6 }); for (const k of [...taken]) if (cellsR.some(c => key(...c) === k) && Math.hypot(+k.split(",")[0] + 0.5 - at4[0], +k.split(",")[1] + 0.5 - at4[1]) < R + 0.35) { taken.delete(k); keepOff.add(k); } }
         { const [cx0, cy0] = at4 || [rcx, rcy]; // the lectern stands outside the circle on the room's axis, facing it
           const lec = cellsR.filter(c => Math.abs(across(c) + 0.5 - acrossMidF()) < 0.6 && !keepOff.has(key(...c))).sort((a, b) => distFar(a) - distFar(b));
           for (const c of lec) if (claim([c])) { const dx2 = cx0 - c[0] - 0.5, dy2 = cy0 - c[1] - 0.5, d2 = Math.abs(dx2) > Math.abs(dy2) ? (dx2 > 0 ? 2 : 0) : (dy2 > 0 ? 3 : 1); feats.push({ type: "lectern", x: c[0] + 0.5, y: c[1] + 0.5, d: d2, ...blocks(true, false) }); break; } }
         many(2, () => put(1, far, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "candelabra", x: x + 0.5 + dx * 0.15, y: y + 0.5 + dy * 0.15, ...blocks(true, false) }); }, false));
         put(2, undefined, (cs, d) => wallPiece("bookcase", cs, d, 0.36, { one: 1, ...blocks(true, true) }));
+        break; }
+      // ---- an arcane sanctum's rooms (the schools') ----
+      case "containment": { // what was called up, held: a binding circle chained to the floor (or a warded cage), manacles, the binder's lectern; wards on the doors
+        const c = prng.chance(0.6) && circleSpot(1.5, 1.2);
+        if (c) feats.push({ type: "circle", kind: "binding", x: c[0], y: c[1], r: c[2], n: 5 });
+        else onAxis(1.6, 1.6, (px, py) => feats.push({ type: "cage", x: px, y: py, w: 1.6, h: 1.6, beast: true, ...blocks(true, false) }), [0, 0.5, -0.5, 1, -1]) || onAxis(0.9, 0.9, (px, py) => feats.push({ type: "cage", x: px, y: py, w: 0.86, h: 0.86, beast: true, ...blocks(true, false) }));
+        many(2, () => put(1, undefined, (cs, d) => wallPiece("manacles", cs, d, 0.2, blocks(false, false))));
+        put(1, far, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "lectern", x: x + 0.5 + dx * 0.1, y: y + 0.5 + dy * 0.1, d: (d + 2) % 4, ...blocks(true, false) }); }, true);
+        many(2, () => put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "candelabra", x: x + 0.5 + dx * 0.15, y: y + 0.5 + dy * 0.15, ...blocks(true, false) }); }, false));
+        ward(); break; }
+      case "scrying": { // a still, dark pool rimmed with runes (or a great mirror on the far wall), candles round it, a chair to sit and watch in
+        const R = Math.min(0.75, Math.min(r.w, r.h) / 2 - 1.2);
+        const pool = R >= 0.45 && onAxis(R * 2 + 0.1, R * 2 + 0.1, (px, py) => feats.push({ type: "scrying", x: px, y: py, r: R, ...blocks(true, false) }), [0, 0.5, -0.5, 1, -1]);
+        if (!pool || prng.chance(0.4)) put(2, far, (cs, d) => wallPiece("mirror", cs, d, 0.2, blocks(true, true)), true) || put(2, undefined, (cs, d) => wallPiece("mirror", cs, d, 0.2, blocks(true, true)), true);
+        many(Math.round(3 * density), () => put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "candelabra", x: x + 0.5 + dx * 0.15, y: y + 0.5 + dy * 0.15, ...blocks(true, false) }); }, false));
+        put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "armchair", x: x + 0.5 + dx * 0.1, y: y + 0.5 + dy * 0.1, a: Math.atan2(-dy, -dx), ...blocks(true, false) }); });
+        put(2, undefined, (cs, d) => wallPiece("bookcase", cs, d, 0.36, { one: 1, ...blocks(true, true) }));
+        break; }
+      case "orrery": { // the great orrery in the middle, the planets on their arms about the sun; star charts on a table, a telescope, books
+        { const c = circleSpot(1.3, 1.0, undefined, 0.6); if (c) feats.push({ type: "orrery", x: c[0], y: c[1], r: c[2], s: prng.f() }); } // its arms swing over the floor, kept clear
+        put(2, undefined, (cs, d) => { const [dx, dy] = DIRS[d], [cx, cy] = cellsOf(cs); feats.push({ type: "maptable", x: cx + dx * 0.1, y: cy + dy * 0.1, w: dx ? 0.7 : 1.2, h: dx ? 1.2 : 0.7, ...blocks(true, false) }); });
+        put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "telescope", x: x + 0.5 - dx * 0.05, y: y + 0.5 - dy * 0.05, a: Math.atan2(dy, dx) + prng.range(-0.6, 0.6), ...blocks(true, false) }); });
+        many(Math.round(2 * density), () => put(2, undefined, (cs, d) => wallPiece("bookcase", cs, d, 0.36, { one: 1, ...blocks(true, true) })));
+        break; }
+      case "stillroom": { // the alchemist's still: a cauldron in the middle, benches of alembics and flasks, a vat, shelves of jars, a stool
+        onAxis(0.9, 0.9, (px, py) => feats.push({ type: "cauldron", x: px, y: py, r: 0.34, ...blocks(true, false) }), [0, 0.5, -0.5, 1, -1]);
+        many(Math.round(2 * density), () => put(2, undefined, (cs, d) => wallPiece("bench", cs, d, 0.62, { flasks: true, ...blocks(true, false) })) && inFrontOfLast(0.62, 0.3, 0.3, stool));
+        put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "vat", x: x + 0.5 + dx * 0.06, y: y + 0.5 + dy * 0.06, r: 0.4, ...blocks(true, true) }); });
+        put(2, undefined, (cs, d) => wallPiece("shelf", cs, d, 0.32, blocks(true, true)));
+        break; }
+      case "reagents": { // the reagent store: shelves of jars, sacks of salts and herbs, barrels, a locked coffer of the rarer things
+        many(Math.round(3 * density), () => put(2, undefined, (cs, d) => wallPiece("shelf", cs, d, 0.32, blocks(true, true))));
+        many(Math.round(2 * density), () => put(1, undefined, (cs, d) => pots(cs, d)));
+        many(Math.round(2 * density), () => put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; for (const s2 of [-1, 1]) feats.push({ type: "sack", x: x + 0.5 + dx * 0.12 + (dx ? 0 : s2 * 0.2), y: y + 0.5 + dy * 0.12 + (dx ? s2 * 0.2 : 0), r: 0.18, ...blocks(true, false) }); }));
+        put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0, { kind: "coffer", ...blocks(true, false) }));
+        break; }
+      case "golemforge": { // a golem in its frame, half made; the forge and anvil that made its plates; a bench of tools and gears; crates of parts
+        onAxis(1.2, 1.2, (px, py) => feats.push({ type: "golem", x: px, y: py, d: (far + 2) % 4, s: 1.1, frame: true, ...blocks(true, false) }), [0, 0.5, -0.5, 1, -1, 1.5, -1.5])
+          || put(1, undefined, (cs, d) => { const [x, y] = cs[0]; feats.push({ type: "golem", x: x + 0.5, y: y + 0.5, d: (d + 2) % 4, s: 0.85, ...blocks(true, false) }); }); // or one stood against the wall
+        put(2, undefined, (cs, d) => wallPiece("forge", cs, d, 0.62, blocks(true, false)), true) && inFrontOfLast(1.1, 0.6, 0.4, (px, py) => feats.push({ type: "anvil", x: px, y: py, w: 0.5, h: 0.3, ...blocks(true, false) }));
+        put(2, undefined, (cs, d) => wallPiece("bench", cs, d, 0.62, { gears: true, ...blocks(true, false) })) && inFrontOfLast(0.62, 0.3, 0.3, stool);
+        many(Math.round(2 * density), () => put(1, undefined, stack));
+        break; }
+      case "menagerie": { // cages along the walls, the beasts and familiars in them, a great cage in the middle of a big room; a trough, sacks of feed
+        if (Math.min(r.w, r.h) >= 5) onAxis(1.7, 1.7, (px, py) => feats.push({ type: "cage", x: px, y: py, w: 1.7, h: 1.7, beast: true, ...blocks(true, false) }), [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) || onAxis(1.1, 1.1, (px, py) => feats.push({ type: "cage", x: px, y: py, w: 1.1, h: 1.1, beast: true, ...blocks(true, false) }), [0, 0.5, -0.5, 1, -1, 1.5, -1.5]);
+        many(Math.round(5 * density), () => put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "cage", x: x + 0.5 + dx * 0.06, y: y + 0.5 + dy * 0.06, w: 0.78, h: 0.78, beast: prng.chance(0.7), ...blocks(true, true) }); }));
+        put(2, undefined, (cs, d) => wallPiece("trough", cs, d, 0.36, blocks(true, false)));
+        put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; for (const s2 of [-1, 1]) feats.push({ type: "sack", x: x + 0.5 + dx * 0.12 + (dx ? 0 : s2 * 0.2), y: y + 0.5 + dy * 0.12 + (dx ? s2 * 0.2 : 0), r: 0.18, ...blocks(true, false) }); });
+        break; }
+      case "archive": { // racks of scrolls in pigeonholes round the walls, a reading desk and lectern in the middle
+        many(Math.round(4 * density), () => put(2, undefined, (cs, d) => wallPiece("scrollrack", cs, d, 0.34, blocks(true, true))));
+        onAxis(1.2, 0.7, (px, py) => { const [w, h] = sz2(1.2, 0.7); feats.push({ type: "table", x: px, y: py, w, h, ...blocks(true, false) }); }, [0, 0.5, -0.5, 1, -1]);
+        put(1, far, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "lectern", x: x + 0.5 + dx * 0.1, y: y + 0.5 + dy * 0.1, d: (d + 2) % 4, ...blocks(true, false) }); }, true);
+        break; }
+      case "cells": { // an apprentice's cell: a narrow bed, a writing table, a chest
+        put(1, undefined, (cs, d) => bedAt(cs, d, { w: 0.55 }));
+        put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "writingtable", x: x + 0.5 + dx * 0.1, y: y + 0.5 + dy * 0.1, w: dx ? 0.45 : 0.75, h: dx ? 0.75 : 0.45, d, chair: "chair", ...blocks(true, false) }); });
+        put(1, undefined, (cs, d) => wallPiece("chest", cs, d, 0, { kind: "plain", ...blocks(true, false) }));
+        break; }
+      case "lecture": { // rows of benches facing a lectern before the far wall, the slate behind it
+        far2 = far; put(2, far, (cs, d) => wallPiece("blackboard", cs, d, 0.14, blocks(true, false)), true) || put(2, undefined, (cs, d) => { far2 = d; wallPiece("blackboard", cs, d, 0.14, blocks(true, false)); }, true);
+        { const lec = cellsR.filter(c => distFar(c) === 1 && Math.abs(across(c) + 0.5 - acrossMidF()) < 0.6); for (const c of lec) if (claim([c])) { feats.push({ type: "lectern", x: c[0] + 0.5, y: c[1] + 0.5, d: far2, ...blocks(true, false) }); break; } }
+        pews(5); break; }
+      case "preparation": { // where the dead are made ready: slabs, a vat, shelves of jars, a bench of tools, manacles
+        axisRow(W2 >= 24 ? 2 : 1, 1.4, 0.62, 1.4, (px, py) => { const [w, h] = sz2(1.4, 0.62); feats.push({ type: "slab", x: px, y: py, w, h, ...blocks(true, false) }); }, 0) || onAxis(1.4, 0.62, (px, py) => { const [w, h] = sz2(1.4, 0.62); feats.push({ type: "slab", x: px, y: py, w, h, ...blocks(true, false) }); });
+        put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "vat", x: x + 0.5 + dx * 0.06, y: y + 0.5 + dy * 0.06, r: 0.4, ...blocks(true, true) }); });
+        put(2, undefined, (cs, d) => wallPiece("bench", cs, d, 0.62, { flasks: true, ...blocks(true, false) }));
+        put(2, undefined, (cs, d) => wallPiece("shelf", cs, d, 0.32, blocks(true, true)));
+        put(1, undefined, (cs, d) => wallPiece("manacles", cs, d, 0.2, blocks(false, false)));
+        for (let k = 0; k < 2; k++) { const c = prng.pick(cellsR); if (!taken.has(key(...c)) && !must.has(key(...c))) feats.push({ type: "bones", x: c[0] + 0.5, y: c[1] + 0.5, r: 0.26, s: prng.f() }); }
+        break; }
+      case "ossuary": { // the walls stacked with bones and skulls, heaps of bones on the floor, an urn on a plinth
+        many(Math.round(4 * density), () => put(2, undefined, (cs, d) => wallPiece("bonewall", cs, d, 0.32, blocks(true, true))));
+        onAxis(0.66, 0.66, (px, py) => figure("plinth", px, py, (far + 2) % 4, { holds: "urn" }), [0, 0.5, -0.5]);
+        for (let k = 0; k < 3 + Math.round(cellsR.length / 8); k++) { const c = prng.pick(cellsR); if (!taken.has(key(...c)) && !must.has(key(...c))) { taken.add(key(...c)); feats.push({ type: "bones", x: c[0] + prng.range(0.35, 0.65), y: c[1] + prng.range(0.35, 0.65), r: 0.3, s: prng.f() }); } }
+        break; }
+      case "phylactery": { // the vault of the master's soul: its casket on a plinth in a ward circle, guardians at the door, wards on the threshold
+        const c = circleSpot(1.2, 1.1);
+        if (c) { feats.push({ type: "circle", kind: "ward", x: c[0], y: c[1], r: c[2], n: 6 }); const cell = [Math.floor(c[0]), Math.floor(c[1])]; keepOff.delete(key(...cell));
+          if (Math.abs(c[0] - cell[0] - 0.5) < 0.01 && Math.abs(c[1] - cell[1] - 0.5) < 0.01 && claim([cell])) figure("plinth", c[0], c[1], (far + 2) % 4, { holds: "casket", s: 0.6 }); else feats.push({ type: "plinth", holds: "casket", x: c[0], y: c[1], d: (far + 2) % 4, s: 0.6, ...blocks(true, false) }); }
+        else onAxis(0.66, 0.66, (px, py) => figure("plinth", px, py, (far + 2) % 4, { holds: "casket" }), [0, 0.5, -0.5, 1, -1]);
+        guardDoors("statue"); ward();
+        many(2, () => put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "candelabra", x: x + 0.5 + dx * 0.15, y: y + 0.5 + dy * 0.15, ...blocks(true, false) }); }, false));
+        break; }
+      case "elemfire": { // the fire chamber: a great fire pit in the middle, braziers about it
+        onAxis(0.9, 0.9, (px, py) => feats.push({ type: "firepit", x: px, y: py, big: true, ...blocks(true, false) }), [0, 0.5, -0.5, 1, -1]);
+        many(4, () => { for (const c of prng.shuffle(cornerCell())) if (claim([c])) { const ws = wallsOf(...c), [dx, dy] = ws.reduce(([a, b], d) => [a + DIRS[d][0], b + DIRS[d][1]], [0, 0]); feats.push({ type: "brazier", x: c[0] + 0.5 + dx * 0.18, y: c[1] + 0.5 + dy * 0.18, ...blocks(true, false) }); return true; }
+          return put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "brazier", x: x + 0.5 + dx * 0.15, y: y + 0.5 + dy * 0.15, ...blocks(true, false) }); }, false); }); // in the corners, or by the walls of a round room
+        break; }
+      case "elemwater": { // the water chamber: a fountain basin in the middle, water spilling from the walls
+        const R = Math.min(0.95, Math.min(r.w, r.h) / 2 - 1.1);
+        if (!(R >= 0.5 && onAxis(R * 2, R * 2, (px, py) => feats.push({ type: "fountain", x: px, y: py, r: R, shape: prng.pick(["round", "octagon", "quatrefoil"]), ...blocks(true, false) }), [0, 0.5, -0.5, 1, -1]))) put(1, far, wallFountain);
+        many(2, () => put(1, undefined, wallFountain));
+        break; }
+      case "elemair": { // the air chamber: a wind turning in a ring of runes in the middle, a shaft open to the sky above, chimes by the walls
+        const c = circleSpot(1.3, 1.1); if (c) feats.push({ type: "vortex", x: c[0], y: c[1], r: c[2] });
+        many(2, () => put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "candelabra", x: x + 0.5 + dx * 0.15, y: y + 0.5 + dy * 0.15, ...blocks(true, false) }); }, false));
+        break; }
+      case "elemearth": { // the earth chamber: a ring of standing stones about the middle, rocks heaped by the walls
+        { const R = Math.min(1.5, Math.min(r.w, r.h) / 2 - 0.9), n = R >= 1.2 ? 6 : 4, [cx0, cy0] = at3(0, 0), a0 = prng.range(0, Math.PI);
+          if (R >= 0.8) { const pts = []; for (let k = 0; k < n; k++) { const a = a0 + k / n * Math.PI * 2; pts.push([cx0 + Math.cos(a) * R, cy0 + Math.sin(a) * R]); }
+            const cells = pts.map(([px, py]) => [Math.floor(px), Math.floor(py)]); if (new Set(cells.map(c => key(...c))).size === n && claim(cells)) pts.forEach(([px, py], k) => feats.push({ type: "menhir", x: px, y: py, r: 0.28, a: a0 + k / n * Math.PI * 2, s: prng.f(), ...blocks(true, true) })); }
+          if (!feats.some(f => f.type === "menhir" && at(Math.floor(f.x), Math.floor(f.y)) === r.id)) many(3, () => put(1, undefined, (cs, d) => { const [x, y] = cs[0]; feats.push({ type: "menhir", x: x + 0.5, y: y + 0.5, r: 0.28, a: d * Math.PI / 2, s: prng.f(), ...blocks(true, true) }); })); } // too narrow for a ring: stones stood along the walls
+        many(3, () => put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d], rr2 = prng.range(0.24, 0.36); feats.push({ type: "boulder", x: x + 0.5 + dx * (0.44 - rr2), y: y + 0.5 + dy * (0.44 - rr2), r: rr2, ...blocks(true, false) }); }));
+        for (let k = 0; k < 3; k++) { const c = prng.pick(cellsR); if (!taken.has(key(...c)) && !must.has(key(...c))) feats.push({ type: "rocks", x: c[0] + prng.range(0.25, 0.75), y: c[1] + prng.range(0.25, 0.75), r: prng.range(0.25, 0.4) }); }
+        break; }
+      case "nexus": { // where the ley lines meet: a great ring in the floor, a focus crystal on its dais at the middle, candles about it
+        const c = circleSpot(1.8, 1.0) || circleSpot(1.8, 0.9, undefined, 0.55);
+        if (c) { feats.push({ type: "circle", kind: "nexus", x: c[0], y: c[1], r: c[2], n: 8 }); feats.push({ type: "focus", x: c[0], y: c[1], r: Math.min(0.36, c[2] * 0.45), ...blocks(true, true) }); }
+        else onAxis(0.8, 0.8, (px, py) => feats.push({ type: "focus", x: px, y: py, r: 0.36, ...blocks(true, true) }), [0, 0.5, -0.5, 1, -1]); // too small for the ring: the crystal alone
+        many(Math.round(3 * density), () => put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "candelabra", x: x + 0.5 + dx * 0.15, y: y + 0.5 + dy * 0.15, ...blocks(true, false) }); }, false));
+        ward(); break; }
+      case "portal": { // one of a pair of teleport circles: step in here, step out at the circle with the same letter
+        const c = circleSpot(1.2, 1.0) || circleSpot(1.2, 0.92, undefined, 0.52);
+        if (c) feats.push({ type: "circle", kind: "teleport", x: c[0], y: c[1], r: c[2], n: 8, letter: r.pair || "A" });
+        many(2, () => put(1, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d]; feats.push({ type: "brazier", x: x + 0.5 + dx * 0.2, y: y + 0.5 + dy * 0.2, ...blocks(true, false) }); }, false));
         break; }
       case "observatory": { // the great telescope in the middle, star charts on a map table, a writing table for the observations, cases of books
         onAxis(0.9, 0.9, (px, py) => feats.push({ type: "telescope", x: px, y: py, a: prng.range(0, Math.PI * 2), ...blocks(true, false) }), [0, 1, -1, 1.5, -1.5]);
@@ -5786,6 +5994,14 @@ function shadowLayer(map, st, runs, wallSq, k, pal) {
       else if (f.type === "barrel" || f.type === "sack" || f.type === "cauldron") disc(low, f, f.r);
       else if (f.type === "font") disc(low, f, 0.45);
       else if (f.type === "well") disc(low, f, 0.36);
+      else if (f.type === "focus") disc(tall, f, (f.r || 0.36) * 0.6);
+      else if (f.type === "golem") disc(tall, f, (f.s || 1) * 0.3);
+      else if (f.type === "menhir") disc(tall, f, (f.r || 0.28) * 0.7);
+      else if (f.type === "cage") box(low, f);
+      else if (f.type === "orrery") disc(low, f, (f.r || 1) * 0.24);
+      else if (f.type === "scrying") disc(low, f, f.r || 0.6);
+      else if (["mirror", "scrollrack", "bonewall"].includes(f.type)) box(tall, f);
+      else if (f.type === "blackboard") box(low, f);
     }
     g.fillStyle = "#000"; g.fill(tall); lg.fillStyle = "#000"; lg.fill(low);
   }
@@ -5838,8 +6054,10 @@ function legendFor(map, st) {
   if (dt.has("oneway")) add("oneway", "One-way door");
   if (dt.has("barred")) add("barred", "Door barred on one side");
   if (map.doors.some(d => d.type === "secret" && d.dir !== undefined)) add("secret1", "One-way secret door");
-  if (map.features.some(f => f.type === "stairs" && !f.down)) add("up", "Stairs up");
-  if (map.features.some(f => f.type === "stairs" && f.down)) add("down", "Stairs down");
+  if (map.features.some(f => f.type === "stairs" && !f.down && !f.spiral)) add("up", "Stairs up");
+  if (map.features.some(f => f.type === "stairs" && f.down && !f.spiral)) add("down", "Stairs down");
+  if (map.features.some(f => f.type === "stairs" && !f.down && f.spiral)) add("spiralup", "Spiral stair up");
+  if (map.features.some(f => f.type === "stairs" && f.down && f.spiral)) add("spiraldown", "Spiral stair down");
   if (has("steps") || has("flight") || map.features.some(f => f.type === "ledge" && (!f.way || f.way === "steps"))) add("steps", "Steps");
   if (map.features.some(f => f.type === "ledge" && f.way === "ramp")) add("naturalramp", "Natural slope between levels");
   if (map.features.some(f => f.type === "ledge" && f.way === "scree")) add("scree", "Scree slope (loose rock)");
@@ -5851,7 +6069,13 @@ function legendFor(map, st) {
   if (map.features.some(f => f.type === "chimney" && !f.entrance)) add("chimney", "Shaft up");
   if (map.features.some(f => f.type === "chimney" && f.entrance)) add("chimney", "Shaft to the surface, with its ladder");
   if (map.features.some(f => f.type === "circle" && f.portal)) add("f:circle", "Arrival circle (a way in)");
-  if ((map.voids || []).some(v => v.kind === "chasm")) add("chasm", "Chasm");
+  if (st.decor) for (const [k, label] of [["summon", "Summoning circle"], ["binding", "Binding circle, chained to the floor"], ["ward", "Ward circle"], ["nexus", "Nexus: the ley lines meet at its focus crystal"], ["teleport", "Teleport circle: step out at the one with the same letter"]])
+    if (map.features.some(f => f.type === "circle" && !f.portal && (f.kind || "summon") === k)) add("f:circle:" + k, label);
+  if (map.ley) add("ley", "Ley line, from the nexus to a circle");
+  if (st.decor && has("ward")) add("f:ward", "Ward across a doorway");
+  if (st.decor) for (const [t, label] of [["orrery", "Orrery"], ["scrying", "Scrying pool"], ["mirror", "Scrying mirror"], ["cage", "Cage"], ["golem", "Golem (in its frame while it is made)"], ["menhir", "Standing stone"], ["vortex", "Bound whirlwind"],
+    ["scrollrack", "Scroll rack"], ["blackboard", "Slate"], ["bonewall", "Bones stacked against the wall"]]) if (has(t)) add("f:" + t, label);
+  if ((map.voids || []).some(v => v.kind === "chasm")) add("chasm", map.school ? "Rift, stones floating over it" : "Chasm");
   if ((map.river && !map.river.magma) || (map.lakes || []).length || (map.voids || []).some(v => v.kind === "flood")) add("water", "Water");
   if (map.river && map.river.magma) add("magma", "Magma");
   if ((map.crossings || []).length || (map.voids || []).some(v => v.spans.length)) add("bridge", "Bridge");
@@ -5859,7 +6083,7 @@ function legendFor(map, st) {
     ["desk", "Desk"], ["wardrobe", "Wardrobe"], ["washstand", "Washstand"], ["tapestry", "Tapestry"], ["banner", "Banner"], ["rug", "Rug"], ["lantern", "Lantern"], ["candelabra", "Candelabra"], ["lectern", "Lectern"], ["firepit", "Fire pit"], ["stalagmite", "Stalagmites"], ["crystal", "Crystals"], ["fungus", "Fungus"], ["rimstone", "Rimstone pool"], ["bedroll", "Bedroll"], ["nest", "Nest"], ["bones", "Bones"], ["hoard", "Hoard"], ["claws", "Claw marks"], ["bellrope", "Bell rope"], ["ladder", "Ladder"], ["cart", "Ore cart"], ["spoil", "Spoil heap"], ["grate", "Grate"], ["stove", "Cooking range"], ["washtub", "Sink"], ["chopblock", "Chopping block"], ["trapdoor", "Trap door"], ["boulder", "Boulder"], ["rocks", "Loose rocks"], ["orepile", "Ore heap"], ["bucket", "Bucket"], ["wheelbarrow", "Wheelbarrow"], ["pick", "Pickaxe"], ["shovel", "Shovel"], ["plant", "Potted plant"], ["planter", "Planter"], ["fountain", "Fountain"], ["wallfountain", "Wall fountain"], ["armour", "Suit of armour"], ["pilaster", "Pillar built into the wall"],
     ["bookcase", "Bookcase"], ["cupboard", "Kitchen dresser"], ["sideboard", "Sideboard"], ["nightstand", "Bedside table"], ["armchair", "Armchair"], ["settee", "Settee"], ["lowtable", "Low table"],
     ["screen", "Folding screen"], ["tub", "Bathtub"], ["coatrack", "Coat stand"], ["bunk", "Bunk beds"], ["writingtable", "Writing table"], ["maptable", "Map table"], ["dummy", "Training dummy"],
-    ["target", "Archery butt"], ["circle", "Summoning circle"], ["telescope", "Telescope"], ["winerack", "Wine rack"], ["painting", "Painting"], ["stool", "Stool"], ["dresser", "Dresser"],
+    ["target", "Archery butt"], ["telescope", "Telescope"], ["winerack", "Wine rack"], ["painting", "Painting"], ["stool", "Stool"], ["dresser", "Dresser"],
     ["statue", "Statue on its plinth"], ["gargoyle", "Gargoyle"], ["plinth", "Plinth"], ["coffin", "Coffin"], ["sarcophagus", "Sarcophagus"], ["chest", "Chest"], ["pot", "Pots and urns"], ["shards", "Broken pottery"]]) if (has(t)) add("f:" + t, label);
   if (map.theme === "mine") add("rails", "Rails and timber props");
   if (map.theme === "sewer") add("channel", "Channel with walkways (arrows: the flow), sluice gate");
@@ -6175,7 +6399,23 @@ function renderMap(canvas, map, st, S) {
           ctx.moveTo((px + nx * s0) * S, (py + ny * s0) * S); ctx.lineTo((px + nx * s1) * S, (py + ny * s1) * S); ctx.stroke();
         }
       }
-      ctx.globalAlpha = 1; ctx.restore();
+      ctx.globalAlpha = 1;
+      if (map.school) { // in a sanctum the drop is a rift: a cold light welling up from below, stones hanging in the air above it
+        const glow = mixHex("#9d8be8", pal.floor, 0.25), mid = v.edges[0].map((q, k) => { const e1 = v.edges[1], o2 = e1[e1.length - 1 - Math.round(k / Math.max(1, v.edges[0].length - 1) * (e1.length - 1))] || q; return [(q[0] + o2[0]) / 2, (q[1] + o2[1]) / 2]; });
+        ctx.strokeStyle = glow; ctx.lineCap = "round"; ctx.lineJoin = "round"; for (const [w, a] of [[1.0, 0.12], [0.55, 0.2], [0.22, 0.35], [0.06, 0.6]]) { ctx.globalAlpha = a; ctx.lineWidth = S * w; ctx.beginPath(); mid.forEach(([x, y], k) => k ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S)); ctx.stroke(); }
+        ctx.globalAlpha = 1; const jr = RNG(map.seed + "|rift|" + v.room), xs = v.poly.map(q => q[0]), ys = v.poly.map(q => q[1]), bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys);
+        const nS = Math.max(3, Math.round((bx1 - bx0) * (by1 - by0) / 2.5)), stones = [];
+        for (let t = 0; t < nS * 12 && stones.length < nS; t++) { const x = jr.range(bx0, bx1), y = jr.range(by0, by1), rr = jr.range(0.15, 0.32);
+          if (!inPoly(v.poly, x, y) || [[rr, 0], [-rr, 0], [0, rr], [0, -rr]].some(([a, b]) => !inPoly(v.poly, x + a * 1.25, y + b * 1.25)) || stones.some(q => Math.hypot(q[0] - x, q[1] - y) < q[2] + rr + 0.2)
+            || v.spans.some(c => x > Math.min(c.x0, c.x1) - rr - 0.3 && x < Math.max(c.x0, c.x1) + rr + 0.3 && y > Math.min(c.y0, c.y1) - rr - 0.3 && y < Math.max(c.y0, c.y1) + rr + 0.3)) continue; stones.push([x, y, rr]); }
+        for (const [x, y, rr] of stones) { const pts = []; const n = 6, a0 = jr.range(0, 6); for (let k = 0; k < n; k++) { const a = a0 + k / n * Math.PI * 2, q = rr * jr.range(0.75, 1.1); pts.push([x + Math.cos(a) * q, y + Math.sin(a) * q]); }
+          const shape = (dx, dy) => { ctx.beginPath(); pts.forEach(([px, py], k) => k ? ctx.lineTo((px + dx) * S, (py + dy) * S) : ctx.moveTo((px + dx) * S, (py + dy) * S)); ctx.closePath(); };
+          ctx.globalAlpha = 0.45; ctx.fillStyle = "#000"; shape(rr * 0.5, rr * 0.7); ctx.fill(); ctx.globalAlpha = 1; // its shadow, far below on the rift's wall
+          shape(0, 0); ctx.fillStyle = pal.rock; ctx.fill(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.03); ctx.stroke();
+          ctx.lineWidth = Math.max(0.6, S * 0.015); ctx.beginPath(); ctx.moveTo(pts[0][0] * S, pts[0][1] * S); ctx.lineTo(x * S, y * S); ctx.lineTo(pts[3][0] * S, pts[3][1] * S); ctx.stroke(); }
+        ctx.fillStyle = mixHex(pal.floor, "#a99be6", 0.4); for (let k = 0; k < nS * 3; k++) { const x = jr.range(bx0, bx1), y = jr.range(by0, by1); if (!inPoly(v.poly, x, y)) continue; ctx.beginPath(); ctx.arc(x * S, y * S, S * jr.range(0.015, 0.03), 0, Math.PI * 2); ctx.fill(); } // motes rising
+      }
+      ctx.restore();
       ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.lineJoin = "round"; ctx.beginPath();
       for (const e of v.edges) e.forEach(([x, y], k) => k ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S));
       ctx.stroke(); ctx.lineJoin = "miter"; ctx.lineCap = "butt";
@@ -6550,6 +6790,17 @@ function renderMap(canvas, map, st, S) {
     ctx.restore();
   }
 
+  // ---- ley lines (an arcane sanctum): faint glowing lines in the floor from the nexus out to its circles, kept out of the circles themselves ----
+  if (map.ley && st.decor) {
+    const glow = mixHex(pal.ink, "#6a4fc0", 0.35), keep = new Path2D(); keep.rect(0, 0, W * S, H * S);
+    for (const f of map.features) if ((f.type === "circle" || f.type === "scrying" || f.type === "vortex" || f.type === "orrery") && f.r) { keep.moveTo((f.x + f.r + 0.05) * S, f.y * S); keep.arc(f.x * S, f.y * S, (f.r + 0.05) * S, 0, Math.PI * 2); }
+    ctx.save(); ctx.clip(floorPath); ctx.clip(keep, "evenodd"); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = glow;
+    const trace = pts => { ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S)); };
+    for (const l of map.ley) { trace(l.pts); ctx.globalAlpha = 0.1; ctx.lineWidth = S * 0.32; ctx.stroke(); ctx.globalAlpha = 0.18; ctx.lineWidth = S * 0.14; ctx.stroke();
+      ctx.globalAlpha = 0.75; ctx.lineWidth = Math.max(0.8, S * 0.022); ctx.setLineDash([S * 0.22, S * 0.08, S * 0.04, S * 0.08]); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+
   // ---- furnishings ----
   // drawn before the walls, so a piece standing against a wall tucks under it instead of covering its inner edge
   {
@@ -6804,6 +7055,67 @@ function renderMap(canvas, map, st, S) {
           poly(shape(0.96, -L * 0.36, Wc * 0.12, 0.2)); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.stroke(); // the lid slid down toward the foot, askew
           ctx.lineWidth = Math.max(0.7, S * 0.02); poly(shape(0.76, -L * 0.36, Wc * 0.12, 0.2)); ctx.stroke(); }
         else { ctx.lineWidth = Math.max(0.7, S * 0.02); poly(shape(0.8)); ctx.stroke(); ctx.beginPath(); ctx.moveTo(...P(L * 0.34, 0)); ctx.lineTo(...P(-L * 0.12, 0)); ctx.moveTo(...P(L * 0.2, -Wc * 0.16)); ctx.lineTo(...P(L * 0.2, Wc * 0.16)); ctx.stroke(); }
+      } else if (["orrery", "scrying", "focus", "cage", "golem", "menhir", "vortex", "ward"].includes(f.type)) { // an arcane sanctum's things
+        const jr = pieceRng(f, f.type), lw = Math.max(1, S * 0.032), thin = Math.max(0.6, S * 0.017), x = f.x * S, y = f.y * S, glow = mixHex(pal.ink, "#6a4fc0", 0.35);
+        ctx.strokeStyle = pal.ink; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.lineWidth = lw;
+        const disc = (cx2, cy2, r2, fill, w = lw) => { ctx.beginPath(); ctx.arc(cx2, cy2, r2, 0, Math.PI * 2); if (fill) { ctx.fillStyle = fill; ctx.fill(); } ctx.lineWidth = w; ctx.stroke(); };
+        if (f.type === "orrery") { // a great orrery: a round base, the planets' rings about the sun, each planet on its arm, a moon on one
+          const R = (f.r || 1) * S; disc(x, y, R * 0.24, pal.floorAlt);
+          const orbits = R >= S * 0.9 ? 4 : 3, brass = mixHex(pal.floorAlt, "#c9a227", 0.4);
+          ctx.setLineDash([S * 0.06, S * 0.05]); for (let k = 1; k <= orbits; k++) disc(x, y, R * (0.24 + 0.76 * k / orbits), null, thin); ctx.setLineDash([]);
+          for (let k = 1; k <= orbits; k++) { const a = jr.range(0, Math.PI * 2), rr = R * (0.24 + 0.76 * k / orbits), px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr, pr = S * (0.06 + jr.f() * 0.05);
+            ctx.lineWidth = Math.max(1, S * 0.026); ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * R * 0.12, y + Math.sin(a) * R * 0.12); ctx.lineTo(px, py); ctx.stroke();
+            disc(px, py, pr, brass, thin); if (k === orbits - 1 || jr.chance(0.25)) { disc(px, py, pr * 1.9, null, thin); disc(px + pr * 1.9, py, S * 0.025, pal.floor, thin); } }
+          disc(x, y, R * 0.13, brass); ctx.lineWidth = thin; ctx.beginPath(); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; ctx.moveTo(x + Math.cos(a) * R * 0.14, y + Math.sin(a) * R * 0.14); ctx.lineTo(x + Math.cos(a) * R * 0.2, y + Math.sin(a) * R * 0.2); } ctx.stroke();
+        } else if (f.type === "scrying") { // a scrying pool: a stone rim carved with runes, the still dark water, a glint on it
+          const R = (f.r || 0.6) * S; disc(x, y, R, pal.wallFill); const ri = R - S * 0.12; disc(x, y, ri, mixHex(pal.water, pal.chasm || pal.ink, 0.55), thin);
+          ctx.lineWidth = thin; ctx.strokeStyle = pal.floorAlt; ctx.beginPath(); for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, rr = (R + ri) / 2, s2 = S * 0.025, cx2 = x + Math.cos(a) * rr, cy2 = y + Math.sin(a) * rr; if (k % 2) { ctx.moveTo(cx2 - s2, cy2); ctx.lineTo(cx2 + s2, cy2); } else { ctx.moveTo(cx2, cy2 - s2); ctx.lineTo(cx2, cy2 + s2); } } ctx.stroke();
+          ctx.globalAlpha = 0.7; ctx.beginPath(); ctx.arc(x, y, ri * 0.6, -2.6, -1.6); ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, ri * 0.35, 0.6, 1.4); ctx.stroke(); ctx.globalAlpha = 1;
+          for (let k = 0; k < 3; k++) { const a = jr.range(0, Math.PI * 2), rr = jr.range(0.1, 0.7) * ri; ctx.fillStyle = pal.floor; ctx.beginPath(); ctx.arc(x + Math.cos(a) * rr, y + Math.sin(a) * rr, S * 0.015, 0, Math.PI * 2); ctx.fill(); }
+          ctx.strokeStyle = pal.ink;
+        } else if (f.type === "focus") { // the focus: a crystal standing on an eight-sided dais at the heart of the nexus, light about it
+          const R = (f.r || 0.36) * S; ctx.save(); ctx.globalAlpha = 0.18; ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, R * 1.35, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+          ctx.beginPath(); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k / 8 * Math.PI * 2; ctx.lineTo(x + Math.cos(a) * R, y + Math.sin(a) * R); } ctx.closePath(); ctx.fillStyle = pal.wallFill; ctx.fill(); ctx.stroke();
+          const c = mixHex(pal.floorAlt, "#8f7ad8", 0.45), cr = R * 0.62; ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = -Math.PI / 2 + k / 6 * Math.PI * 2, rr = k % 2 ? cr * 0.62 : cr; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } ctx.closePath(); ctx.fillStyle = c; ctx.fill(); ctx.stroke();
+          ctx.lineWidth = thin; ctx.beginPath(); for (let k = 0; k < 6; k += 2) { const a = -Math.PI / 2 + k / 6 * Math.PI * 2; ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * cr, y + Math.sin(a) * cr); } ctx.stroke();
+        } else if (f.type === "cage") { // an iron cage: a heavy frame, bars across, and (now and then) something curled up in it
+          const w = f.w * S, h = f.h * S, x0 = x - w / 2, y0 = y - h / 2;
+          ctx.fillStyle = pal.floorAlt; ctx.fillRect(x0, y0, w, h);
+          if (f.beast) { const br = Math.min(w, h) * 0.3; ctx.save(); ctx.translate(x + jr.range(-0.1, 0.1) * w, y + jr.range(-0.1, 0.1) * h); ctx.rotate(jr.range(0, Math.PI * 2)); ctx.fillStyle = mixHex(pal.ink, pal.floorAlt, 0.45); ctx.beginPath(); ctx.ellipse(0, 0, br, br * 0.7, 0, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(br * 0.85, -br * 0.2, br * 0.38, 0, Math.PI * 2); ctx.fill();
+            ctx.lineWidth = Math.max(1, S * 0.03); ctx.strokeStyle = ctx.fillStyle; ctx.beginPath(); ctx.moveTo(-br * 0.9, 0); ctx.quadraticCurveTo(-br * 1.3, br * 0.9, -br * 0.2, br * 0.85); ctx.stroke();
+            ctx.fillStyle = pal.floor; for (const s2 of [-1, 1]) { ctx.beginPath(); ctx.arc(br * 1.0, -br * 0.2 + s2 * br * 0.14, Math.max(0.8, S * 0.018), 0, Math.PI * 2); ctx.fill(); } ctx.restore(); ctx.strokeStyle = pal.ink; }
+          const nb = Math.max(3, Math.round(Math.max(w, h) / (S * 0.13))), hz = w >= h; ctx.lineWidth = thin; ctx.beginPath();
+          for (let k = 1; k < nb; k++) { if (hz) { const xx = x0 + w * k / nb; ctx.moveTo(xx, y0); ctx.lineTo(xx, y0 + h); } else { const yy = y0 + h * k / nb; ctx.moveTo(x0, yy); ctx.lineTo(x0 + w, yy); } } ctx.stroke();
+          ctx.lineWidth = lw; ctx.lineJoin = "miter"; ctx.strokeRect(x0, y0, w, h); ctx.lineWidth = thin; if (w > S) { ctx.beginPath(); hz ? (ctx.moveTo(x0, y), ctx.lineTo(x0 + w, y)) : (ctx.moveTo(x, y0), ctx.lineTo(x, y0 + h)); ctx.stroke(); }
+          for (const [cx2, cy2] of [[x0, y0], [x0 + w, y0], [x0, y0 + h], [x0 + w, y0 + h]]) { ctx.fillStyle = pal.ink; ctx.fillRect(cx2 - S * 0.03, cy2 - S * 0.03, S * 0.06, S * 0.06); }
+        } else if (f.type === "golem") { // a golem of stone and iron, seen from above, facing f.d: broad shoulders, a small head, heavy fists; in its frame of beams while it is made
+          const s = (f.s || 1) * S, [fdx, fdy] = DIRS[f.d === undefined ? 1 : f.d], stone = mixHex(pal.floorAlt, pal.wallFill, 0.45);
+          ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(fdy, fdx) - Math.PI / 2); ctx.lineJoin = "miter";
+          if (f.frame) { ctx.lineWidth = thin; ctx.strokeRect(-s * 0.5, -s * 0.5, s, s); ctx.beginPath(); ctx.moveTo(-s * 0.5, -s * 0.5); ctx.lineTo(-s * 0.36, -s * 0.36); ctx.moveTo(s * 0.5, -s * 0.5); ctx.lineTo(s * 0.36, -s * 0.36); ctx.moveTo(-s * 0.5, s * 0.5); ctx.lineTo(-s * 0.36, s * 0.36); ctx.moveTo(s * 0.5, s * 0.5); ctx.lineTo(s * 0.36, s * 0.36); ctx.stroke();
+            ctx.fillStyle = pal.wallFill; for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ctx.fillRect(a * s * 0.5 - s * 0.05, b * s * 0.5 - s * 0.05, s * 0.1, s * 0.1); ctx.strokeRect(a * s * 0.5 - s * 0.05, b * s * 0.5 - s * 0.05, s * 0.1, s * 0.1); } }
+          ctx.lineWidth = lw; ctx.fillStyle = stone;
+          for (const sx of [-1, 1]) { ctx.beginPath(); ctx.rect(sx * s * 0.3 - s * 0.08, -s * 0.06, s * 0.16, s * 0.26); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(sx * s * 0.3, s * 0.24, s * 0.09, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); } // arms and fists
+          ctx.beginPath(); ctx.moveTo(-s * 0.3, -s * 0.1); ctx.lineTo(s * 0.3, -s * 0.1); ctx.lineTo(s * 0.24, s * 0.12); ctx.lineTo(-s * 0.24, s * 0.12); ctx.closePath(); ctx.fill(); ctx.stroke(); // the shoulders
+          ctx.lineWidth = thin; ctx.beginPath(); ctx.moveTo(-s * 0.12, -s * 0.1); ctx.lineTo(-s * 0.08, s * 0.12); ctx.moveTo(s * 0.12, -s * 0.1); ctx.lineTo(s * 0.08, s * 0.12); ctx.stroke(); // its plates
+          ctx.lineWidth = lw; ctx.beginPath(); ctx.rect(-s * 0.08, -s * 0.02, s * 0.16, s * 0.14); ctx.fillStyle = mixHex(stone, pal.ink, 0.15); ctx.fill(); ctx.stroke(); // the head
+          ctx.fillStyle = glow; ctx.fillRect(-s * 0.06, s * 0.08, s * 0.12, s * 0.025); ctx.restore(); // the light of its eyes
+        } else if (f.type === "menhir") { // a standing stone: a rough slab, its long side along the ring, a rune cut in it
+          const r2 = (f.r || 0.28) * S, a = (f.a || 0) + Math.PI / 2, n = 7; ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.beginPath();
+          for (let k = 0; k < n; k++) { const t = k / n * Math.PI * 2, rr = jr.range(0.85, 1.08); ctx.lineTo(Math.cos(t) * r2 * rr, Math.sin(t) * r2 * 0.55 * rr); } ctx.closePath(); ctx.fillStyle = pal.wallFill; ctx.fill(); ctx.stroke();
+          ctx.strokeStyle = pal.floorAlt; ctx.lineWidth = thin; ctx.beginPath(); ctx.moveTo(-r2 * 0.3, 0); ctx.lineTo(r2 * 0.3, 0); ctx.moveTo(0, -r2 * 0.22); ctx.lineTo(r2 * 0.15, r2 * 0.2); ctx.stroke(); ctx.restore();
+        } else if (f.type === "vortex") { // a wind bound in a ring: runes about it, three arms of air spiralling in, motes caught in them
+          const R = (f.r || 1) * S; ctx.lineWidth = thin; disc(x, y, R, null, lw); disc(x, y, R - S * 0.14, null, thin);
+          ctx.beginPath(); for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2, rr = R - S * 0.07, s2 = S * 0.03, cx2 = x + Math.cos(a) * rr, cy2 = y + Math.sin(a) * rr; ctx.moveTo(cx2 - s2 * Math.sin(a), cy2 + s2 * Math.cos(a)); ctx.lineTo(cx2 + s2 * Math.sin(a), cy2 - s2 * Math.cos(a)); } ctx.stroke();
+          const a0 = jr.range(0, Math.PI * 2); for (let arm = 0; arm < 3; arm++) { ctx.beginPath(); for (let t = 0; t <= 1.001; t += 0.04) { const a = a0 + arm * Math.PI * 2 / 3 + t * Math.PI * 1.6, rr = (R - S * 0.2) * (1 - t * 0.9); t ? ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+            ctx.lineWidth = Math.max(1, S * 0.028); ctx.globalAlpha = 0.75; ctx.stroke(); ctx.globalAlpha = 1; }
+          ctx.fillStyle = pal.ink; for (let k = 0; k < 7; k++) { const a = jr.range(0, Math.PI * 2), rr = jr.range(0.2, 0.75) * R; ctx.beginPath(); ctx.arc(x + Math.cos(a) * rr, y + Math.sin(a) * rr, S * jr.range(0.015, 0.03), 0, Math.PI * 2); ctx.fill(); }
+        } else if (f.type === "ward") { // a ward on a threshold: a line of glyphs drawn across the doorway
+          const v = f.o === "v", L2 = S * 0.42; ctx.strokeStyle = glow; ctx.lineWidth = Math.max(1, S * 0.026); ctx.beginPath();
+          if (v) { ctx.moveTo(x, y - L2); ctx.lineTo(x, y + L2); } else { ctx.moveTo(x - L2, y); ctx.lineTo(x + L2, y); } ctx.stroke();
+          ctx.beginPath(); for (let k = -2; k <= 2; k++) { const t = k * L2 * 0.4, [gx, gy] = v ? [x, y + t] : [x + t, y], s2 = S * 0.04, g = (k + 2 + jr.int(0, 2)) % 3;
+            if (g === 0) { ctx.moveTo(gx - s2, gy - s2); ctx.lineTo(gx + s2, gy + s2); ctx.moveTo(gx + s2, gy - s2); ctx.lineTo(gx - s2, gy + s2); } else if (g === 1) { ctx.moveTo(gx + s2 * 0.8, gy); ctx.arc(gx, gy, s2 * 0.8, 0, Math.PI * 2); } else { ctx.moveTo(gx - s2, gy + s2); ctx.lineTo(gx, gy - s2); ctx.lineTo(gx + s2, gy + s2); ctx.closePath(); } } ctx.stroke(); ctx.strokeStyle = pal.ink;
+        }
+        ctx.lineCap = "butt"; ctx.lineJoin = "miter";
       } else if (f.type === "statue" || f.type === "plinth" || f.type === "gargoyle") {
         // a plinth: a square block with a bevelled top; on it a statue (a figure seen from above, facing f.d), a gargoyle
         // (crouched, wings folded back), or what f.holds (an urn, a bust, an orb, a casket); a gargoyle may sit on the floor
@@ -7010,22 +7322,41 @@ function renderMap(canvas, map, st, S) {
         } else if (f.type === "target") { // an archery butt: a round of straw on its stand, rings painted on it
           for (const [k, rr] of [[0, 0.3], [1, 0.2], [2, 0.1]]) dot(f.x, f.y, rr, k % 2 ? pal.floor : mixHex(pal.floorAlt, "#c9b27a", 0.35));
           ctx.beginPath(); ctx.arc(f.x * S, f.y * S, S * 0.03, 0, Math.PI * 2); ctx.fillStyle = pal.ink; ctx.fill();
-        } else if (f.type === "circle") { // a summoning circle inscribed in the floor: two rings, runes between, a star within, candles at its points
-          const R = f.r || 1.2, n = f.n || 5; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, R * S, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = thin; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, (R - 0.16) * S, 0, Math.PI * 2); ctx.stroke();
-          ctx.beginPath(); for (let k = 0; k < 28; k++) { const a = k / 28 * Math.PI * 2, rr = R - 0.08, g = jr.int(0, 2); const cx2 = f.x + Math.cos(a) * rr, cy2 = f.y + Math.sin(a) * rr, s2 = 0.04;
-            if (g === 0) { ctx.moveTo((cx2 - s2) * S, cy2 * S); ctx.lineTo((cx2 + s2) * S, cy2 * S); } else if (g === 1) { ctx.moveTo(cx2 * S, (cy2 - s2) * S); ctx.lineTo((cx2 + s2) * S, (cy2 + s2) * S); } else { ctx.moveTo((cx2 - s2) * S, (cy2 + s2) * S); ctx.lineTo(cx2 * S, (cy2 - s2) * S); ctx.lineTo((cx2 + s2) * S, (cy2 + s2) * S); } } ctx.stroke(); // runes
-          const pts = []; for (let k = 0; k < n; k++) { const a = -Math.PI / 2 + k / n * Math.PI * 2; pts.push([f.x + Math.cos(a) * (R - 0.16), f.y + Math.sin(a) * (R - 0.16)]); }
-          ctx.beginPath(); // the star: a pentagram, or two interlaced triangles
-          if (n === 6) for (const o0 of [0, 1]) { for (let k = 0; k <= 3; k++) { const q = pts[(o0 + k * 2) % 6]; k ? ctx.lineTo(q[0] * S, q[1] * S) : ctx.moveTo(q[0] * S, q[1] * S); } }
-          else for (let k = 0; k <= n; k++) { const q = pts[(k * 2) % n]; k ? ctx.lineTo(q[0] * S, q[1] * S) : ctx.moveTo(q[0] * S, q[1] * S); } ctx.stroke();
-          ctx.lineWidth = lw; for (const [px, py] of pts) { const cx2 = f.x + (px - f.x) * 1.16, cy2 = f.y + (py - f.y) * 1.16; dot(cx2, cy2, 0.06, pal.floor); ctx.beginPath(); ctx.arc(cx2 * S, cy2 * S, S * 0.018, 0, Math.PI * 2); ctx.fillStyle = pal.ink; ctx.fill(); }
+        } else if (f.type === "circle") { // a circle inscribed in the floor: rings with runes between them, and within, by its kind, a star (summoning), a seal and chains (binding), more rings (a ward), a star of eight and spokes (a nexus), or a letter (a teleport circle)
+          const R = f.r || 1.2, n = f.n || 5, kind = f.kind || "summon", glow = mixHex(pal.ink, "#6a4fc0", 0.35);
+          const ring = (rr, w) => { ctx.lineWidth = w; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, rr * S, 0, Math.PI * 2); ctx.stroke(); };
+          const runes = (rr, m) => { ctx.lineWidth = thin; ctx.beginPath(); for (let k = 0; k < m; k++) { const a = k / m * Math.PI * 2, g = jr.int(0, 3); const cx2 = f.x + Math.cos(a) * rr, cy2 = f.y + Math.sin(a) * rr, s2 = 0.04;
+            if (g === 0) { ctx.moveTo((cx2 - s2) * S, cy2 * S); ctx.lineTo((cx2 + s2) * S, cy2 * S); } else if (g === 1) { ctx.moveTo(cx2 * S, (cy2 - s2) * S); ctx.lineTo((cx2 + s2) * S, (cy2 + s2) * S); } else if (g === 2) { ctx.moveTo((cx2 - s2) * S, (cy2 + s2) * S); ctx.lineTo(cx2 * S, (cy2 - s2) * S); ctx.lineTo((cx2 + s2) * S, (cy2 + s2) * S); }
+            else { ctx.moveTo((cx2 + s2) * S, cy2 * S); ctx.arc(cx2 * S, cy2 * S, s2 * S, 0, Math.PI * 2); } } ctx.stroke(); };
+          const star = (rr, m, step, a0 = -Math.PI / 2) => { const pts = []; for (let k = 0; k < m; k++) { const a = a0 + k / m * Math.PI * 2; pts.push([f.x + Math.cos(a) * rr, f.y + Math.sin(a) * rr]); }
+            ctx.beginPath(); if (m % step === 0) for (let o0 = 0; o0 < step; o0++) { for (let k = 0; k <= m / step; k++) { const q = pts[(o0 + k * step) % m]; k ? ctx.lineTo(q[0] * S, q[1] * S) : ctx.moveTo(q[0] * S, q[1] * S); } }
+            else for (let k = 0; k <= m; k++) { const q = pts[(k * step) % m]; k ? ctx.lineTo(q[0] * S, q[1] * S) : ctx.moveTo(q[0] * S, q[1] * S); } ctx.stroke(); return pts; };
+          const candles = (pts, out) => { ctx.lineWidth = lw; for (const [px, py] of pts) { const cx2 = f.x + (px - f.x) * out, cy2 = f.y + (py - f.y) * out; dot(cx2, cy2, 0.06, pal.floor); ctx.beginPath(); ctx.arc(cx2 * S, cy2 * S, S * 0.018, 0, Math.PI * 2); ctx.fillStyle = pal.ink; ctx.fill(); } };
+          // a faint wash of light inside the ring
+          ctx.save(); ctx.globalAlpha = 0.1; ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, R * S, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+          ring(R, lw); ring(R - 0.16, thin);
+          if (kind === "summon") { runes(R - 0.08, 28); ctx.lineWidth = thin; const pts = star(R - 0.16, n, n === 6 ? 2 : 2); candles(pts, 1.16); }
+          else if (kind === "binding") { // a square seal inside, an inner ring, and four chains staked out from the ring to iron rings in the floor
+            runes(R - 0.08, 28); ctx.lineWidth = thin; star(R - 0.16, 4, 1, -Math.PI / 4); star(R - 0.16, 4, 1, 0); ring((R - 0.16) * 0.7, thin);
+            const a0 = Math.PI / 4; for (let k = 0; k < 4; k++) { const a = a0 + k * Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a), r0 = R * 0.35, r1 = R + 0.22, nl = Math.max(3, Math.round((r1 - r0) / 0.12));
+              ctx.lineWidth = Math.max(0.6, S * 0.014); for (let i = 0; i < nl; i++) { const t = r0 + (i + 0.5) * (r1 - r0) / nl; ctx.beginPath(); ctx.ellipse((f.x + ca * t) * S, (f.y + sa * t) * S, S * 0.055, S * 0.03, a + (i % 2 ? Math.PI / 2 : 0) * 0 , 0, Math.PI * 2); ctx.stroke(); }
+              ctx.lineWidth = lw; ctx.beginPath(); ctx.arc((f.x + ca * (r1 + 0.06)) * S, (f.y + sa * (r1 + 0.06)) * S, S * 0.06, 0, Math.PI * 2); ctx.stroke(); } }
+          else if (kind === "ward") { runes(R - 0.08, 30); ring(R * 0.66, thin); ring(R * 0.66 - 0.12, thin); runes(R * 0.66 - 0.06, 18); ctx.lineWidth = thin; star(R * 0.66 - 0.12, 6, 1); }
+          else if (kind === "nexus") { // the ley lines meet here: an eight-pointed star, spokes out to the rim, a small ring at the heart
+            runes(R - 0.08, 36); ring(R - 0.3, thin); ctx.lineWidth = thin; star(R - 0.3, 8, 3, -Math.PI / 2); ring(R * 0.32, thin);
+            ctx.beginPath(); for (let k = 0; k < 8; k++) { const a = -Math.PI / 2 + k / 8 * Math.PI * 2; ctx.moveTo((f.x + Math.cos(a) * R * 0.32) * S, (f.y + Math.sin(a) * R * 0.32) * S); ctx.lineTo((f.x + Math.cos(a) * (R - 0.3)) * S, (f.y + Math.sin(a) * (R - 0.3)) * S); } ctx.stroke();
+            const pts = []; for (let k = 0; k < 4; k++) { const a = -Math.PI / 4 + k * Math.PI / 2; pts.push([f.x + Math.cos(a) * R, f.y + Math.sin(a) * R]); } candles(pts, 1.1); }
+          else if (kind === "teleport") { // a gate's ring: runes, eight ticks pointing in, and the letter of the circle it sends you to
+            runes(R - 0.08, 24); ring(R * 0.62, thin); ctx.lineWidth = thin; ctx.beginPath(); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8, ca = Math.cos(a), sa = Math.sin(a), r0 = R * 0.66, r1 = R - 0.2, w2 = 0.06;
+              ctx.moveTo((f.x + ca * r1 - sa * w2) * S, (f.y + sa * r1 + ca * w2) * S); ctx.lineTo((f.x + ca * r0) * S, (f.y + sa * r0) * S); ctx.lineTo((f.x + ca * r1 + sa * w2) * S, (f.y + sa * r1 - ca * w2) * S); } ctx.stroke();
+            ctx.save(); ctx.font = `700 ${S * R * 0.78}px "Alegreya SC", Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = glow; ctx.globalAlpha = 0.85; ctx.fillText(f.letter || "A", f.x * S, (f.y + R * 0.04) * S); ctx.restore(); }
         } else if (f.type === "telescope") { // a great telescope on its tripod, its tube along f.a
           frame(f.a || 0); ctx.lineWidth = thin; ctx.beginPath(); for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2 + 0.5; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * S * 0.28, Math.sin(a) * S * 0.28); } ctx.stroke();
           ctx.lineWidth = lw; ctx.fillStyle = pal.floorAlt; ctx.beginPath(); ctx.moveTo(-S * 0.35, -S * 0.07); ctx.lineTo(S * 0.45, -S * 0.11); ctx.lineTo(S * 0.45, S * 0.11); ctx.lineTo(-S * 0.35, S * 0.07); ctx.closePath(); ctx.fill(); ctx.stroke();
           ctx.lineWidth = thin; ctx.beginPath(); ctx.moveTo(S * 0.1, -S * 0.095); ctx.lineTo(S * 0.1, S * 0.095); ctx.moveTo(S * 0.3, -S * 0.105); ctx.lineTo(S * 0.3, S * 0.105); ctx.stroke(); ctx.restore();
         }
         ctx.lineCap = "butt";
-      } else if (["hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "bench", "anvil", "rack", "partition", "carpet", "tapestry", "banner", "wardrobe", "dresser", "washstand", "candlerack", "ladder", "cupboard", "sideboard", "winerack", "painting", "planter", "stove", "washtub", "pipe"].includes(f.type) && !(f.type === "bench" && f.d === undefined)) {
+      } else if (["hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "bench", "anvil", "rack", "partition", "carpet", "tapestry", "banner", "wardrobe", "dresser", "washstand", "candlerack", "ladder", "cupboard", "sideboard", "winerack", "painting", "planter", "stove", "washtub", "pipe", "mirror", "scrollrack", "blackboard", "bonewall"].includes(f.type) && !(f.type === "bench" && f.d === undefined)) {
         const x0 = (f.x - f.w / 2) * S, y0 = (f.y - f.h / 2) * S, w = f.w * S, h = f.h * S, lw = Math.max(1, S * 0.035), thin = Math.max(0.7, S * 0.02);
         const [dx, dy] = f.d !== undefined ? DIRS[f.d] : [0, -1], along = dx ? h : w, deep = dx ? w : h;
         // local frame: u along the wall, v away from it (v = 0 at the wall face)
@@ -7043,6 +7374,23 @@ function renderMap(canvas, map, st, S) {
             ctx.beginPath(); ctx.arc(vx2, vy2, R2, 0, Math.PI * 2); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.stroke();
             ctx.lineWidth = thin; ctx.beginPath(); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 4 + 0.3; ctx.moveTo(vx2 + Math.cos(a) * R2, vy2 + Math.sin(a) * R2); ctx.lineTo(vx2 - Math.cos(a) * R2, vy2 - Math.sin(a) * R2); } ctx.stroke();
             ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(vx2, vy2, R2 * 0.25, 0, Math.PI * 2); ctx.fill(); } }
+        else if (f.type === "mirror") { // a great mirror on the wall: a gilt frame, the glass with a shine across it
+          poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = mixHex(pal.floorAlt, "#c9a227", 0.4); ctx.fill(); ctx.stroke();
+          const i = Math.min(deep * 0.3, S * 0.05); poly([L(-along / 2 + i * 1.5, i * 0.5), L(along / 2 - i * 1.5, i * 0.5), L(along / 2 - i * 1.5, deep - i), L(-along / 2 + i * 1.5, deep - i)]); ctx.fillStyle = mixHex(pal.water, pal.floor, 0.3); ctx.fill(); ctx.lineWidth = thin; ctx.stroke();
+          ctx.strokeStyle = pal.floor; ctx.beginPath(); for (const u of [-0.25, -0.15, 0.2]) { ctx.moveTo(...L(along * u, deep - i)); ctx.lineTo(...L(along * u + deep * 0.4, i * 0.5)); } ctx.stroke(); ctx.strokeStyle = pal.ink; }
+        else if (f.type === "scrollrack") { // racks of pigeonholes, a scroll's end in each (some empty)
+          const jr = pieceRng(f, "scrolls"); poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = pal.wallFill; ctx.fill(); ctx.stroke();
+          const nu = Math.max(2, Math.round(along / (S * 0.15))), nv = Math.max(1, Math.round(deep / (S * 0.15))), cu = along / nu, cv = deep / nv; ctx.lineWidth = thin;
+          for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const [px, py] = L(-along / 2 + (i + 0.5) * cu, (j + 0.5) * cv), hw = cu * 0.42, hh = cv * 0.42; ctx.fillStyle = pal.chasm || pal.ink; ctx.fillRect(px - (dx ? hh : hw), py - (dx ? hw : hh), (dx ? hh : hw) * 2, (dx ? hw : hh) * 2);
+            if (jr.chance(0.8)) { ctx.beginPath(); ctx.arc(px, py, Math.min(cu, cv) * 0.3, 0, Math.PI * 2); ctx.fillStyle = jr.chance(0.3) ? mixHex(pal.floorAlt, "#c9a227", 0.3) : pal.floor; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(px, py, Math.min(cu, cv) * 0.08, 0, Math.PI * 2); ctx.stroke(); } } }
+        else if (f.type === "blackboard") { // a slate on the wall with chalk on it, the ledge below
+          poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = mixHex(pal.chasm || pal.ink, pal.wallFill, 0.25); ctx.fill(); ctx.stroke();
+          const jr = pieceRng(f, "chalk"); ctx.strokeStyle = pal.floor; ctx.lineWidth = Math.max(0.6, S * 0.012); ctx.beginPath(); for (let u = -along / 2 + S * 0.15; u < along / 2 - S * 0.15; u += S * jr.range(0.2, 0.35)) { ctx.moveTo(...L(u, deep * 0.5)); ctx.lineTo(...L(u + S * jr.range(0.06, 0.16), deep * jr.range(0.3, 0.7))); } ctx.stroke(); ctx.strokeStyle = pal.ink; }
+        else if (f.type === "bonewall") { // bones stacked against the wall, a row of skulls along the front
+          const jr = pieceRng(f, "bonewall"); poly([L(-along / 2, 0), L(along / 2, 0), L(along / 2, deep), L(-along / 2, deep)]); ctx.fillStyle = mixHex(pal.floorAlt, pal.wallFill, 0.35); ctx.fill(); ctx.stroke();
+          ctx.lineWidth = thin; ctx.fillStyle = pal.floor; ctx.beginPath(); for (let u = -along / 2 + S * 0.05; u < along / 2 - S * 0.05; u += S * 0.07) { const v = deep * jr.range(0.12, 0.4); for (const s2 of [-1, 1]) { const [px, py] = L(u + s2 * S * 0.018, v); ctx.moveTo(px + S * 0.02, py); ctx.arc(px, py, S * 0.02, 0, Math.PI * 2); } } ctx.fill(); ctx.stroke();
+          for (let u = -along / 2 + S * 0.11; u < along / 2 - S * 0.08; u += S * 0.19) { const [px, py] = L(u, deep * 0.7), sr = Math.min(S * 0.075, deep * 0.3); ctx.beginPath(); ctx.arc(px, py, sr, 0, Math.PI * 2); ctx.fillStyle = pal.floor; ctx.fill(); ctx.stroke();
+            ctx.fillStyle = pal.ink; for (const s2 of [-1, 1]) { const [ex, ey] = L(u + s2 * sr * 0.38, deep * 0.7 + sr * 0.15); ctx.beginPath(); ctx.arc(ex, ey, sr * 0.22, 0, Math.PI * 2); ctx.fill(); } } }
         else if (f.type === "carpet") { ctx.fillStyle = pal.floorAlt; ctx.fillRect(x0, y0, w, h); ctx.lineWidth = thin; ctx.strokeRect(x0, y0, w, h); const i = S * 0.1; ctx.strokeRect(x0 + i, y0 + i, w - 2 * i, h - 2 * i); }
         else if (f.type === "cupboard") { // a kitchen dresser: plates stood on the rack at the back, jugs and bowls on the counter before it
           const jr = pieceRng(f, "cupboard"), rd = deep * 0.38;
@@ -7387,6 +7735,17 @@ function renderMap(canvas, map, st, S) {
           if (dx) { ctx.moveTo(x + S * t, y + S * pinch); ctx.lineTo(x + S * t, y + S * (1 - pinch)); } else { ctx.moveTo(x + S * pinch, y + S * t); ctx.lineTo(x + S * (1 - pinch), y + S * t); }
         }
         ctx.stroke();
+      } else if (f.type === "stairs" && f.spiral) {
+        // a spiral stair, as a tower has: the treads fanning round a newel post, the landing open toward the room, an arrow winding the way it climbs (or falls)
+        const e = Math.max(0.04, wallW / S / 2 + 0.05), sp = 1 - 2 * e, cx = (f.x + 0.5) * S, cy = (f.y + 0.5) * S, R = S * sp / 2, [dx, dy] = DIRS[f.d], aIn = Math.atan2(-dy, -dx);
+        ctx.fillStyle = pal.floor; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        const n = 9, span = Math.PI * 1.6, a0 = aIn + Math.PI * 0.2, sg = f.down ? -1 : 1; ctx.lineWidth = Math.max(0.7, S * 0.022); ctx.beginPath();
+        for (let k = 0; k <= n; k++) { const a = a0 + k / n * span; ctx.moveTo(cx + Math.cos(a) * R * 0.18, cy + Math.sin(a) * R * 0.18); ctx.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); } ctx.stroke();
+        if (f.down) { ctx.save(); ctx.globalAlpha = 0.35; ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, a0 + span * 0.6, a0 + span); ctx.closePath(); ctx.fill(); ctx.restore(); } // the far treads fall away into the dark
+        ctx.beginPath(); ctx.arc(cx, cy, R * 0.18, 0, Math.PI * 2); ctx.fillStyle = pal.wallFill; ctx.fill(); ctx.lineWidth = Math.max(1, S * 0.03); ctx.stroke();
+        { const ra = R * 0.6, b0 = a0 + 0.15, b1 = a0 + span - 0.25, tip = [cx + Math.cos(b1) * ra, cy + Math.sin(b1) * ra], h = R * 0.28, ta = b1 + Math.PI / 2, path = () => { ctx.beginPath(); ctx.arc(cx, cy, ra, b0, b1);
+            ctx.moveTo(tip[0] - Math.cos(ta) * h + Math.cos(b1) * h * 0.6, tip[1] - Math.sin(ta) * h + Math.sin(b1) * h * 0.6); ctx.lineTo(...tip); ctx.lineTo(tip[0] - Math.cos(ta) * h - Math.cos(b1) * h * 0.6, tip[1] - Math.sin(ta) * h - Math.sin(b1) * h * 0.6); };
+          ctx.lineCap = "round"; ctx.lineJoin = "round"; path(); ctx.strokeStyle = pal.floor; ctx.lineWidth = Math.max(3, S * 0.1); ctx.stroke(); path(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.04); ctx.stroke(); ctx.lineCap = "butt"; ctx.lineJoin = "miter"; void sg; }
       } else if (f.type === "stairs") {
         // kept clear of the walls: they are centred on the grid lines, so half their thickness lies inside this square
         const e = Math.max(0.04, wallW / S / 2 + 0.05), sp = 1 - 2 * e, x = f.x * S, y = f.y * S;
@@ -8088,6 +8447,7 @@ function renderMap(canvas, map, st, S) {
     else if (kind === "locked") { wall(true); doorBox(); ctx.beginPath(); ctx.moveTo(S * 0.5, S * 0.24); ctx.lineTo(S * 0.5, S * 0.76); ctx.lineWidth = Math.max(1, S * 0.07); ctx.stroke(); ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(S * 0.5, S * 0.5, S * 0.06, 0, Math.PI * 2); ctx.fill(); }
     else if (kind === "secret") { wall(false); ctx.font = `700 ${S * 0.5}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineWidth = S * 0.12; ctx.strokeStyle = pal.floor; ctx.lineJoin = "round"; ctx.strokeText("S", S * 0.5, S * 0.84); ctx.fillStyle = pal.ink; ctx.fillText("S", S * 0.5, S * 0.84); }
     else if (kind === "bars") { wall(true); ctx.fillStyle = pal.ink; for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.arc(S * i / 4, S * 0.5, S * 0.055, 0, Math.PI * 2); ctx.fill(); } }
+    else if (kind === "spiralup" || kind === "spiraldown") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, S * 0.02); ctx.lineTo(S, S * 0.02); ctx.stroke(); keyFeature && keyFeature({ type: "stairs", x: 0, y: 0, d: 3, down: kind === "spiraldown", spiral: true }); }
     else if (kind === "up" || kind === "down") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, S * 0.02); ctx.lineTo(S, S * 0.02); ctx.stroke(); keyFeature && keyFeature({ type: "stairs", x: 0, y: 0, d: 3, down: kind === "down" }); }
     else if (kind === "steps") keyFeature && keyFeature({ type: "steps", x: 0, y: 0, d: 1 });
     else if (kind === "ramp") keyFeature && keyFeature({ type: "ramp", x: 0, y: 0, d: 1 });
@@ -8121,11 +8481,13 @@ function renderMap(canvas, map, st, S) {
     else if (kind === "chasm") { ctx.fillStyle = pal.chasm || "#1d1a17"; ctx.fillRect(0, S * 0.25, S, S * 0.5); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); ctx.moveTo(0, S * 0.25); ctx.lineTo(S, S * 0.25); ctx.moveTo(0, S * 0.75); ctx.lineTo(S, S * 0.75); ctx.stroke(); }
     else if (kind === "water" || kind === "bridge") { ctx.fillStyle = pal.water; ctx.fillRect(0, S * 0.2, S, S * 0.6); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.moveTo(0, S * 0.2); ctx.lineTo(S, S * 0.2); ctx.moveTo(0, S * 0.8); ctx.lineTo(S, S * 0.8); ctx.stroke();
       if (kind === "bridge") { ctx.fillStyle = pal.floor; ctx.fillRect(S * 0.3, 0, S * 0.4, S); ctx.lineWidth = Math.max(1, S * 0.02); ctx.beginPath(); for (let t = 0.15; t < 1; t += 0.17) { ctx.moveTo(S * 0.3, S * t); ctx.lineTo(S * 0.7, S * t); } ctx.stroke(); ctx.lineWidth = Math.max(1.2, S * 0.05); ctx.beginPath(); ctx.moveTo(S * 0.3, 0); ctx.lineTo(S * 0.3, S); ctx.moveTo(S * 0.7, 0); ctx.lineTo(S * 0.7, S); ctx.stroke(); } }
+    else if (kind === "ley") { const glow = mixHex(pal.ink, "#6a4fc0", 0.35); ctx.strokeStyle = glow; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(S * 0.05, S * 0.7); ctx.bezierCurveTo(S * 0.35, S * 0.75, S * 0.6, S * 0.25, S * 0.95, S * 0.3);
+      ctx.globalAlpha = 0.1; ctx.lineWidth = S * 0.32; ctx.stroke(); ctx.globalAlpha = 0.18; ctx.lineWidth = S * 0.14; ctx.stroke(); ctx.globalAlpha = 0.75; ctx.lineWidth = Math.max(0.8, S * 0.022); ctx.setLineDash([S * 0.22, S * 0.08, S * 0.04, S * 0.08]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineCap = "butt"; }
     else if (kind === "cavein") keyFeature && keyFeature({ type: "cavein", x: 0, y: 0 });
     else if (kind.startsWith("f:") && keyFeature) { // a piece of furniture, against a wall at the top of the square where it hangs on one
-      const t = kind.slice(2), wallT = ["pipe", "stove", "washtub", "planter", "wallfountain", "hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "tapestry", "banner", "wardrobe", "washstand", "desk", "cupboard", "sideboard", "winerack", "painting", "dresser"].includes(t);
+      const t = kind.slice(2), wallT = ["pipe", "stove", "washtub", "planter", "wallfountain", "hearth", "oven", "forge", "trough", "weaponrack", "manacles", "trophy", "privy", "tapestry", "banner", "wardrobe", "washstand", "desk", "cupboard", "sideboard", "winerack", "painting", "dresser", "mirror", "scrollrack", "blackboard", "bonewall"].includes(t);
       if (wallT) { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, 0); ctx.stroke(); }
-      const D = { pipe: 0.24, hearth: 0.5, oven: 0.6, forge: 0.7, trough: 0.36, weaponrack: 0.2, manacles: 0.3, trophy: 0.3, privy: 0.55, tapestry: 0.2, banner: 0.4, wardrobe: 0.45, washstand: 0.4, desk: 0.45, stove: 0.55, washtub: 0.45, planter: 0.42, wallfountain: 0.44, cupboard: 0.46, sideboard: 0.4, winerack: 0.4, painting: 0.08, dresser: 0.42 }[t];
+      const D = { pipe: 0.24, hearth: 0.5, oven: 0.6, forge: 0.7, trough: 0.36, weaponrack: 0.2, manacles: 0.3, trophy: 0.3, privy: 0.55, tapestry: 0.2, banner: 0.4, wardrobe: 0.45, washstand: 0.4, desk: 0.45, stove: 0.55, washtub: 0.45, planter: 0.42, wallfountain: 0.44, cupboard: 0.46, sideboard: 0.4, winerack: 0.4, painting: 0.08, dresser: 0.42, mirror: 0.2, scrollrack: 0.34, blackboard: 0.14, bonewall: 0.34 }[t];
       if (wallT) keyFeature({ type: t, x: 0.5, y: D / 2 + 0.06, w: 0.84, h: D, d: 3, ...(t === "pipe" ? { valve: true, s: 0.5 } : {}) });
       else if (t === "crate") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.6, h: 0.6 });
       else if (t === "bench") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.84, h: 0.45 });
@@ -8168,6 +8530,13 @@ function renderMap(canvas, map, st, S) {
       else if (t === "dummy" || t === "telescope") keyFeature({ type: t, x: 0.5, y: 0.5, a: 0 });
       else if (t === "target") keyFeature({ type: t, x: 0.5, y: 0.5 });
       else if (t === "circle") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.4 });
+      else if (t.startsWith("circle:")) keyFeature({ type: "circle", kind: t.slice(7), x: 0.5, y: 0.5, r: 0.4, n: t === "circle:nexus" ? 8 : 5, letter: "A" });
+      else if (t === "ward") keyFeature({ type: t, x: 0.5, y: 0.5, o: "h" });
+      else if (t === "orrery" || t === "vortex") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.44, seed: 2 });
+      else if (t === "scrying") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.4 });
+      else if (t === "cage") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.76, h: 0.76, beast: true, seed: 1 });
+      else if (t === "golem") keyFeature({ type: t, x: 0.5, y: 0.5, d: 1, s: 0.9, frame: true });
+      else if (t === "menhir") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.36, a: 0, seed: 1 });
       else if (t === "stool") keyFeature({ type: t, x: 0.5, y: 0.5 });
       else if (t === "coffin") keyFeature({ type: t, x: 0.5, y: 0.5, head: 0, len: 0.88, wid: 0.4 });
       else if (t === "sarcophagus") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.88, h: 0.46 });
@@ -8207,7 +8576,7 @@ function renderMap(canvas, map, st, S) {
    UI wiring
    ================================================================ */
 const $ = id => document.getElementById(id);
-const layoutIds = ["seed", "theme", "rooms", "layout", "symmetry", "paths", "mix", "hallMin", "hallMax", "hallShape", "minSize", "maxSize", "shapes", "clusters", "niches", "water", "river", "chasms", "elevation", "entrances", "loops", "doors", "oneway", "ruin", "level", "furnish"];
+const layoutIds = ["seed", "theme", "school", "rooms", "layout", "symmetry", "paths", "mix", "hallMin", "hallMax", "hallShape", "minSize", "maxSize", "shapes", "clusters", "niches", "water", "river", "chasms", "elevation", "entrances", "loops", "doors", "oneway", "ruin", "level", "furnish"];
 const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights", "mapKey", "zoneNames", "zoneTint", "levelLinks"];
 const SEED_WORDS = ["moss", "ember", "salt", "rook", "veil", "brass", "cinder", "hollow", "lark", "ossuary", "marrow", "tallow", "wick", "flint", "gloam", "barrow", "quill", "rust"];
 let map = null;
@@ -8222,7 +8591,7 @@ function layoutOpts() {
   let hallMin = +$("hallMin").value, hallMax = +$("hallMax").value;
   if (hallMax < hallMin) hallMax = hallMin;
   return {
-    seed: $("seed").value.trim() || "dungeon", theme: $("theme").value,
+    seed: $("seed").value.trim() || "dungeon", theme: $("theme").value, school: $("school").value || undefined,
     rooms: +$("rooms").value, layout: $("layout").value, mix: +$("mix").value / 100,
     hallMin, hallMax, hallShape: $("hallShape").value, minSize, maxSize,
     loops: +$("loops").value / 100, doors: $("doors").value, oneway: $("oneway").value, ruin: +$("ruin").value / 100, level: +$("level").value, furnish: $("furnish").value,
@@ -8297,6 +8666,7 @@ function applyPreset(name) {
 }
 
 layoutIds.forEach(id => $(id).addEventListener("input", () => schedule(true)));
+const showSchool = () => { $("schoolRow").hidden = !(THEMES[$("theme").value] || {}).schools; }; $("theme").addEventListener("input", showSchool); showSchool(); // a sanctum's school of magic
 lookIds.forEach(id => $(id).addEventListener("input", () => { if (["walls", "floor", "grid", "outside", "palette", "depth", "weight", "shadow", "shadowLen", "cluster", "strokeGap", "grit"].includes(id)) $("preset").value = "custom"; schedule(false); }));
 $("preset").addEventListener("input", () => { applyPreset($("preset").value); schedule(false); });
 $("reroll").addEventListener("click", () => { $("seed").value = newSeed(); schedule(true); });
