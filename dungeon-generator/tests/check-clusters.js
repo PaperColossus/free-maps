@@ -1,4 +1,4 @@
-// Planned groups: every type gets placed, and private rooms (vaults, cells, closets, sanctums...) never open onto rooms outside their group.
+// Planned groups: every type gets placed (a theme's own plans in that theme), and private rooms (vaults, cells, closets, sanctums...) never open onto rooms outside their group.
 // Run: node dungeon-generator/tests/check-clusters.js   (needs Playwright with Chromium)
 const { chromium } = require('playwright');
 (async () => {
@@ -22,6 +22,9 @@ const { chromium } = require('playwright');
         if (outside > 0) multiEntry.push(`${o.seed} ${r.role} #${r.num}: ${outside} doors out of its group`);
       }
     }
+    // a theme's own plans: placed in that theme
+    for (const key of Object.keys(CLUSTERS).filter(k => CLUSTERS[k].own)) { const th = Object.keys(THEMES).find(t => THEMES[t].clusters && THEMES[t].clusters[key]);
+      for (let i = 0; i < 12; i++) { const o = layoutOpts(); Object.assign(o, { seed: `cc-own-${key}-${i}`, theme: th, rooms: 18, clusters: 0.7, river: 'none' }); const m = generate(o); maps++; for (const c of m.clusters) if (c.type === key) { tally[key] = (tally[key] || 0) + 1; groups++; } } }
     const missing = Object.keys(CLUSTERS).filter(k => !tally[k]);
     return JSON.stringify({ maps, groups, missing, privRooms, multiEntry: multiEntry.length, examples: multiEntry.slice(0, 5), tally });
   }));

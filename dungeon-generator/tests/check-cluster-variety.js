@@ -13,6 +13,7 @@ const { chromium } = require('playwright');
       const plans = new Set(), layouts = new Set(), variants = {}; let n = 0;
       for (let i = 0; i < 600 && n < 40; i++) {
         const o = layoutOpts(); Object.assign(o, { seed: `var-${key}-${i}`, rooms: 14, layout: ['mixed', 'shared', 'halls'][i % 3], clusters: 0.9, river: 'none', symmetry: i % 5 === 0 ? 'full' : 'none' });
+        if (CLUSTERS[key].own) o.theme = Object.keys(THEMES).find(t => THEMES[t].clusters && THEMES[t].clusters[key]); // a theme's own plan, in its own theme
         const m = generate(o);
         for (const c of m.clusters.filter(c => c.type === key)) {
           n++; const v = String(c.variant).split('/')[0]; variants[v] = (variants[v] || 0) + 1;
