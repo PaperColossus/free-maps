@@ -553,6 +553,14 @@ Drawn from above, true to size, each with a key entry and a shadow:
   charts on a map table, a writing table, bookcases), collection (shelves of jars, specimen jars on the floor, a
   dissecting slab, a bench of flasks and its stool). Names like "The Sanctum of Magister Orrin".
 
+### Outer walls of fortresses and manors
+
+A fortress or a manor stands in the open, so its outer walls are pierced. An outer wall is a room's straight wall on the grid line with nothing but open ground straight out from it to the map's edge, which leaves out walls that face into a yard between the building's wings. Openings go every other square, symmetric about the middle of the wall and never at its ends. A short manor wall gets a pair of windows. Nothing goes in a doorway or beside one, in a cut or curved wall, behind furniture standing against the wall, or near a collapsed wall.
+
+- **Fortress**: arrow slits, drawn as a narrow slot at the outer face splayed wide on the inside. A round corner tower (solid masonry with its parapet walk) stands on each outer corner where two outer walls of three squares or more meet, with open ground round it and no doorway at that corner, at least four squares from the next tower. A slit near a tower is dropped. Murder holes (dashed, since they are overhead) lie over the first two squares inside the main gate.
+- **Manor**: windows, drawn as a frame through the wall with the pane along the middle.
+- The key lists arrow slits, windows, corner towers and murder holes when a map has them. Not built yet: the fortress wall walk (an upper level), the manor's main corridor and a servants' stair.
+
 ### Schools of magic
 
 Each sanctum belongs to one school (`SCHOOLS`), chosen from the seed (`"|school"`) or by the School setting, the same on

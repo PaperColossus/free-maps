@@ -1415,14 +1415,14 @@ THEMES.sewer = { pilasters: 0, name: "Sewer", tunnels: "sewer",
   names: { place: ["Sewers", "Cisterns", "Drains", "Culverts", "Undercity", "Sluices"], adj: ["Dripping", "Fetid", "Old", "Drowned", "Rat-Run", "Forgotten", "Lower"], noun: ["the Old Quarter", "the Kingsgate", "Mother Ratkin", "the Guild of Rakers", "the Grey Bell"] },
   zoneNoun: ["Drains", "Culverts", "Cisterns", "Tunnels"] };
 // A garrisoned fortress: barracks of bunks, a war room, training yards, gatehouses and a keep.
-THEMES.fortress = { name: "Fortress", frontDoor: "gate", armourHalls: true, armourGuards: 0.14, plants: 0.15, pilasters: 0.1, rectBias: 0.85, shapes: { chamfer: 3, hex: 1, roundrect: 1, bars: 1 }, bunks: 0.8, columns: 0.3,
+THEMES.fortress = { name: "Fortress", outerWorks: "slit", frontDoor: "gate", armourHalls: true, armourGuards: 0.14, plants: 0.15, pilasters: 0.1, rectBias: 0.85, shapes: { chamfer: 3, hex: 1, roundrect: 1, bars: 1 }, bunks: 0.8, columns: 0.3,
   clusters: { barracks: 5, gatehouse: 5, keep: 4, courtyard: 2, cellblock: 2, vault: 1 },
   doors: [["door", 0.45], ["bars", 0.2], ["arch", 0.18], ["locked", 0.13], ["secret", 0.04]],
   purposes: ["warroom", "training", "armoury", "guardroom", "dormitory", "dining", "kitchen", "commander", "storeroom", "forge", "stable", "prison", "chapel", "training"], filler: ["storeroom", "dormitory", "armoury", "guardroom"],
   names: { place: ["Fortress", "Citadel", "Bastion", "Stronghold", "Garrison", "Redoubt", "Watchfort"], adj: ["Iron", "Grey", "Broken", "Watchful", "Northern", "Black", "Stormwatch", "Last", "Sundered"], noun: ["the Marches", "the Wolf Banner", "the King's Peace", "Lord Halvard", "the Seventh Legion", "the Border Wardens"] },
   zoneNoun: ["Ward", "Barracks", "Bailey", "Keep", "Bastion"] };
 // A manor house: parlours by the fire, a dining room and its sideboard, bedchambers, a library, the wine cellar, a picture gallery.
-THEMES.manor = { name: "Manor house", armourHalls: true, armourGuards: 0.08, plants: 0.85, pilasters: 0.3, forceLayout: "shared", frontDoor: true, dryFloors: true, rectBias: 0.9, shapes: { roundrect: 1, chamfer: 1, apse: 1, ell: 1 }, bunks: 0.1, columns: 0.25, floodBoost: 0,
+THEMES.manor = { name: "Manor house", outerWorks: "window", armourHalls: true, armourGuards: 0.08, plants: 0.85, pilasters: 0.3, forceLayout: "shared", frontDoor: true, dryFloors: true, rectBias: 0.9, shapes: { roundrect: 1, chamfer: 1, apse: 1, ell: 1 }, bunks: 0.1, columns: 0.25, floodBoost: 0,
   clusters: { suite: 5, courtyard: 2, library: 3, hub: 1 },
   doors: [["door", 0.68], ["arch", 0.15], ["locked", 0.09], ["secret", 0.08]],
   purposes: ["parlour", "dining", "kitchen", "library", "bedchamber", "portraits", "conservatory", "winecellar", "bedchamber", "study", "storeroom", "quarters", "parlour"], filler: ["quarters", "bedchamber", "storeroom", "parlour"],
@@ -2687,6 +2687,7 @@ function generateLevel(o) {
       && rises.some(e => e.pts.some(([x, y]) => Math.abs(x - f.x) < f.w / 2 && Math.abs(y - f.y) < f.h / 2)))); }
   addRuin(map, o, entryId);
   addDrops(map, o, entryId);
+  if (THEME.outerWorks) addOuterWorks(map, THEME.outerWorks);
   addZones(map, o);
   addLights(map, o);
   if (SCHOOL) { for (const f of map.features) if (f.type === "stairs") f.spiral = true; addLey(map); } // a sanctum is a tower: its stairs wind
@@ -3594,6 +3595,58 @@ function addLey(map) {
     lines.push({ pts: pts.map(([x, y]) => [+x.toFixed(3), +y.toFixed(3)]), to: t.type === "circle" ? t.kind : t.type }); }
   if (lines.length) map.ley = lines;
 }
+/* A fortress or a manor stands in the open, and its outer walls (a room's straight wall with nothing but open ground
+   straight out from it to the map's edge) are pierced. A fortress has arrow slits, every other square along a wall, a
+   round tower on each outer corner of the building where two long walls meet, and murder holes in the vault over the
+   way in at its main gate. A manor has windows, every other square too. None goes in a doorway or beside one, at the end
+   of a wall, in a cut or curved wall, behind furniture against the wall, or by a collapsed wall. */
+function addOuterWorks(map, kind) {
+  const { W, H, cells, rooms } = map, at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
+  const doorKeys = new Set(map.doors.map(d => d.o + d.x + "," + d.y));
+  const edgeKey = (x, y, d) => { const [dx, dy] = DIRS[d]; return dx ? "v" + (dx > 0 ? x + 1 : x) + "," + y : "h" + x + "," + (dy > 0 ? y + 1 : y); };
+  const openOut = (x, y, d) => { const [dx, dy] = DIRS[d]; for (let k = 1; ; k++) { const px = x + dx * k, py = y + dy * k; if (px < 0 || py < 0 || px >= W || py >= H) return true; if (at(px, py) !== 0) return false; } };
+  const breaches = map.features.filter(f => f.type === "breach");
+  // a square of r whose side d is a straight outer wall on the grid line
+  const outer = (r, x, y, d) => { if (at(x, y) !== r.id || !openOut(x, y, d)) return false; const [dx, dy] = DIRS[d], tx = Math.abs(dy), ty = Math.abs(dx), e = 0.42;
+    return [-e, 0, e].every(t => inRoom(r, x + 0.5 + dx * e + tx * t, y + 0.5 + dy * e + ty * t)); };
+  const behind = (x, y, d) => { const [dx, dy] = DIRS[d], wx = x + 0.5 + dx * 0.5, wy = y + 0.5 + dy * 0.5; // furniture standing against this stretch of wall
+    return map.features.some(f => { if (f.x === undefined || f.type === "rug" || f.type === "carpet" || f.pts || (!f.block && f.d === undefined)) return false;
+      const hw = (f.w !== undefined ? f.w : 2 * (f.r || (f.s ? f.s / 2 : 0.3))) / 2, hh = (f.h !== undefined ? f.h : 2 * (f.r || (f.s ? f.s / 2 : 0.3))) / 2;
+      const near = f.d === d || ["hearth", "fireplace", "bookcase", "wardrobe", "shelf", "rack", "weaponrack"].includes(f.type) ? 0.6 : 0.3; // what stands against the wall, or right up to it
+      return dx ? Math.abs(f.y - wy) < hh + 0.32 && Math.abs(f.x - wx) < hw + near : Math.abs(f.x - wx) < hw + 0.32 && Math.abs(f.y - wy) < hh + near; }); };
+  map.openings = []; map.bastions = [];
+  const spacing = 2;
+  for (const r of rooms) { if (r.shape.type === "cave") continue;
+    for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d], tx = Math.abs(dy), ty = Math.abs(dx);
+      const seen = new Set();
+      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) { if (seen.has(x + "," + y) || !outer(r, x, y, d)) continue;
+        // walk back to the start of this run of outer wall, then along it
+        let sx = x, sy = y; while (outer(r, sx - tx, sy - ty, d)) { sx -= tx; sy -= ty; }
+        const run = []; for (let cx = sx, cy = sy; outer(r, cx, cy, d); cx += tx, cy += ty) { run.push([cx, cy]); seen.add(cx + "," + cy); }
+        const L = run.length; if (L < 3) continue; const mid = (L - 1) / 2;
+        for (let k = 1; k < L - 1; k++) { const off = Math.abs(k - mid); if (L % 2 ? off % spacing : L <= 4 ? off !== 0.5 || kind === "slit" : (off - 1.5) % spacing) continue; // symmetric about the middle of the wall (a pair of windows in a short one)
+          const [cx, cy] = run[k]; if ([-1, 0, 1].some(j => doorKeys.has(edgeKey(cx + tx * j, cy + ty * j, d)))) continue;
+          if (behind(cx, cy, d) || breaches.some(b => Math.hypot(b.x - (cx + 0.5), b.y - (cy + 0.5)) < 2)) continue;
+          map.openings.push({ kind, o: dx ? "v" : "h", x: dx > 0 ? cx + 1 : cx, y: dy > 0 ? cy + 1 : cy, d, room: r.id }); } } }
+    if (kind !== "slit") continue;
+    // corner towers: where two outer walls of three squares or more meet at an outward corner, with open ground round it
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) for (const d1 of [0, 2]) for (const d2 of [1, 3]) {
+      if (!outer(r, x, y, d1) || !outer(r, x, y, d2)) continue; const [ax] = DIRS[d1], [, by] = DIRS[d2];
+      let n1 = 0, n2 = 0; while (outer(r, x, y - by * n1, d1)) n1++; while (outer(r, x - ax * n2, y, d2)) n2++; if (n1 < 3 || n2 < 3) continue;
+      let clear = true; for (let a = 0; a <= 2 && clear; a++) for (let b = 0; b <= 2; b++) if ((a || b) && at(x + ax * a, y + by * b) !== 0) { clear = false; break; } if (!clear) continue;
+      if ([edgeKey(x, y, d1), edgeKey(x, y, d2)].some(k => doorKeys.has(k))) continue;
+      const px = x + (ax > 0 ? 1 : 0), py = y + (by > 0 ? 1 : 0); if (map.bastions.some(b => Math.hypot(b.x - px, b.y - py) < 4)) continue;
+      if ((map.exits || []).some(e => Math.hypot(e.x + 0.5 - px, e.y + 0.5 - py) < 2.2)) continue;
+      map.bastions.push({ x: px, y: py, ax, by }); }
+  }
+  // the slits drop where a tower stands over that end of the wall
+  map.openings = map.openings.filter(w => !map.bastions.some(b => Math.hypot((w.o === "v" ? w.x : w.x + 0.5) - b.x, (w.o === "v" ? w.y + 0.5 : w.y) - b.y) < 1.4));
+  if (kind === "slit") { const e = (map.exits || []).find(q => q.outer && q.main);
+    if (e && e.mouth) { const [mx, my] = e.mouth, [dx, dy] = DIRS[(e.d + 2) % 4], rid = at(mx, my);
+      for (let k = 0; k < 2; k++) { const cx = mx + dx * k, cy = my + dy * k; if (at(cx, cy) !== rid) break;
+        if (map.features.some(f => f.block && f.block.move && f.x !== undefined && Math.abs(f.x - cx - 0.5) < 0.6 && Math.abs(f.y - cy - 0.5) < 0.6)) break;
+        map.features.push({ type: "murderhole", x: cx + 0.5, y: cy + 0.5, s: 0.3 }); } } }
+}
 function addLights(map, o) {
   const rng = RNG(o.seed + "|lights"), { W, H, cells, rooms } = map, feats = map.features;
   const at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
@@ -3795,7 +3848,7 @@ const ENTRY = {
 
 /* Number the rooms again in walking order from room `id` (the way in): rooms joined by a doorway, an open cave mouth
    or a passage between them are neighbours. num and depth follow; nothing else moves. */
-// A dwarven hold's halls are cut and measured: a plain rectangular room (a planned group's hall too) five squares or
+// A dwarven hold's halls are cut and measured: a plain rectangular room (a planned group's hall too) four squares or
 // more each way has its corners cut back at 45 degrees, one square (two in a big hall), so long as no doorway, passage
 // or stair lies in a corner it would cut. Mirror twins decide alike (the choice hangs on the pair, not the room).
 function angleHalls(map, share) {
@@ -6120,6 +6173,10 @@ function legendFor(map, st) {
   if (st.decor && has("refuse")) add("f:refuse", "Refuse heap");
   if (st.decor && has("sconce")) add("sconce", "Torch sconce");
   if (st.decor && has("brazier")) add("brazier", "Brazier");
+  if ((map.openings || []).some(w => w.kind === "slit")) add("slit", "Arrow slit");
+  if ((map.openings || []).some(w => w.kind === "window")) add("window", "Window");
+  if ((map.bastions || []).length) add("tower", "Corner tower");
+  if (has("murderhole")) add("f:murderhole", "Murder hole in the vault above");
   if (has("breach")) add("breach", "Collapsed wall (a way through)");
   if (has("cavein")) add("cavein", "Collapsed passage (dig through or go round)");
   if (has("drop")) add("drop", "Drop (jump down, no way back up)");
@@ -6226,6 +6283,11 @@ function renderMap(canvas, map, st, S) {
     ctx.strokeStyle = "rgba(0,0,0,.08)"; ctx.lineWidth = S * 1.6; ctx.lineJoin = "round"; ctx.stroke(floorPath);
   }
 
+  // ---- corner towers of a fortress: round, solid masonry, the parapet's walk inside; the room's floor and walls drawn
+  // next cover the quarter that stands within the building ----
+  const towerAt = (x, y, R) => { ctx.save(); ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fillStyle = st.walls === "stone" ? stoneFill : pal.wallFill; ctx.fill();
+    ctx.lineWidth = edgeW; ctx.strokeStyle = pal.ink; ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, R * 0.64, 0, Math.PI * 2); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.lineWidth = Math.max(0.8, edgeW * 0.7); ctx.stroke(); ctx.restore(); };
+  for (const b of map.bastions || []) towerAt(b.x * S, b.y * S, S * 0.85);
   // ---- floor ----
   ctx.fillStyle = pal.floor; ctx.fill(floorPath);
   ctx.save(); ctx.clip(floorPath);
@@ -7218,6 +7280,9 @@ function renderMap(canvas, map, st, S) {
         const jr = pieceRng(f, "ore"); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.6, S * 0.016);
         for (let k = 0; k < 16; k++) { const a = jr.range(0, Math.PI * 2), d = Math.sqrt(jr.f()) * f.r * 0.85, rr2 = jr.range(0.05, 0.1), ore = jr.chance(0.35);
           ctx.beginPath(); ctx.arc((f.x + Math.cos(a) * d) * S, (f.y + Math.sin(a) * d) * S, rr2 * S, 0, Math.PI * 2); ctx.fillStyle = ore ? mixHex(pal.floorAlt, "#c9a227", 0.55) : mixHex(pal.wallFill, pal.ink, 0.25); ctx.fill(); ctx.stroke(); }
+      } else if (f.type === "murderhole") { // a murder hole in the vault overhead: dashed (it is above), a dark hole in it
+        const s2 = (f.s || 0.3) * S / 2, x = f.x * S, y = f.y * S; ctx.save(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.03); ctx.setLineDash([S * 0.07, S * 0.05]);
+        ctx.strokeRect(x - s2, y - s2, s2 * 2, s2 * 2); ctx.setLineDash([]); ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(x, y, s2 * 0.42, 0, Math.PI * 2); ctx.fill(); ctx.restore();
       } else if (f.type === "trapdoor") { // a trap door in the floor: boards across, the iron hinges on one side, a ring to lift it
         const s = (f.s || 0.8) * S, x = f.x * S, y = f.y * S; ctx.save(); ctx.translate(x, y); ctx.rotate((f.d || 0) * Math.PI / 2);
         ctx.fillStyle = mixHex(pal.floorAlt, pal.wallFill, 0.25); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.fillRect(-s / 2, -s / 2, s, s); ctx.strokeRect(-s / 2, -s / 2, s, s);
@@ -8336,6 +8401,20 @@ function renderMap(canvas, map, st, S) {
     ctx.lineJoin = "miter";
   }
   for (const fn of afterWalls) fn();
+  // ---- openings in the outer walls: a window (its frame through the wall, a pane along the middle) or an arrow slit
+  // (a narrow slot at the outer face, splayed wide on the inside); (cx, cy) on the wall line, out the way outside lies ----
+  function opening(kind, cx, cy, v, out, ww) { ctx.save(); ctx.lineCap = "butt"; ctx.strokeStyle = pal.ink;
+    const half = ww / 2 + S * 0.03, ax = v ? 0 : 1, ay = v ? 1 : 0, nx = v ? out : 0, ny = v ? 0 : out; // along the wall, and out through it
+    const P = (a, n) => [cx + ax * a + nx * n, cy + ay * a + ny * n];
+    if (kind === "window") { const a = S * 0.34, pts = [P(-a, -half), P(a, -half), P(a, half), P(-a, half)];
+      ctx.fillStyle = pal.floor; ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fill();
+      ctx.lineWidth = Math.max(0.8, S * 0.03); ctx.stroke(); ctx.lineWidth = Math.max(0.7, S * 0.022); ctx.beginPath(); ctx.moveTo(...P(-a, 0)); ctx.lineTo(...P(a, 0)); ctx.stroke(); }
+    else { const inA = S * 0.28, outA = S * 0.045, pts = [P(-inA, -half), P(inA, -half), P(outA, half), P(-outA, half)];
+      ctx.fillStyle = pal.floor; ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fill();
+      ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.beginPath(); ctx.moveTo(...pts[0]); ctx.lineTo(...pts[3]); ctx.moveTo(...pts[1]); ctx.lineTo(...pts[2]); ctx.stroke(); }
+    ctx.restore(); }
+  for (const w of map.openings || []) { const v = w.o === "v", [dx, dy] = DIRS[w.d];
+    opening(w.kind, v ? w.x * S : (w.x + 0.5) * S, v ? (w.y + 0.5) * S : w.y * S, v, v ? dx : dy, wallW); }
   // ---- collapsed walls: broken ends and fallen blocks, in the map's own wall style ----
   // stone walls drop stone blocks; outlined walls, outlined pieces; ink walls, solid shards
   const blockStyle = () => st.walls === "stone" || st.walls === "double" ? { fill: pal.wallFill, line: true } : { fill: pal.ink, line: false };
@@ -8483,6 +8562,9 @@ function renderMap(canvas, map, st, S) {
       ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.moveTo(S * 0.5, S * 0.98); ctx.lineTo(S * 0.36, S * 0.76); ctx.lineTo(S * 0.64, S * 0.76); ctx.closePath(); ctx.fill(); }
     else if (kind === "barred") { wall(true); doorBox(); ctx.lineWidth = Math.max(1.5, S * 0.07); ctx.beginPath(); ctx.moveTo(S * 0.11, S * 0.25); ctx.lineTo(S * 0.89, S * 0.25); ctx.stroke(); }
     else if (kind === "arch") wall(true);
+    else if (kind === "slit" || kind === "window") { wall(false); opening(kind, S * 0.5, S * 0.5, false, -1, Math.max(1.5, S * 0.14)); }
+    else if (kind === "tower") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.lineCap = "butt"; towerAt(S * 0.42, S * 0.58, S * 0.4);
+      ctx.fillStyle = pal.floor; ctx.fillRect(S * 0.42, 0, S, S * 0.58); ctx.beginPath(); ctx.moveTo(S * 0.42, 0); ctx.lineTo(S * 0.42, S * 0.58); ctx.lineTo(S, S * 0.58); ctx.stroke(); }
     else if (kind === "locked") { wall(true); doorBox(); ctx.beginPath(); ctx.moveTo(S * 0.5, S * 0.24); ctx.lineTo(S * 0.5, S * 0.76); ctx.lineWidth = Math.max(1, S * 0.07); ctx.stroke(); ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(S * 0.5, S * 0.5, S * 0.06, 0, Math.PI * 2); ctx.fill(); }
     else if (kind === "secret") { wall(false); ctx.font = `700 ${S * 0.5}px Alegreya, Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineWidth = S * 0.12; ctx.strokeStyle = pal.floor; ctx.lineJoin = "round"; ctx.strokeText("S", S * 0.5, S * 0.84); ctx.fillStyle = pal.ink; ctx.fillText("S", S * 0.5, S * 0.84); }
     else if (kind === "bars") { wall(true); ctx.fillStyle = pal.ink; for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.arc(S * i / 4, S * 0.5, S * 0.055, 0, Math.PI * 2); ctx.fill(); } }
@@ -8572,6 +8654,7 @@ function renderMap(canvas, map, st, S) {
       else if (t.startsWith("circle:")) keyFeature({ type: "circle", kind: t.slice(7), x: 0.5, y: 0.5, r: 0.4, n: t === "circle:nexus" ? 8 : 5, letter: "A" });
       else if (t === "ward") keyFeature({ type: t, x: 0.5, y: 0.5, o: "h" });
       else if (t === "vent") keyFeature({ type: t, x: 0.5, y: 0.5, s: 0.62 });
+      else if (t === "murderhole") keyFeature({ type: t, x: 0.5, y: 0.5, s: 0.5 });
       else if (t === "orrery" || t === "vortex") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.44, seed: 2 });
       else if (t === "scrying") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.4 });
       else if (t === "cage") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.76, h: 0.76, beast: true, seed: 1 });
