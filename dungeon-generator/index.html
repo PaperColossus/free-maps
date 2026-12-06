@@ -829,7 +829,22 @@ function buildGeometry(map) {
   // Room numbers are placed last (placeLabels), on clear floor: nothing placed before them needs to keep clear of them.
   for (const r of rooms) { r.pref = [r.lx, r.ly]; r.lx = r.ly = -1000; }
   const built = i => cells[i] === -1 && !(map.tunnels && map.tunnels[i]);
-  for (let y = 0; y < H; y++) { let x = 0; while (x < W) { if (built(y * W + x)) { const s0 = x; while (x < W && built(y * W + x)) x++; polys.push(orient([[s0, y], [x, y], [x, y + 1], [s0, y + 1]])); } else x++; } }
+  // a dwarven hold's passages turn on the diagonal: where a passage a square wide bends, the outer corner is cut back at
+  // 45 degrees and the inner one eased (a mitred bend), so long as nothing stands in either corner
+  const mitres = new Map();
+  if (THEME.mitreHalls) { const mr = RNG(map.seed + "|mitre"), at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
+    const exitAt = new Set(); for (const e of map.exits || []) for (const c of e.cells || []) exitAt.add(c);
+    const nicheAt = new Set((niches || []).map(n => n.x + "," + n.y));
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (!built(i) || exitAt.has(i) || (map.wet && map.wet[i])) continue;
+      const open = DIRS.map(([dx, dy]) => at(x + dx, y + dy) === -1); if (open.filter(Boolean).length !== 2 || open[0] === open[2]) continue;
+      if (DIRS.some(([dx, dy], d) => !open[d] && at(x + dx, y + dy) !== 0)) continue;
+      const sx = open[0] ? 1 : -1, sy = open[1] ? 1 : -1; if (at(x + sx, y + sy) !== 0 || nicheAt.has((x + sx) + "," + (y + sy)) || nicheAt.has((x - sx) + "," + y) || nicheAt.has(x + "," + (y - sy))) continue;
+      if (mr.chance(THEME.mitreHalls)) mitres.set(i, [sx, sy]); } }
+  map.mitres = [...mitres].map(([i, [sx, sy]]) => [i % W, Math.floor(i / W), sx, sy]);
+  for (const [x, y, sx, sy] of map.mitres) { const ox = sx > 0 ? x : x + 1, oy = sy > 0 ? y : y + 1, ix = sx > 0 ? x + 1 : x, iy = sy > 0 ? y + 1 : y, c = 0.6, e = 0.3;
+    polys.push(orient([[ox + sx * c, oy], [ix, oy], [ix, iy], [ox, iy], [ox, oy + sy * c]])); // the square less its outer corner
+    polys.push(orient([[ix - sx * 0.02, iy - sy * 0.02], [ix + sx * e, iy], [ix, iy + sy * e]])); } // a sliver into the inner corner
+  for (let y = 0; y < H; y++) { let x = 0; while (x < W) { if (built(y * W + x) && !mitres.has(y * W + x)) { const s0 = x; while (x < W && built(y * W + x) && !mitres.has(y * W + x)) x++; polys.push(orient([[s0, y], [x, y], [x, y + 1], [s0, y + 1]])); } else x++; } }
   if (map.tunnels) { // rough natural tunnels: one lumpy blob per square, overlapping its neighbours
     // Blobs at each square and halfway to each tunnel or cave neighbour, so
     // the tunnel reads as one worn passage of varying width, not beads.
@@ -930,7 +945,7 @@ const G = 260;
    ================================================================ */
 const odd = n => (n % 2 ? n : n + 1);
 // extra plan details a stamp room carries through to furnishing
-const PLAN_KEYS = ["cols", "altar", "daisEnd", "centre", "shelf", "chevet"];
+const PLAN_KEYS = ["cols", "altar", "daisEnd", "centre", "shelf", "chevet", "corridor"];
 // Rooms only ever entered from within their group: never a way through, never an extra entrance.
 const PRIVATE_ROLES = new Set(["vault", "closet", "cell", "sanctum", "ossuary", "alcove", "study", "officer", "armory", "guard", "shrine", "chapel", "warden", "court-room", "vestry", "reliquary", "tomb", "bedroom", "archive", "interrogation", "hot", "tower"]);
 // a room of odd width w centred on column 0 whose bottom row is `bottom`
@@ -1117,6 +1132,17 @@ const CLUSTERS = {
     if (ranges === "ring") { const fw = (Kw - 3) / 2; // guard rooms either side of the gate
       for (const side of [-1, 1]) add(Rm(side < 0 ? K.x : 2, -1, fw, 2, "guard", { far: side < 0 ? 2 : 0 }), 0); }
     return { rooms, links, entry: 0, variant: ranges };
+  } },
+  wing: { name: "Corridor", sym: true, own: true, gen(rng, sym) {
+    // a house's main corridor: a long passage through a wing, the private rooms opening off both sides, a room across its end
+    const W = 3, L = rng.int(9, 13), hall = Cn(W, 0, L, { role: "gallery", far: 3, cols: rng.pick(["none", "none", "pilasters"]), corridor: true });
+    const rooms = [hall], links = [], plan = [];
+    for (let y = hall.y; y + 3 <= 0;) { const h = Math.min(rng.int(3, 4), -y), rw = rng.int(3, 5); if (h < 3) break; plan.push([y, h, rw, rng.pick(["bedroom", "bedroom", "study", "chamber", "closet"])]); y += h; }
+    for (const side of [-1, 1]) for (const [y, h, rw0, role0] of plan) { const rw = sym ? rw0 : rng.int(3, 5), role = sym ? role0 : rng.pick(["bedroom", "bedroom", "study", "chamber", "closet"]);
+      if (!sym && rng.chance(0.15)) continue; // here and there a blank wall
+      rooms.push(Rm(side < 0 ? hall.x - rw : hall.x + W, y, rw, h, role, { far: side < 0 ? 2 : 0 })); links.push({ a: 0, b: rooms.length - 1, door: "door" }); }
+    const ew = odd(rng.int(5, 7)); rooms.push(Cn(ew, hall.y - 1, rng.int(3, 4), { role: rng.pick(["chamber", "study"]), far: 3 })); links.push({ a: 0, b: rooms.length - 1, door: "door" });
+    return { rooms, links, entry: 0, variant: `${L}/${plan.length}` };
   } },
   suite: { name: "Suite", sym: true, gen(rng, sym) {
     // private rooms: a chamber with a bedchamber, closets and a study, in one of several plans
@@ -1374,7 +1400,7 @@ const THEMES = {
       noun: ["King", "Queen", "Abbot", "Saint", "Warlord", "Priest-King", "Witch", "Pharaoh", "Matriarch"] },
     zoneNoun: ["Catacombs", "Galleries", "Crypts", "Passages"] },
   dwarven: { name: "Dwarven hold", armourHalls: true, armourGuards: 0.06, pilasters: 0.25,
-    shapes: { chamfer: 6, hex: 2, diamond: 1, bars: 1 }, rectBias: 0.75, sizeUp: [1, 2], shapeShare: 0.72, angleHalls: 0.92, runeDoors: true, vents: 0.35,
+    shapes: { chamfer: 6, hex: 2, diamond: 1, bars: 1 }, rectBias: 0.75, sizeUp: [1, 2], shapeShare: 0.72, angleHalls: 0.92, mitreHalls: 0.85, runeDoors: true, vents: 0.35,
     clusters: { keep: 4, gatehouse: 4, barracks: 3, library: 2, vault: 3, gallery: 2, hub: 1, bath: 1, courtyard: 1, basilica: 1 },
     doors: [["door", 0.5], ["arch", 0.28], ["locked", 0.1], ["bars", 0.08], ["secret", 0.04]],
     chasms: 1.6, bridge: "stone", columns: 0.85, elevationUp: true, guardians: 0.15,
@@ -1417,15 +1443,15 @@ THEMES.sewer = { pilasters: 0, name: "Sewer", tunnels: "sewer",
   names: { place: ["Sewers", "Cisterns", "Drains", "Culverts", "Undercity", "Sluices"], adj: ["Dripping", "Fetid", "Old", "Drowned", "Rat-Run", "Forgotten", "Lower"], noun: ["the Old Quarter", "the Kingsgate", "Mother Ratkin", "the Guild of Rakers", "the Grey Bell"] },
   zoneNoun: ["Drains", "Culverts", "Cisterns", "Tunnels"] };
 // A garrisoned fortress: barracks of bunks, a war room, training yards, gatehouses and a keep.
-THEMES.fortress = { name: "Fortress", outerWorks: "slit", frontDoor: "gate", armourHalls: true, armourGuards: 0.14, plants: 0.15, pilasters: 0.1, rectBias: 0.85, shapes: { chamfer: 3, hex: 1, roundrect: 1, bars: 1 }, bunks: 0.8, columns: 0.3,
+THEMES.fortress = { name: "Fortress", outerWorks: "slit", wallWalk: 0.75, frontDoor: "gate", armourHalls: true, armourGuards: 0.14, plants: 0.15, pilasters: 0.1, rectBias: 0.85, shapes: { chamfer: 3, hex: 1, roundrect: 1, bars: 1 }, bunks: 0.8, columns: 0.3,
   clusters: { barracks: 5, gatehouse: 5, keep: 4, courtyard: 2, cellblock: 2, vault: 1 },
   doors: [["door", 0.45], ["bars", 0.2], ["arch", 0.18], ["locked", 0.13], ["secret", 0.04]],
   purposes: ["warroom", "training", "armoury", "guardroom", "dormitory", "dining", "kitchen", "commander", "storeroom", "forge", "stable", "prison", "chapel", "training"], filler: ["storeroom", "dormitory", "armoury", "guardroom"],
   names: { place: ["Fortress", "Citadel", "Bastion", "Stronghold", "Garrison", "Redoubt", "Watchfort"], adj: ["Iron", "Grey", "Broken", "Watchful", "Northern", "Black", "Stormwatch", "Last", "Sundered"], noun: ["the Marches", "the Wolf Banner", "the King's Peace", "Lord Halvard", "the Seventh Legion", "the Border Wardens"] },
   zoneNoun: ["Ward", "Barracks", "Bailey", "Keep", "Bastion"] };
 // A manor house: parlours by the fire, a dining room and its sideboard, bedchambers, a library, the wine cellar, a picture gallery.
-THEMES.manor = { name: "Manor house", outerWorks: "window", armourHalls: true, armourGuards: 0.08, plants: 0.85, pilasters: 0.3, forceLayout: "shared", frontDoor: true, dryFloors: true, rectBias: 0.9, shapes: { roundrect: 1, chamfer: 1, apse: 1, ell: 1 }, bunks: 0.1, columns: 0.25, floodBoost: 0,
-  clusters: { suite: 5, courtyard: 2, library: 3, hub: 1 },
+THEMES.manor = { name: "Manor house", outerWorks: "window", backStair: true, armourHalls: true, armourGuards: 0.08, plants: 0.85, pilasters: 0.3, forceLayout: "shared", frontDoor: true, dryFloors: true, rectBias: 0.9, shapes: { roundrect: 1, chamfer: 1, apse: 1, ell: 1 }, bunks: 0.1, columns: 0.25, floodBoost: 0,
+  clusters: { suite: 5, wing: 4, courtyard: 2, library: 3, hub: 1 },
   doors: [["door", 0.68], ["arch", 0.15], ["locked", 0.09], ["secret", 0.08]],
   purposes: ["parlour", "dining", "kitchen", "library", "bedchamber", "portraits", "conservatory", "winecellar", "bedchamber", "study", "storeroom", "quarters", "parlour"], filler: ["quarters", "bedchamber", "storeroom", "parlour"],
   names: { place: ["Manor", "Hall", "House", "Estate", "Grange", "Court", "Lodge"], adj: ["Hollow", "Ashen", "Rosewood", "Crooked", "Gilded", "Silent", "Weeping", "Shuttered", "Ivied"], noun: ["Lady Merrow", "the Vane Family", "the Old Baron", "Lord Ashby", "the Widow Calder", "the Last Heir"] },
@@ -1849,7 +1875,7 @@ function generateLevel(o) {
 
   /* ---------- Planned groups: fit a stamp to a door and commit it ---------- */
   const clusterLog = [];
-  const CLUSTER_KEYS = Object.keys(CLUSTERS);
+  const CLUSTER_KEYS = Object.keys(CLUSTERS).filter(k => !CLUSTERS[k].own); // a theme's own plans only where its theme asks for them
   // Turn a stamp into world rooms/halls/doors entered at cell (ex,ey) moving in fd.
   function planCluster(st, ex, ey, fd, mirror) {
     const [fx, fy] = DIRS[fd], rx = -fy, ry = fx, sgn = mirror ? -1 : 1;
@@ -2697,6 +2723,7 @@ function generateLevel(o) {
   if (THEME.loculi || THEME.seals) addTombWorks(map, o.seed);
   if (THEME.veins) addVeins(map, o.seed);
   if (THEME.falls) addCavernWorks(map, o.seed);
+  if (THEME.backStair) addBackStair(map, o.seed);
   if (THEME.curtains) addCurtains(map, o.seed);
   addZones(map, o);
   addLights(map, o);
@@ -2891,7 +2918,10 @@ function addElevation(map, o, axC) {
         const dm = doorMids.find(([a, b]) => Math.abs(a - r.x) < 0.01 || Math.abs(a - r.x - r.w) < 0.01 || Math.abs(b - r.y) < 0.01 || Math.abs(b - r.y - r.h) < 0.01);
         if (!dm) return 3; const dx = dm[0] - cx, dy = dm[1] - cy; return (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 0 : 2) : (dy > 0 ? 1 : 3)) + 2 & 3; };
       const fl = r.far !== undefined ? r.far : farGuess();
-      if (r.role === "nave" && chance(0.5)) { const Wd = fl % 2 ? r.w : r.h; g = { sides: fl % 2 ? [0, 2] : [1, 3], d: Wd >= 7 && r.cols !== "rows4" ? 2 : 1, supports: false }; }
+      const outerSide = sd => { for (let k = 0; k < (sd % 2 ? r.w : r.h); k++) { const x = sd === 0 ? r.x + r.w : sd === 2 ? r.x - 1 : r.x + k, y = sd === 1 ? r.y + r.h : sd === 3 ? r.y - 1 : r.y + k; if (at(x, y) !== 0) return false; } return true; };
+      if (THEME.wallWalk && (r.role === "yard" || r.role === "court") && mn >= 5 && chance(THEME.wallWalk) && [0, 1, 2, 3].some(outerSide)) // a fortress yard: the wall walk along the curtain wall, over it
+        g = { sides: [0, 1, 2, 3].filter(outerSide), d: 1, supports: false, walk: true };
+      else if (r.role === "nave" && chance(0.5)) { const Wd = fl % 2 ? r.w : r.h; g = { sides: fl % 2 ? [0, 2] : [1, 3], d: Wd >= 7 && r.cols !== "rows4" ? 2 : 1, supports: false }; }
       else if (r.role === "great" && mn >= 6 && chance(0.3)) g = { sides: [(fl + 2) % 4], d: mn >= 8 ? 2 : 1, supports: true }; // a minstrels' gallery over the way in
       else if (r.role === "stacks" && mn >= 6 && chance(0.4)) { const e = (fl + 2) % 4, u = [0, 1, 2, 3].filter(s => s !== e); g = { sides: rng.chance(0.5) && sym(u) ? u : [0, 1, 2, 3], d: 1, supports: true }; }
       else if (r.role === "court" && r.centre === "cloister" && chance(0.35)) g = { sides: [0, 1, 2, 3], d: 1, supports: false };
@@ -2937,7 +2967,7 @@ function addElevation(map, o, axC) {
       }
       if (ok) {
         const an = anchorIn(r, inBand, r.x, r.y, r.x + r.w, r.y + r.h, edges);
-        add({ type: "gallery", x: cx, y: cy, bands, edges, sides: g.sides.slice(), depth: d, z: 15, h: "+15 ft", hx: an && an[0], hy: an && an[1] }, r);
+        add({ type: "gallery", x: cx, y: cy, bands, edges, sides: g.sides.slice(), depth: d, z: 15, h: g.walk ? "+20 ft" : "+15 ft", hx: an && an[0], hy: an && an[1], walk: g.walk || undefined }, r);
         for (const f of flights) add({ ...f, room: r.id }, r);
         if (g.supports) for (const [x0, y0, x1, y1] of edges) { // columns hold the gallery up, every two squares and at its corners
           const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L;
@@ -3887,6 +3917,32 @@ function addCavernWorks(map, seed) {
   const want = spots.length && rng.chance(0.7) ? rng.int(1, 2) : 0, made = [];
   for (const [x, y, h] of rng.shuffle(spots)) { if (made.length >= want) break; if (made.some(([a, b]) => Math.hypot(a - x, b - y) < 8)) continue;
     made.push([x, y]); F.push({ type: "squeeze", x: x + 0.5, y: y + 0.5, o: h ? "h" : "v", s: rng.f() }); }
+}
+/* A manor's back stair: the servants' way to the floor above, a narrow flight of two squares running up along a wall
+   into a corner of the kitchen or another service room (any plain room, failing that), clear of doors and furniture.
+   It leads nowhere on this map, so it is drawn as a flight within the level and keyed apart from the ways off it. */
+function addBackStair(map, seed) {
+  const { W, H, cells, rooms } = map, rng = RNG(seed + "|backstair"), at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
+  const doorKeys = new Set(map.doors.map(d => d.o + d.x + "," + d.y)), edgeKey = (x, y, d) => { const [dx, dy] = DIRS[d]; return dx ? "v" + (dx > 0 ? x + 1 : x) + "," + y : "h" + x + "," + (dy > 0 ? y + 1 : y); };
+  const doorPts = map.doors.map(d => d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]);
+  const clear = (x, y) => !map.features.some(f => { if (f.x === undefined) return false; if (f.pts) return f.pts.some(([a, b]) => Math.abs(a - x) < 0.6 && Math.abs(b - y) < 0.6);
+      const fx = f.type === "stairs" || f.type === "steps" ? f.x + 0.5 : f.x, fy = f.type === "stairs" || f.type === "steps" ? f.y + 0.5 : f.y, hw = (f.w || 0.6) / 2 + 0.45, hh = (f.h || 0.6) / 2 + 0.45;
+      return f.type !== "rug" && f.type !== "carpet" && Math.abs(fx - x) < Math.max(hw, (f.r || 0) + 0.45) && Math.abs(fy - y) < Math.max(hh, (f.r || 0) + 0.45); })
+    && !doorPts.some(([a, b]) => Math.hypot(a - x, b - y) < 1.4) && !(map.wetAt && map.wetAt(x, y))
+    && !(map.openings || []).some(op => Math.hypot((op.o === "v" ? op.x : op.x + 0.5) - x, (op.o === "v" ? op.y + 0.5 : op.y) - y) < 1.2); // nor up against a window
+  const rank = r => ({ kitchen: 0, scullery: 0, pantry: 1, storeroom: 1, winecellar: 2, quarters: 2, closet: 3 })[r.purpose] ?? (r.role || r.purpose !== "empty" ? 9 : 5);
+  const pool = rooms.filter(r => r.shape.type === "rect" && !r.role && Math.min(r.w, r.h) >= 3 && r.w * r.h >= 12 && rank(r) < 9).sort((a, b) => rank(a) - rank(b) || rng.f() - 0.5);
+  for (const r of pool) {
+    const opts = [];
+    for (const [cx, cy] of [[r.x, r.y], [r.x + r.w - 1, r.y], [r.x, r.y + r.h - 1], [r.x + r.w - 1, r.y + r.h - 1]]) for (let d = 0; d < 4; d++) {
+      const [dx, dy] = DIRS[d], wall = [0, 1, 2, 3].find(w => { const [wx, wy] = DIRS[w]; return w % 2 !== d % 2 && at(cx + wx, cy + wy) !== r.id; }), corner = (d + 2) % 4;
+      if (wall === undefined || at(cx + DIRS[corner][0], cy + DIRS[corner][1]) === r.id) continue; // the top square sits in the corner, the flight running out along the wall
+      const sq = [[cx, cy], [cx + dx, cy + dy]];
+      if (sq.some(([x, y]) => at(x, y) !== r.id || doorKeys.has(edgeKey(x, y, wall)) || !clear(x + 0.5, y + 0.5))) continue;
+      if (doorKeys.has(edgeKey(cx, cy, corner))) continue;
+      opts.push({ type: "flight", x: cx + 0.5, y: cy + 0.5, d, len: 2, back: true, room: r.id }); }
+    if (opts.length) { map.features.push(rng.pick(opts)); return; }
+  }
 }
 /* Dripstone curtains in natural caverns: a fold of flowstone hanging from the roof to the floor, running in from a cave's
    wall a square or so, one to three to a map. Never where it would narrow the way past it to less than a square and a
@@ -6453,13 +6509,15 @@ function legendFor(map, st) {
   if (map.features.some(f => f.type === "stairs" && f.down && !f.spiral)) add("down", "Stairs down");
   if (map.features.some(f => f.type === "stairs" && !f.down && f.spiral)) add("spiralup", "Spiral stair up");
   if (map.features.some(f => f.type === "stairs" && f.down && f.spiral)) add("spiraldown", "Spiral stair down");
-  if (has("steps") || has("flight") || map.features.some(f => f.type === "ledge" && (!f.way || f.way === "steps"))) add("steps", "Steps");
+  if (has("steps") || map.features.some(f => f.type === "flight" && !f.back) || map.features.some(f => f.type === "ledge" && (!f.way || f.way === "steps"))) add("steps", "Steps");
+  if (map.features.some(f => f.type === "flight" && f.back)) add("backstair", "Servants' stair, up to the floor above");
   if (map.features.some(f => f.type === "ledge" && f.way === "ramp")) add("naturalramp", "Natural slope between levels");
   if (map.features.some(f => f.type === "ledge" && f.way === "scree")) add("scree", "Scree slope (loose rock)");
   if (map.features.some(f => f.type === "ledge" && f.way === "ladder")) add("cliffladder", "Ladder up a cliff");
   if (has("ramp")) add("ramp", "Slope");
   if (map.features.some(f => f.type === "ledge" || (f.type === "dais"))) add("rise", "Rise (ticks on the low side)");
-  if (has("gallery") || has("catwalk")) add("over", "Gallery above");
+  if (map.features.some(f => (f.type === "gallery" && !f.walk) || f.type === "catwalk")) add("over", "Gallery above");
+  if (map.features.some(f => f.type === "gallery" && f.walk)) add("over", "Wall walk above, along the curtain wall");
   if (map.features.some(f => f.type === "pit" && !f.ladder)) add("pit", "Pit");
   if (map.features.some(f => f.type === "pit" && f.ladder)) add("ladderway", "Ladderway down");
   if (map.features.some(f => f.type === "chimney" && !f.entrance)) add("chimney", "Shaft up");
@@ -9016,6 +9074,7 @@ function renderMap(canvas, map, st, S) {
     else if (kind === "arch") wall(true);
     else if (kind.startsWith("trail:")) drawTrail({ kind: kind.slice(6), pts: kind === "trail:procession" ? [[-0.1, 0.5], [1.1, 0.5]] : [[0.02, 0.62], [0.35, 0.45], [0.65, 0.55], [0.98, 0.38]], dots: [[0.3, 0.35, 0.03], [0.6, 0.7, 0.025], [0.8, 0.4, 0.03]] });
     else if (kind === "slit" || kind === "window" || kind === "loculus") { wall(false); opening(kind, S * 0.5, kind === "loculus" ? S * 0.62 : S * 0.5, false, -1, Math.max(1.5, S * 0.14)); }
+    else if (kind === "backstair") keyFeature && keyFeature({ type: "flight", x: 0.5, y: 0.5, d: 0, len: 1, back: true });
     else if (kind === "falls") { ctx.fillStyle = pal.water; ctx.fillRect(0, S * 0.2, S, S * 0.6); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.moveTo(0, S * 0.2); ctx.lineTo(S, S * 0.2); ctx.moveTo(0, S * 0.8); ctx.lineTo(S, S * 0.8); ctx.stroke();
       keyFeature && keyFeature({ type: "ledge", key: true, x: 0.4, y: 0.5, pts: [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].map(y => [0.35, y]), low: -1, gap: [0, 0], way: "ladder", falls: [1, 5] }); }
     else if (kind === "ropebridge") { ctx.fillStyle = pal.chasm; ctx.fillRect(0, S * 0.2, S, S * 0.6); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.022); ctx.fillStyle = pal.floorAlt; // planks across the chasm, hand ropes, posts
