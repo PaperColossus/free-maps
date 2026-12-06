@@ -380,7 +380,7 @@ Each theme is a profile over the existing generator: room shape mix, arrangement
 
 - **Profile options added**: `layout` (a "shared walls" layout becomes halls, so there are tunnels), `hallShape`, `hallLonger`, `pits` and `chimneys` (more shafts), `floodBoost`, `tunnels` (how the tunnels are dressed), and `map.theme` for the renderer.
 - **Mine**: cut from the living rock, not built: every chamber is a cave drawn in a few flat, uneven faces (pick-cut, not water-worn like the caverns), joined by rough drifts in the same faceted style, and the first chamber is rock too (cave themes now start in a cave); Ruin at least 35%; four times the shafts, each with a windlass over it. Every tunnel carries rails (sleepers and two rails, crossing at junctions) and timber props every few squares on straight runs (a post at each wall, the cap beam drawn dashed overhead); ore carts stand on the tracks. Purposes: foreman's office (desk, strongbox, shelves, lantern), bunkhouse, mess and kitchen, tool store (racks, a workbench, crates), powder store (rows of kegs), sorting floor (picking benches, ore carts, spoil heaps), smithy, mule stalls, payroll treasury.
-- **Sewer**: mostly rectangular chambers on straight tunnels, no planned groups, flooded cisterns three times as likely, five times the shafts drawn as manholes with ladders up to the street. Every tunnel has a water channel down its middle with walkways either side; grates where channels meet; sluice gates across some straight runs. Purposes: junction chambers (a great floor grate, sometimes a ladder up), maintenance rooms (tool racks, workbench, crates, lantern), smugglers' holes (crates and kegs, a counting table, a lantern; deep), stores.
+- **Sewer** (since reworked: see "Sewers: one run of water" below): mostly rectangular chambers on straight tunnels, no planned groups, flooded cisterns three times as likely, five times the shafts drawn as manholes with ladders up to the street. Every tunnel has a water channel down its middle with walkways either side; grates where channels meet; sluice gates across some straight runs. Purposes: junction chambers (a great floor grate, sometimes a ladder up), maintenance rooms (tool racks, workbench, crates, lantern), smugglers' holes (crates and kegs, a counting table, a lantern; deep), stores.
 - **New symbols**: ore cart, spoil heap, grate, windlass, manhole; rails and props, channels and sluice gates (in the key when the theme is on).
 - **Rooms keep their ways in clear**: furnishing now protects every way into a room, including where caves and tunnels open into it and where a doorway's own square is cut by a cave's curving wall. `check-furniture.js` cycles all eight themes and counts only routes that furniture itself breaks (a river may part a room).
 - **Natural walls in the stone style**: where a wall borders a cave or a natural tunnel it is the living rock, not laid stone: one rough pale band with the odd crack, no joints and no corner blocks (cusps between lobes are filled right out). Built walls next to them keep their blocks.
@@ -728,3 +728,34 @@ not), now and then an ore heap glinting with metal, and crates and barrels of st
 (a usable square beside one that isn't). Along the drifts, by the wall and off the rails and props: a bucket, a pick or
 shovel, a few rocks. Nothing stands on the track or in a doorway's lane.
 
+
+## Sewers: one run of water, rooms off to the side
+
+Fantasy sewer maps (2-Minute Tabletop's sewer sets, the Roll20 and Dungeonscrawl sewer battle maps, the ProFantasy
+forum's sewer threads) agree on a shape: the main lines are long, narrow tunnels following the streets above, water
+running down a channel with a walkway either side, the channels meeting in junction chambers; the interesting places
+are off to the side and dry, a cellar broken into, a smugglers' store, a thieves' den, a cult's shrine, reached by a
+side passage or a hidden door. Pipes come in through the walls, grates take water down, planks cross the channel.
+
+- **Layout**: tunnels four squares longer, rooms a size smaller, always rooms joined by halls (a "mixed" or "shared"
+  layout becomes halls), extra links at least 45%, so the tunnels form loops.
+- **One network of water** (`addRails(map, true)`, the mine's track network laid in water). Every tunnel and every room
+  between two wet tunnels carries it; side branches are peeled off from their far ends in (a room with one way in, and
+  any passage or room whose only other way leads to side rooms), so a whole hidden complex hanging off one tunnel stays
+  dry. A plan with almost no loops would be peeled bare, so there only end rooms and the passages to them are dry. The
+  water passes any door type: a door, locked or secret door, or one-way door it runs through becomes an archway or a
+  grating; a door into a dry side room is made secret three times in ten. It never runs over a bridge.
+- **Flow**: counted down to an outfall (an exit off the map) or, without one, to a drain at the dead end farthest from
+  the way in. Chevrons in the water point downstream on straight runs.
+- **Ends**: a channel that stops at a wall comes in from a pipe in it (water rings below the mouth); one that stops in
+  open floor, and the lowest point, drains down a round grate.
+- **Dressing the water**: a square grate where channels meet, sluice gates across some tunnel runs, small pipes in the
+  tunnel walls trickling into the channel, planks across it in each junction chamber (on a straight run, away from the
+  doors and the number). Room numbers keep off the water; furniture keeps off the channel squares.
+- **Rooms**: plain rooms the water runs through are junctions (a pipe run along a wall with a valve wheel, sometimes a
+  ladder up; a dry junction keeps its great floor grate). Dry rooms: thieves' den (bedrolls, table and stools, chests,
+  a weapon rack, a brazier), hidden shrine (altar between candles, a circle on the floor, bones, a bench), cellar
+  (barrels, a wine rack or shelves, crates, the ladder up to the house above), rat nest (refuse heaps, nests, bones),
+  smugglers' hole, maintenance room (its pipes and valves), store.
+- **New symbols**: pipe with valve wheel, refuse heap, inflow pipe, round drain, planks; key entries for each.
+- `check-sewers.js` checks the network on 50 sewers: one piece every time, about 42% of rooms dry.
