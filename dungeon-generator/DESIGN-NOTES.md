@@ -766,8 +766,12 @@ side passage or a hidden door. Pipes come in through the walls, grates take wate
   one-square tunnel, half in a two-square, nearly three quarters in a three-square), tapering between.
 - **Cisterns**: a big junction room (five squares or more on its short side) is a cistern six times in ten: a
   rectangular basin, or a round one in a round room, with a walkway one square wide all round it, an outer kerb line,
-  and, on a side with no channel, a small platform with a ladder down into the water. Its room is labelled a cistern
-  (pipe runs, a ladder up, a lantern); no planks cross it.
+  and, on a side with no channel, a small platform with a ladder down into the water. The water in its room is laid
+  again once the basin is chosen: every channel that reaches the room runs straight across the walkway into the basin
+  (one turn at most, from a doorway at a corner), and the channels join under the water, so the cistern is fed by the
+  tunnels and feeds the ones leaving it; none runs along the walkway past it. Seven times in ten a pipe through a bare
+  wall pours straight into the basin as well. Its room is labelled a cistern (pipe runs, a ladder up, a lantern); no
+  planks cross it. The flow is counted after this, so it runs through the basins.
 - **Settling pools**: in a smaller junction room, four times in ten, the channel widens into a round pool on the
   square nearest the room's middle that has floor all round. Furniture, numbers and raised floors keep off the pool
   and the squares round it.
@@ -777,4 +781,5 @@ side passage or a hidden door. Pipes come in through the walls, grates take wate
   with a shadow under them, as wide as the channel it feeds. Small trickle pipes are drawn after the walls too.
 - `check-sewers.js` checks the network on 50 sewers: one piece every time, about 42% of rooms dry. It also checks that
   nothing blocking or stairs stand in a cistern or pool, that a cistern keeps its walkway all round, that no pool's
-  water reaches a door, and that each cistern room is labelled one.
+  water reaches a door, that each cistern room is labelled one, that every channel reaching a cistern's room runs into
+  the basin and none along its walkway, and that every settling pool lies on the channel.

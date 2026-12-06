@@ -4129,6 +4129,58 @@ function addRails(map, water = false) {
   const railRooms = new Set(); for (let i = 0; i < N; i++) if (dirs[i] && cells[i] > 0) railRooms.add(cells[i]);
   map.rails = { dirs, ends, rooms: railRooms };
   if (!water) return;
+  // Cisterns and settling pools. A big junction chamber (five squares and more each way) may be a cistern: a basin of
+  // water filling it, a walkway a square wide round it, the channel running in and out across the walkway, a stone
+  // platform jutting into the basin with a ladder down. A smaller one may have a round settling pool where the channel
+  // runs through its middle. map.rails.pools lists them; map.rails.pool marks the squares they cover.
+  const prng = RNG((map.seed || "") + "|cisterns"), pools = [], pool = new Uint8Array(N);
+  const exitsAt = new Set((map.exits || []).flatMap(e => e.cells || []));
+  const nbr = (i, d) => i + DIRS[d][1] * W + DIRS[d][0];
+  // The water in a cistern's room runs straight in from each way in and across the basin: every channel that reaches
+  // the room feeds the basin (none runs along the walkway past it). step(i) is the way from square i towards the basin,
+  // inB(i) whether i is under its water, ci its middle square. Returns the room's new channel squares, or null.
+  const reroute = (id, step, inB, ci) => { const nd = new Map(), ports = [];
+    for (let i = 0; i < N; i++) if (cells[i] === id) { let v = dirs[i] & 16; for (let d = 0; d < 4; d++) if ((dirs[i] & (1 << d)) && cells[nbr(i, d)] !== id) v |= 1 << d; nd.set(i, v); if (v) ports.push(i); }
+    if (!ports.length) return null;
+    const link = (a, d) => { const b = nbr(a, d); nd.set(a, nd.get(a) | (1 << d)); nd.set(b, nd.get(b) | (1 << ((d + 2) % 4))); };
+    for (const p of ports) { let i = p, n = 0;
+      while (!inB(i)) { const d = step(i), k = nbr(i, d); if (cells[k] !== id || ++n > 30) return null; link(i, d); i = k; } // in to the water's edge
+      while (i !== ci) { const x = i % W, y = (i - x) / W, gx = ci % W, gy = (ci - gx) / W, d = x !== gx ? (gx > x ? 0 : 2) : (gy > y ? 1 : 3), k = nbr(i, d); // under the water to its middle
+        if (!pool[k] || ++n > 60) return null; link(i, d); i = k; } }
+    return nd; };
+  const apply = (id, nd) => { for (const [i, v] of nd) dirs[i] = v; for (let k = ends.length - 1; k >= 0; k--) if (cells[ends[k]] === id) ends.splice(k, 1); };
+  const mark = q => { if (q.kind === "pool") { const i = Math.floor(q.cy) * W + Math.floor(q.cx); pool[i] = 1; for (const [a, b] of DIRS) pool[i + b * W + a] = 1; }
+    else if (q.round) { for (let y = Math.floor(q.cy - q.r - 1); y <= q.cy + q.r + 1; y++) for (let x = Math.floor(q.cx - q.r - 1); x <= q.cx + q.r + 1; x++) if (Math.hypot(x + 0.5 - q.cx, y + 0.5 - q.cy) < q.r + 0.3 && cells[y * W + x] === q.room) pool[y * W + x] = 1; }
+    else for (let y = q.y0; y < q.y1; y++) for (let x = q.x0; x < q.x1; x++) pool[y * W + x] = 1; };
+  for (const id of [...railRooms].sort((a, b) => a - b)) { const r = byId.get(id); if (!r || r.role || r.shape.pool || r.shape.hole || (map.voids || []).some(v => v.room === id)) continue;
+    const m = Math.min(r.w, r.h), cxr = r.x + r.w / 2, cyr = r.y + r.h / 2, inner = (px, py) => inRoom(r, px, py) && cells[Math.floor(py) * W + Math.floor(px)] === id;
+    if (m >= 5 && prng.chance(0.6)) {
+      if (r.shape.type === "circle") { const R = m / 2 - 1.15; if (R < 1.2) continue; const P = { room: id, kind: "cistern", round: true, cx: cxr, cy: cyr, r: R }; pools.push(P);
+        for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (Math.hypot(x + 0.5 - cxr, y + 0.5 - cyr) < R + 0.3) pool[y * W + x] = 1;
+        const ci = Math.floor(cyr) * W + Math.floor(cxr), inB = i => Math.hypot(i % W + 0.5 - cxr, Math.floor(i / W) + 0.5 - cyr) < R;
+        const nd = reroute(id, i => { const ex = cxr - (i % W + 0.5), ey = cyr - (Math.floor(i / W) + 0.5); return Math.abs(ex) >= Math.abs(ey) ? (ex > 0 ? 0 : 2) : (ey > 0 ? 1 : 3); }, inB, ci);
+        if (!nd) { pools.pop(); pool.fill(0); for (const q of pools) mark(q); continue; } apply(id, nd); continue; }
+      const x0 = r.x + 1, y0 = r.y + 1, x1 = r.x + r.w - 1, y1 = r.y + r.h - 1, rim = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [(x0 + x1) / 2, y0], [(x0 + x1) / 2, y1], [x0, (y0 + y1) / 2], [x1, (y0 + y1) / 2]];
+      if (!rim.every(([a, b]) => inner(a + Math.sign(a - cxr) * 0.9, b + Math.sign(b - cyr) * 0.9))) continue; // a walkway all round
+      const P = { room: id, kind: "cistern", x0, y0, x1, y1 }; pools.push(P); mark(P);
+      const ci = Math.floor((y0 + y1 - 1) / 2) * W + Math.floor((x0 + x1 - 1) / 2), inB = i => { const x = i % W, y = (i - x) / W; return x >= x0 && x < x1 && y >= y0 && y < y1; };
+      const nd = reroute(id, i => { const x = i % W, y = (i - x) / W, gx = ci % W, gy = (ci - gx) / W; return x >= x0 && x < x1 ? (gy > y ? 1 : 3) : y >= y0 && y < y1 ? (gx > x ? 0 : 2) : (gx > x ? 0 : 2); }, inB, ci);
+      if (!nd) { pools.pop(); pool.fill(0); for (const q of pools) mark(q); continue; } apply(id, nd);
+      const sidesP = prng.shuffle([[Math.floor((x0 + x1) / 2), y0, 1], [Math.floor((x0 + x1) / 2), y1 - 1, 3], [x0, Math.floor((y0 + y1) / 2), 0], [x1 - 1, Math.floor((y0 + y1) / 2), 2]]); // a platform from the walkway, facing in
+      for (const [px, py, d] of sidesP) { const [dx, dy] = DIRS[d], back = (py - dy) * W + px - dx; if (dirs[back] || (x1 - x0) < 3 || (y1 - y0) < 3) continue; P.platform = { x: px, y: py, d }; break; } // the channel under the water doesn't matter
+      if (prng.chance(0.7)) { const feeds = []; // a pipe through a bare wall pouring straight into the basin
+        for (let i = 0; i < N; i++) { if (cells[i] !== id || inB(i) || dirs[i]) continue; const x = i % W, y = (i - x) / W;
+          for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d], k = nbr(i, d), out = nbr(i, (d + 2) % 4); if (!inB(k) || cells[out] !== 0 || door.has(edgeKey(x, y, (d + 2) % 4))) continue;
+            if (P.platform && P.platform.x === x + dx && P.platform.y === y + dy) continue; if ([(d + 1) % 4, (d + 3) % 4].some(e => dirs[nbr(i, e)])) continue; feeds.push([i, d]); } }
+        if (feeds.length) { const [i, d] = prng.pick(feeds); dirs[i] |= 1 << d; dirs[nbr(i, d)] |= 1 << ((d + 2) % 4); ends.push(i); P.feed = i;
+          for (let j = nbr(i, d); j !== ci;) { const x = j % W, y = (j - x) / W, gx = ci % W, gy = (ci - gx) / W, e = x !== gx ? (gx > x ? 0 : 2) : (gy > y ? 1 : 3), k = nbr(j, e); // on under the water to the channel crossing it
+            dirs[j] |= 1 << e; dirs[k] |= 1 << ((e + 2) % 4); j = k; } } }
+      continue; }
+    if (m >= 3 && r.w * r.h >= 12 && prng.chance(0.4)) { // a settling pool where the channel runs through the middle of the room
+      let best = null; for (let i = 0; i < N; i++) { if (cells[i] !== id || !dirs[i]) continue; const x = i % W, y = (i - x) / W, px = x + 0.5, py = y + 0.5;
+        if (![[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].every(([a, b]) => inner(px + a * 1.0, py + b * 1.0))) continue;
+        if ([0, 1, 2, 3].some(e => door.has(edgeKey(x, y, e)))) continue; const dd = Math.hypot(px - cxr, py - cyr); if (!best || dd < best[0]) best = [dd, i, px, py]; }
+      if (best) { const [, i, px, py] = best; pools.push({ room: id, kind: "pool", round: true, cx: px, cy: py, r: 0.72 }); pool[i] = 1; for (const [a, b] of DIRS) pool[i + b * W + a] = 1; } } }
   // the flow: downstream to an outfall (an exit), or in a network with none, to a drain at its lowest end (the dead end
   // farthest from the way in, else the square farthest from it)
   const flow = new Int32Array(N).fill(-1), sinks = [], er = byId.get(map.entryRoom) || rooms[0], ex0 = er ? er.x + er.w / 2 : 0, ey0 = er ? er.y + er.h / 2 : 0;
@@ -4139,28 +4191,6 @@ function addRails(map, water = false) {
     const comp = new Set([left[0]]), q = [left[0]]; while (q.length) { const i = q.pop(); for (const k of nbrs(i)) if (!comp.has(k)) { comp.add(k); q.push(k); } }
     const far = i => Math.hypot(i % W + 0.5 - ex0, Math.floor(i / W) + 0.5 - ey0), endsIn = ends.filter(i => comp.has(i));
     const sink = (endsIn.length ? endsIn : [...comp]).reduce((a, b) => far(b) > far(a) ? b : a); sinks.push(sink); spread([sink]); }
-  // Cisterns and settling pools. A big junction chamber (five squares and more each way) may be a cistern: a basin of
-  // water filling it, a walkway a square wide round it, the channel running in and out across the walkway, a stone
-  // platform jutting into the basin with a ladder down. A smaller one may have a round settling pool where the channel
-  // runs through its middle. map.rails.pools lists them; map.rails.pool marks the squares they cover.
-  const prng = RNG((map.seed || "") + "|cisterns"), pools = [], pool = new Uint8Array(N);
-  const exitsAt = new Set((map.exits || []).flatMap(e => e.cells || []));
-  for (const id of [...railRooms].sort((a, b) => a - b)) { const r = byId.get(id); if (!r || r.role || r.shape.pool || r.shape.hole || (map.voids || []).some(v => v.room === id)) continue;
-    const m = Math.min(r.w, r.h), cxr = r.x + r.w / 2, cyr = r.y + r.h / 2, inner = (px, py) => inRoom(r, px, py) && cells[Math.floor(py) * W + Math.floor(px)] === id;
-    if (m >= 5 && prng.chance(0.6)) {
-      if (r.shape.type === "circle") { const R = m / 2 - 1.15; if (R < 1.2) continue; const P = { room: id, kind: "cistern", round: true, cx: cxr, cy: cyr, r: R }; pools.push(P);
-        for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (Math.hypot(x + 0.5 - cxr, y + 0.5 - cyr) < R + 0.3) pool[y * W + x] = 1; continue; }
-      const x0 = r.x + 1, y0 = r.y + 1, x1 = r.x + r.w - 1, y1 = r.y + r.h - 1, rim = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [(x0 + x1) / 2, y0], [(x0 + x1) / 2, y1], [x0, (y0 + y1) / 2], [x1, (y0 + y1) / 2]];
-      if (!rim.every(([a, b]) => inner(a + Math.sign(a - cxr) * 0.9, b + Math.sign(b - cyr) * 0.9))) continue; // a walkway all round
-      const P = { room: id, kind: "cistern", x0, y0, x1, y1 }; pools.push(P); for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) pool[y * W + x] = 1;
-      const sidesP = prng.shuffle([[Math.floor((x0 + x1) / 2), y0, 1], [Math.floor((x0 + x1) / 2), y1 - 1, 3], [x0, Math.floor((y0 + y1) / 2), 0], [x1 - 1, Math.floor((y0 + y1) / 2), 2]]); // a platform from the walkway, facing in
-      for (const [px, py, d] of sidesP) { const [dx, dy] = DIRS[d], k = py * W + px, back = (py - dy) * W + px - dx; if (dirs[k] || dirs[back] || (x1 - x0) < 3 || (y1 - y0) < 3) continue; P.platform = { x: px, y: py, d }; break; }
-      continue; }
-    if (m >= 3 && r.w * r.h >= 12 && prng.chance(0.4)) { // a settling pool where the channel runs through the middle of the room
-      let best = null; for (let i = 0; i < N; i++) { if (cells[i] !== id || !dirs[i]) continue; const x = i % W, y = (i - x) / W, px = x + 0.5, py = y + 0.5;
-        if (![[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].every(([a, b]) => inner(px + a * 1.0, py + b * 1.0))) continue;
-        if ([0, 1, 2, 3].some(e => door.has(edgeKey(x, y, e)))) continue; const dd = Math.hypot(px - cxr, py - cyr); if (!best || dd < best[0]) best = [dd, i, px, py]; }
-      if (best) { const [, i, px, py] = best; pools.push({ room: id, kind: "pool", round: true, cx: px, cy: py, r: 0.72 }); pool[i] = 1; for (const [a, b] of DIRS) pool[i + b * W + a] = 1; } } }
   // planks across the channel in the junction rooms, on a straight run, away from the doors and the number, off a pool
   const bridges = [];
   for (const id of railRooms) { const r = byId.get(id); if (!r || pools.some(q => q.room === id && q.kind === "cistern")) continue; const opts = [];
