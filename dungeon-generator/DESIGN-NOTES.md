@@ -777,9 +777,15 @@ side passage or a hidden door. Pipes come in through the walls, grates take wate
   and the squares round it.
 - **Timber decks**: on straight channel in a tunnel three squares wide, a broad deck on posts over the water, eight
   squares or more from the next.
+- **Gratings between walkways**: a room or a wide stretch of tunnel with walkways is often joined to the next by a
+  square or two of tunnel too narrow for one, where the channel filled the passage and the way on went through the
+  water. There the channel now runs under an iron grating (dark water, bars, a frame), so a party walks from walkway
+  to walkway. Only those joints are covered: a long narrow tunnel keeps its open channel and the ledges beside it, the
+  tight runs the sewer is built round. A T-junction square that is such a joint is covered instead of its small grate.
 - **Pipes stand out**: an inflow pipe is drawn after the walls, so its dark iron barrel and rim sit over the wall line
   with a shadow under them, as wide as the channel it feeds. Small trickle pipes are drawn after the walls too.
 - `check-sewers.js` checks the network on 50 sewers: one piece every time, about 42% of rooms dry. It also checks that
   nothing blocking or stairs stand in a cistern or pool, that a cistern keeps its walkway all round, that no pool's
   water reaches a door, that each cistern room is labelled one, that every channel reaching a cistern's room runs into
-  the basin and none along its walkway, and that every settling pool lies on the channel.
+  the basin and none along its walkway, that every settling pool lies on the channel,
+  and that no single narrow square between two walkways is left open.
