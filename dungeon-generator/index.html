@@ -4211,10 +4211,12 @@ function addRails(map, water = false) {
   const covered = new Uint8Array(N), hallSq = k => k >= 0 && k < N && cells[k] === -1;
   const narrowAt = c => hallSq(c) && dirs[c] && !(dirs[c] & 16) && !exitsAt.has(c) && [0, 1, 2, 3].every(d => (dirs[c] & (1 << d)) || !hallSq(nbr(c, d)));
   for (let c = 0; c < N; c++) { if (!narrowAt(c)) continue;
-    for (const [a, b] of [[0, 2], [1, 3]]) { if (!(dirs[c] & (1 << a)) || !(dirs[c] & (1 << b))) continue; const run = [c]; let ok = true;
+    for (const [a, b] of [[0, 2], [1, 3]]) { if (!(dirs[c] & (1 << a)) || !(dirs[c] & (1 << b))) continue; const run = [c], landing = []; let ok = true;
       for (const d of [a, b]) { for (let k = c; ok;) { if (!(dirs[k] & (1 << d))) { ok = false; break; } const n = nbr(k, d); // along the line, to walkway at both ends
-          if (narrowAt(n)) { if (run.length >= 2) ok = false; else { run.push(n); k = n; } continue; } if (!(cells[n] > 0 || cells[n] === -1)) ok = false; break; } }
-      if (ok) for (const k of run) covered[k] = 1; } }
+          if (narrowAt(n)) { if (run.length >= 2) ok = false; else { run.push(n); k = n; } continue; } if (!(cells[n] > 0 || cells[n] === -1)) ok = false; else landing.push(n); break; } }
+      if (!ok) continue; for (const k of run) covered[k] = 1;
+      for (const k of landing) if (!pool[k] && !bridges.includes(k) && !decks.includes(k)) covered[k] = 1; } } // on one square into the room or the wide tunnel, so its sides meet the walkways there
+  for (const q of pools) if (q.kind === "cistern") for (let i = 0; i < N; i++) if (cells[i] === q.room && dirs[i] && !pool[i]) covered[i] = 1; // the walk round a cistern isn't cut where the channels cross it
   const covers = []; for (let i = 0; i < N; i++) if (covered[i]) covers.push(i);
   Object.assign(map.rails, { water: true, flow, sinks, bridges, pools, pool, decks, covers });
 }
@@ -7546,10 +7548,10 @@ function renderMap(canvas, map, st, S) {
         const straight = i => { const b = RD[i] & 15; return b === 5 || b === 10; };
         for (const i of coveredSq) { const b = RD[i] & 15, x = i % W, y = (i - x) / W, ew = b === 5, sq = !straight(i); // an iron grating over the channel: the water dark beneath, the bars across, a frame
           const a = sq ? 0.8 : 1.0, c = sq ? 0.8 : Math.min(0.86, cw[i] + 0.24), gw = ew ? a : c, gh = ew ? c : a, gx = x + 0.5 - gw / 2, gy = y + 0.5 - gh / 2;
-          ctx.fillStyle = mixHex(pal.water, pal.ink, 0.45); ctx.fillRect(gx * S, gy * S, gw * S, gh * S);
-          ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.beginPath(); const along = ew ? gw : gh, nb = Math.round(along / 0.14);
+          ctx.fillStyle = mixHex(pal.water, pal.ink, 0.22); ctx.fillRect(gx * S, gy * S, gw * S, gh * S);
+          ctx.strokeStyle = mixHex(pal.ink, pal.water, 0.15); ctx.lineWidth = Math.max(0.8, S * 0.032); ctx.beginPath(); const along = ew ? gw : gh, nb = Math.round(along / 0.17);
           for (let k = 1; k < nb; k++) { const t = k / nb; if (ew) { ctx.moveTo((gx + gw * t) * S, gy * S); ctx.lineTo((gx + gw * t) * S, (gy + gh) * S); } else { ctx.moveTo(gx * S, (gy + gh * t) * S); ctx.lineTo((gx + gw) * S, (gy + gh * t) * S); } } ctx.stroke();
-          ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); if (sq) ctx.rect(gx * S, gy * S, gw * S, gh * S); else if (ew) { ctx.moveTo(gx * S, gy * S); ctx.lineTo((gx + gw) * S, gy * S); ctx.moveTo(gx * S, (gy + gh) * S); ctx.lineTo((gx + gw) * S, (gy + gh) * S); } else { ctx.moveTo(gx * S, gy * S); ctx.lineTo(gx * S, (gy + gh) * S); ctx.moveTo((gx + gw) * S, gy * S); ctx.lineTo((gx + gw) * S, (gy + gh) * S); } ctx.stroke(); }
+          ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03); ctx.beginPath(); if (sq) ctx.rect(gx * S, gy * S, gw * S, gh * S); else if (ew) { ctx.moveTo(gx * S, gy * S); ctx.lineTo((gx + gw) * S, gy * S); ctx.moveTo(gx * S, (gy + gh) * S); ctx.lineTo((gx + gw) * S, (gy + gh) * S); } else { ctx.moveTo(gx * S, gy * S); ctx.lineTo(gx * S, (gy + gh) * S); ctx.moveTo((gx + gw) * S, gy * S); ctx.lineTo((gx + gw) * S, (gy + gh) * S); } ctx.stroke(); }
         for (let i = 0; i < N0; i++) { const b = RD[i] & 15; if (!b || pooled[i]) continue; const x = i % W, y = (i - x) / W, n = [0, 1, 2, 3].filter(d => b & (1 << d)).length;
           if (coveredSq.has(i)) continue;
           if (n >= 3) { drawFeature({ type: "grate", x: x + 0.5, y: y + 0.5, s: Math.min(0.5, cw[i] * 0.8) }); busy.add(i); continue; } // a grate where channels meet
@@ -8077,8 +8079,8 @@ function renderMap(canvas, map, st, S) {
       ctx.fillStyle = pal.floorAlt; ctx.fillRect(S * 0.38, S * 0.62, S * 0.24, S * 0.25); ctx.lineWidth = Math.max(0.8, S * 0.03); ctx.beginPath(); ctx.moveTo(S * 0.38, S * 0.87); ctx.lineTo(S * 0.38, S * 0.62); ctx.lineTo(S * 0.62, S * 0.62); ctx.lineTo(S * 0.62, S * 0.87); ctx.stroke();
       ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.beginPath(); for (const x of [0.44, 0.56]) { ctx.moveTo(S * x, S * 0.62); ctx.lineTo(S * x, S * 0.5); } for (const y of [0.53, 0.58]) { ctx.moveTo(S * 0.44, S * y); ctx.lineTo(S * 0.56, S * y); } ctx.stroke(); }
     else if (kind === "cover") { ctx.fillStyle = pal.ink; ctx.fillRect(0, S * 0.28, S, S * 0.44); ctx.fillStyle = pal.water; ctx.fillRect(0, S * 0.32, S, S * 0.36); // the channel, a grating laid over it
-      ctx.fillStyle = mixHex(pal.water, pal.ink, 0.45); ctx.fillRect(S * 0.2, S * 0.22, S * 0.6, S * 0.56); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.beginPath();
-      for (let t = 0.32; t < 0.8; t += 0.12) { ctx.moveTo(S * t, S * 0.22); ctx.lineTo(S * t, S * 0.78); } ctx.stroke(); ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.moveTo(S * 0.2, S * 0.22); ctx.lineTo(S * 0.8, S * 0.22); ctx.moveTo(S * 0.2, S * 0.78); ctx.lineTo(S * 0.8, S * 0.78); ctx.stroke(); }
+      ctx.fillStyle = mixHex(pal.water, pal.ink, 0.22); ctx.fillRect(S * 0.2, S * 0.22, S * 0.6, S * 0.56); ctx.strokeStyle = mixHex(pal.ink, pal.water, 0.15); ctx.lineWidth = Math.max(0.8, S * 0.032); ctx.beginPath();
+      for (let t = 0.35; t < 0.8; t += 0.15) { ctx.moveTo(S * t, S * 0.22); ctx.lineTo(S * t, S * 0.78); } ctx.stroke(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03); ctx.beginPath(); ctx.moveTo(S * 0.2, S * 0.22); ctx.lineTo(S * 0.8, S * 0.22); ctx.moveTo(S * 0.2, S * 0.78); ctx.lineTo(S * 0.8, S * 0.78); ctx.stroke(); }
     else if (kind === "deck") { ctx.fillStyle = pal.ink; ctx.fillRect(0, S * 0.28, S, S * 0.44); ctx.fillStyle = pal.water; ctx.fillRect(0, S * 0.32, S, S * 0.36); // the channel, a broad timber deck over it on posts
       const wood = mixHex(pal.floorAlt, "#8a6a42", 0.45); ctx.fillStyle = wood; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.03); ctx.fillRect(S * 0.15, S * 0.1, S * 0.7, S * 0.8); ctx.strokeRect(S * 0.15, S * 0.1, S * 0.7, S * 0.8);
       ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.beginPath(); for (const t of [0.29, 0.43, 0.57, 0.71]) { ctx.moveTo(S * t, S * 0.1); ctx.lineTo(S * t, S * 0.9); } ctx.stroke(); }

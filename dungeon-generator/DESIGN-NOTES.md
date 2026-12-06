@@ -779,8 +779,10 @@ side passage or a hidden door. Pipes come in through the walls, grates take wate
   squares or more from the next.
 - **Gratings between walkways**: a room or a wide stretch of tunnel with walkways is often joined to the next by a
   square or two of tunnel too narrow for one, where the channel filled the passage and the way on went through the
-  water. There the channel now runs under an iron grating (dark water, bars, a frame), so a party walks from walkway
-  to walkway. Only those joints are covered: a long narrow tunnel keeps its open channel and the ledges beside it, the
+  water. There the channel now runs under an iron grating (darkened water, bars, a frame), so a party walks from
+  walkway to walkway. The grating runs on one square into the room or wide tunnel at each end, so its sides meet the
+  walkways there (it stopped at the doorway at first, leaving open water between it and them). Where channels cross
+  the walkway round a cistern they run under a grating too, so the walk round the basin is unbroken. Only those joints are covered: a long narrow tunnel keeps its open channel and the ledges beside it, the
   tight runs the sewer is built round. A T-junction square that is such a joint is covered instead of its small grate.
 - **Pipes stand out**: an inflow pipe is drawn after the walls, so its dark iron barrel and rim sit over the wall line
   with a shadow under them, as wide as the channel it feeds. Small trickle pipes are drawn after the walls too.
@@ -788,4 +790,5 @@ side passage or a hidden door. Pipes come in through the walls, grates take wate
   nothing blocking or stairs stand in a cistern or pool, that a cistern keeps its walkway all round, that no pool's
   water reaches a door, that each cistern room is labelled one, that every channel reaching a cistern's room runs into
   the basin and none along its walkway, that every settling pool lies on the channel,
-  and that no single narrow square between two walkways is left open.
+  that no single narrow square between two walkways is left open, that each grating
+  runs on to the walkway at both ends, and that no channel crosses a cistern's walkway uncovered.
