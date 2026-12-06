@@ -688,3 +688,18 @@ close-set edge lines as a sheer drop and spread ones as a gradual rise. So:
 - **Slivers**: rough cave lumps that don't quite meet could enclose a crumb of rock inside a cave, drawn as a black
   wedge of wall; any enclosed pocket under a square in area is now floor.
 
+## Ladders up cliffs, kitchens, laid tables and trap doors
+
+- **Ladders**: a quarter of cave cliffs are climbed by a ladder set against an unbroken cliff: two rails from the top
+  edge down past the foot of the face onto the low floor, rungs across, the feet splayed a little ("Ladder up a cliff"
+  in the key). The ways across a cliff are now ramps 3 in 8, steps and ladders 2 in 8 each, scree 1 in 8.
+- **Kitchens** have, besides the hearth with its cauldron, the domed oven, the work table, the dresser of plates and
+  jars of oil and grain: a **cooking range** of brick (fire holes, pots on some, the fire door) in larger kitchens, a
+  **sink** (a basin of water and a jug) and a **chopping block** (a round of trunk, its rings, a cleaver in it).
+- **Laid tables**: dining tables are laid for a meal three times in five: a plate (or a bowl) and a cup at most
+  places, a dish of food in the middle of long and large round tables.
+- **Trap doors** (boards, strap hinges, a lifting ring) on open floor, now and then: kitchens, storerooms, wine
+  cellars, smugglers' holes (half of them), larders, cells and maintenance rooms, rarely guardrooms, studies, quarters,
+  dining halls and bedchambers. Never in a doorway's lane; they don't block the way.
+- Cave formations (stalagmites, crystals, fungus) keep inside rough cave walls that dent in close.
+
