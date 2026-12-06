@@ -703,3 +703,10 @@ close-set edge lines as a sheer drop and spread ones as a gradual rise. So:
   dining halls and bedchambers. Never in a doorway's lane; they don't block the way.
 - Cave formations (stalagmites, crystals, fungus) keep inside rough cave walls that dent in close.
 
+## No overhead objects
+
+Objects hung overhead and drawn dashed (chandeliers, the bell in a bell tower, the cap beams of a mine's timber props,
+the windlass over a mine's entrance shaft) read as something standing on the floor, so they are no longer drawn. A
+bell tower's ringing chamber shows the bell rope's end coiled on the floor instead; mine props are their two posts.
+Galleries, catwalks and shafts up stay dashed: they are architecture, a floor or an opening above, not objects.
+

@@ -4247,7 +4247,7 @@ function furnish(map, seed, o = {}) {
           if (span >= 0.9) for (let u = -L / 2 + 1.7; u <= farU - stop - 0.6; u += 1.0) for (const s of [-1, 1]) {
             const v = s * (0.75 + span / 2), [px, py] = at2(u, v); if (clearOfColumns(px, py, 0.45)) piece(r, "pew", px, py, ...sz(0.42, span), { face: far }); }
         }
-        if (r.role !== "gallery" && Math.min(r.w, r.h) >= 5 && rng.chance(0.6)) { let [hx, hy] = at2(0, 0); if (Math.hypot(hx - r.lx, hy - r.ly) < 1.2) [hx, hy] = at2(-1.6, 0); feats.push({ type: "chandelier", x: hx, y: hy, r: 0.5 }); }
+        // (no chandelier: nothing overhead is drawn, it reads as something on the floor)
         return true;
       }
       case "forecourt": {
@@ -4682,10 +4682,7 @@ function furnish(map, seed, o = {}) {
     const cornerCell = () => cellsR.filter(c => wallsOf(...c).length >= 2);
     const lantern = () => { for (const c of prng.shuffle(cornerCell())) if (claim([c])) { const ws = wallsOf(...c), [dx, dy] = ws.reduce(([a, b], d) => [a + DIRS[d][0], b + DIRS[d][1]], [0, 0]); feats.push({ type: "lantern", x: c[0] + 0.5 + dx * 0.22, y: c[1] + 0.5 + dy * 0.22, ...blocks(true, false) }); return true; } return false; };
     const rug = (w, h) => { if (r.w < 3 || r.h < 3) return; layRug(r, horiz ? w : h, horiz ? h : w, prng, fx, fy); };
-    const chandelier = () => { if (Math.min(r.w, r.h) < 5) return; // overhead, in the middle: clear of the room number and of anything standing beneath it
-      for (const [u, v] of [[0, 0], [-1.5, 0], [1.5, 0], [-1, 0], [1, 0], [0, -1.5], [0, 1.5]]) { const [cx, cy] = at3(u, v);
-        if (Math.hypot(cx - r.lx, cy - r.ly) < 1.2 || !inRoom(r, cx, cy) || feats.some(f => f.x !== undefined && f.type !== "rug" && Math.hypot(f.x - cx, f.y - cy) < 0.75)) continue;
-        feats.push({ type: "chandelier", x: cx, y: cy, r: 0.45 }); return; } };
+    const chandelier = () => {}; // nothing hung overhead is drawn: it reads as something on the floor
     const pews = (maxRows) => { // rows of pews facing the far wall, an aisle down the middle
       const rows = new Map(); for (const c of cellsR) { const dd = distFar(c); if (dd < 2) continue; if (!rows.has(dd)) rows.set(dd, []); rows.get(dd).push(c); }
       let n = 0;
@@ -5096,9 +5093,9 @@ function furnish(map, seed, o = {}) {
         put(1, undefined, (cs, d) => wallPiece("dresser", cs, d, 0.42, blocks(true, false))); coatStand();
         if (prng.chance(0.5)) put(1, undefined, wallFountain); // the lavabo, to wash before the rite
         break; }
-      case "belltower": { // the bell hangs overhead in the middle, its rope down to the floor; a ladder up the wall
+      case "belltower": { // the ringing chamber: the bell is above, out of the plan; its rope hangs down to the floor in the middle, a ladder up the wall
         const cc = centreCells().sort((a, b) => Math.hypot(a[0] + 0.5 - r.x - r.w / 2, a[1] + 0.5 - r.y - r.h / 2) - Math.hypot(b[0] + 0.5 - r.x - r.w / 2, b[1] + 0.5 - r.y - r.h / 2));
-        if (cc[0] && !must.has(key(...cc[0]))) feats.push({ type: "bell", x: cc[0][0] + 0.5, y: cc[0][1] + 0.5, r: 0.42 });
+        if (cc[0] && !must.has(key(...cc[0]))) feats.push({ type: "bellrope", x: cc[0][0] + 0.5, y: cc[0][1] + 0.5 });
         put(1, undefined, (cs, d) => wallPiece("ladder", cs, d, 0.3, blocks(false, false)));
         break; }
       case "reliquary": { // a relic on an altar, candles about it, locked chests of offerings
@@ -5616,7 +5613,7 @@ function legendFor(map, st) {
   if (map.river && map.river.magma) add("magma", "Magma");
   if ((map.crossings || []).length || (map.voids || []).some(v => v.spans.length)) add("bridge", "Bridge");
   if (st.decor) for (const [t, label] of [["crate", "Crates"], ["barrel", "Barrels"], ["sack", "Sacks"], ["hearth", "Hearth"], ["oven", "Oven"], ["cauldron", "Cauldron"], ["bench", "Workbench"], ["forge", "Forge"], ["anvil", "Anvil"], ["trough", "Trough"], ["weaponrack", "Weapon rack"], ["armourstand", "Armour stand"], ["manacles", "Manacles"], ["rack", "Rack"], ["trophy", "Trophy"], ["privy", "Privy"], ["vat", "Brewing vat"], ["mushrooms", "Mushroom bed"], ["slab", "Embalming slab"], ["pew", "Pews"], ["roundtable", "Round table"], ["squaretable", "Square table"],
-    ["desk", "Desk"], ["wardrobe", "Wardrobe"], ["washstand", "Washstand"], ["tapestry", "Tapestry"], ["banner", "Banner"], ["rug", "Rug"], ["lantern", "Lantern"], ["candelabra", "Candelabra"], ["chandelier", "Chandelier (overhead)"], ["lectern", "Lectern"], ["firepit", "Fire pit"], ["stalagmite", "Stalagmites"], ["crystal", "Crystals"], ["fungus", "Fungus"], ["rimstone", "Rimstone pool"], ["bedroll", "Bedroll"], ["nest", "Nest"], ["bones", "Bones"], ["hoard", "Hoard"], ["claws", "Claw marks"], ["bell", "Bell (overhead)"], ["ladder", "Ladder"], ["cart", "Ore cart"], ["spoil", "Spoil heap"], ["grate", "Grate"], ["stove", "Cooking range"], ["washtub", "Sink"], ["chopblock", "Chopping block"], ["trapdoor", "Trap door"], ["plant", "Potted plant"], ["planter", "Planter"], ["fountain", "Fountain"], ["wallfountain", "Wall fountain"], ["armour", "Suit of armour"], ["pilaster", "Pillar built into the wall"],
+    ["desk", "Desk"], ["wardrobe", "Wardrobe"], ["washstand", "Washstand"], ["tapestry", "Tapestry"], ["banner", "Banner"], ["rug", "Rug"], ["lantern", "Lantern"], ["candelabra", "Candelabra"], ["lectern", "Lectern"], ["firepit", "Fire pit"], ["stalagmite", "Stalagmites"], ["crystal", "Crystals"], ["fungus", "Fungus"], ["rimstone", "Rimstone pool"], ["bedroll", "Bedroll"], ["nest", "Nest"], ["bones", "Bones"], ["hoard", "Hoard"], ["claws", "Claw marks"], ["bellrope", "Bell rope"], ["ladder", "Ladder"], ["cart", "Ore cart"], ["spoil", "Spoil heap"], ["grate", "Grate"], ["stove", "Cooking range"], ["washtub", "Sink"], ["chopblock", "Chopping block"], ["trapdoor", "Trap door"], ["plant", "Potted plant"], ["planter", "Planter"], ["fountain", "Fountain"], ["wallfountain", "Wall fountain"], ["armour", "Suit of armour"], ["pilaster", "Pillar built into the wall"],
     ["bookcase", "Bookcase"], ["cupboard", "Kitchen dresser"], ["sideboard", "Sideboard"], ["nightstand", "Bedside table"], ["armchair", "Armchair"], ["settee", "Settee"], ["lowtable", "Low table"],
     ["screen", "Folding screen"], ["tub", "Bathtub"], ["coatrack", "Coat stand"], ["bunk", "Bunk beds"], ["writingtable", "Writing table"], ["maptable", "Map table"], ["dummy", "Training dummy"],
     ["target", "Archery butt"], ["circle", "Summoning circle"], ["telescope", "Telescope"], ["winerack", "Wine rack"], ["painting", "Painting"], ["stool", "Stool"], ["dresser", "Dresser"],
@@ -6942,11 +6939,10 @@ function renderMap(canvas, map, st, S) {
         const s2 = f.s * S / 2; ctx.fillStyle = pal.chasm || pal.ink; ctx.fillRect(f.x * S - s2, f.y * S - s2, s2 * 2, s2 * 2); ctx.strokeStyle = pal.floorAlt; ctx.lineWidth = Math.max(1, S * 0.04);
         ctx.beginPath(); for (let k = 1; k < 5; k++) { const t = -s2 + k * s2 * 2 / 5; ctx.moveTo(f.x * S + t, f.y * S - s2); ctx.lineTo(f.x * S + t, f.y * S + s2); } ctx.stroke();
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.strokeRect(f.x * S - s2, f.y * S - s2, s2 * 2, s2 * 2);
-      } else if (f.type === "bell") { // a bell hung overhead (dashed), its clapper, the rope's end coiled below
-        ctx.strokeStyle = pal.ink; ctx.setLineDash([S * 0.12, S * 0.08]); ctx.lineWidth = Math.max(1, S * 0.04); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.stroke();
-        ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * 0.62 * S, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(f.x * S, f.y * S, Math.max(1, S * 0.06), 0, Math.PI * 2); ctx.fill();
-        ctx.lineWidth = Math.max(0.7, S * 0.02); ctx.beginPath(); ctx.arc((f.x + 0.12) * S, (f.y + 0.12) * S, S * 0.07, 0, Math.PI * 1.6); ctx.stroke();
+      } else if (f.type === "bellrope") { // the bell rope's end, its woollen grip (the sally) and the slack coiled on the floor
+        ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.lineCap = "round"; ctx.beginPath();
+        for (let k = 0; k <= 40; k++) { const a = k / 40 * Math.PI * 4.2, rr = 0.06 + k / 40 * 0.16; k ? ctx.lineTo((f.x + Math.cos(a) * rr) * S, (f.y + Math.sin(a) * rr) * S) : ctx.moveTo((f.x + Math.cos(a) * rr) * S, (f.y + Math.sin(a) * rr) * S); } ctx.stroke();
+        ctx.fillStyle = mixHex(pal.floorAlt, "#b04848", 0.45); ctx.beginPath(); ctx.ellipse((f.x + 0.2) * S, (f.y - 0.12) * S, 0.09 * S, 0.05 * S, 0.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.lineCap = "butt";
       } else if (f.type === "lectern") { // a reading stand: a slanted top on a post
         ctx.save(); ctx.translate(f.x * S, f.y * S); ctx.rotate([0, Math.PI / 2, Math.PI, -Math.PI / 2][f.d || 0]);
         ctx.fillStyle = pal.floorAlt; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.fillRect(-S * 0.12, -S * 0.2, S * 0.24, S * 0.4); ctx.strokeRect(-S * 0.12, -S * 0.2, S * 0.24, S * 0.4);
@@ -7197,7 +7193,7 @@ function renderMap(canvas, map, st, S) {
           const ew = isHall(x - 1, y) && isHall(x + 1, y) && !isHall(x, y - 1) && !isHall(x, y + 1), ns = isHall(x, y - 1) && isHall(x, y + 1) && !isHall(x - 1, y) && !isHall(x + 1, y); if (!ew && !ns) continue;
           ctx.fillStyle = mixHex(pal.floorAlt, "#8a6a42", 0.45); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.025);
           for (const s2 of [-1, 1]) { const px = ns ? x + 0.5 + s2 * 0.37 : x + 0.5, py = ew ? y + 0.5 + s2 * 0.37 : y + 0.5; ctx.fillRect((px - 0.09) * S, (py - 0.09) * S, 0.18 * S, 0.18 * S); ctx.strokeRect((px - 0.09) * S, (py - 0.09) * S, 0.18 * S, 0.18 * S); }
-          ctx.setLineDash([S * 0.1, S * 0.07]); ctx.beginPath(); if (ew) { ctx.moveTo((x + 0.5) * S, (y + 0.15) * S); ctx.lineTo((x + 0.5) * S, (y + 0.85) * S); } else { ctx.moveTo((x + 0.15) * S, (y + 0.5) * S); ctx.lineTo((x + 0.85) * S, (y + 0.5) * S); } ctx.stroke(); ctx.setLineDash([]); }
+}
       } else if (map.theme === "sewer") { // sewer: a channel of water down the middle of each tunnel, walkways either side
         ctx.lineCap = "round"; ctx.strokeStyle = pal.ink; ctx.lineWidth = S * 0.44; ctx.beginPath(); for (const [x0, y0, x1, y1] of segs) { ctx.moveTo(x0 * S, y0 * S); ctx.lineTo(x1 * S, y1 * S); } ctx.stroke();
         ctx.strokeStyle = pal.water; ctx.lineWidth = S * 0.36; ctx.stroke();
@@ -7228,7 +7224,6 @@ function renderMap(canvas, map, st, S) {
       else if (f.type === "chimney" && f.entrance) { // a shaft down from above, a ladder up it (and in a mine the windlass at its head, overhead)
         ctx.setLineDash([]); ctx.lineWidth = Math.max(1, S * 0.04); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.stroke();
         ctx.lineWidth = Math.max(0.7, S * 0.022); ctx.beginPath(); for (const s2 of [-1, 1]) { ctx.moveTo((f.x + s2 * 0.13) * S, (f.y - 0.3) * S); ctx.lineTo((f.x + s2 * 0.13) * S, (f.y + 0.3) * S); } for (let t = -0.24; t <= 0.25; t += 0.12) { ctx.moveTo((f.x - 0.13) * S, (f.y + t) * S); ctx.lineTo((f.x + 0.13) * S, (f.y + t) * S); } ctx.stroke();
-        if (map.theme === "mine") { ctx.setLineDash([S * 0.12, S * 0.08]); ctx.lineWidth = Math.max(1, S * 0.035); ctx.strokeRect((f.x - 0.5) * S, (f.y - 0.07) * S, S, 0.14 * S); }
         ctx.setLineDash([S * 0.22, S * 0.14]); }
       else if (f.type === "chimney") { ctx.lineWidth = Math.max(1, S * 0.04); ctx.beginPath(); ctx.arc(f.x * S, f.y * S, f.r * S, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]); ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.beginPath(); const q = f.r * 0.45; ctx.moveTo((f.x - q) * S, (f.y - q) * S); ctx.lineTo((f.x + q) * S, (f.y + q) * S); ctx.moveTo((f.x + q) * S, (f.y - q) * S); ctx.lineTo((f.x - q) * S, (f.y + q) * S); ctx.stroke(); ctx.setLineDash([S * 0.22, S * 0.14]); }
@@ -7730,7 +7725,7 @@ function renderMap(canvas, map, st, S) {
       else if (t === "chest") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.62, h: 0.4, kind: "iron" });
       else if (t === "pot") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.26, kind: "urn", a: 0 });
       else if (t === "shards") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.32 });
-      else if (t === "bell") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.34 });
+      else if (t === "bellrope") keyFeature({ type: t, x: 0.5, y: 0.5 });
       else if (t === "ladder") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.5, h: 0.8, d: 3 });
       else if (t === "stalagmite") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.22, n: 2 });
       else if (t === "bedroll") keyFeature({ type: t, x: 0.5, y: 0.5, w: 0.8, h: 0.4 });
