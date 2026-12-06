@@ -4,6 +4,8 @@
 // drain, and each square but an outfall or drain has a neighbour one lower); a plain room it runs through is a junction, and
 // the rooms it doesn't reach are dry side rooms with purposes of their own (the room the way in leads to may be a dry junction, its drain a grate). Reports how many networks are in one piece,
 // the share of rooms that are dry, how many end at a pipe or drain, and how many leave the map at an outfall.
+// Cisterns and settling pools: a wet room with a cistern is one, nothing that blocks the way and no stairs stand in the water,
+// a cistern keeps a walkway of floor all round it, and no pool's water reaches a door. Reports the cisterns, pools, timber decks and widened squares.
 // Run: node dungeon-generator/tests/check-sewers.js   (needs Playwright with Chromium)
 const { chromium } = require('playwright');
 (async () => {
@@ -11,7 +13,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + require('path').resolve(__dirname, '..', 'index.html')); await p.waitForTimeout(800);
   console.log(await p.evaluate(() => { const DI = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-    const res = { maps: 0, mismatched: 0, pieces: {}, onWet: 0, onStairs: 0, blocked: 0, throughDoor: 0, noFlow: 0, uphill: 0, junctionDry: 0, wetNotJunction: 0, rooms: 0, dryRooms: 0, ends: 0, outfalls: 0, bridges: 0, sidePurposes: {}, examples: [] };
+    const res = { maps: 0, mismatched: 0, pieces: {}, onWet: 0, onStairs: 0, blocked: 0, throughDoor: 0, noFlow: 0, uphill: 0, junctionDry: 0, wetNotJunction: 0, onPool: 0, noWalkway: 0, poolAtDoor: 0, cisternMislabelled: 0, cisterns: 0, pools: 0, decks: 0, wideSquares: 0, rooms: 0, dryRooms: 0, ends: 0, outfalls: 0, bridges: 0, sidePurposes: {}, examples: [] };
     const ex = s => { if (res.examples.length < 8) res.examples.push(s); };
     for (let i = 0; i < 50; i++) { const o = layoutOpts(); Object.assign(o, { seed: 'sw-' + i, theme: 'sewer', rooms: [10, 14, 20, 28][i % 4], entrances: 1 + (i % 3), loops: [0, 0.25, 0.6][i % 3] });
       const m = generate(o); renderMap(document.createElement('canvas'), m, lookOpts(), 8); res.maps++;
@@ -32,9 +34,17 @@ const { chromium } = require('playwright');
         while (q.length) { const j = q.pop(), x = j % W, y = (j - x) / W; for (let d = 0; d < 4; d++) if (D[j] & (1 << d)) { const k = (y + DI[d][1]) * W + x + DI[d][0]; if (!seen[k]) { seen[k] = 1; q.push(k); } } } }
       res.pieces[pieces] = (res.pieces[pieces] || 0) + 1; if (pieces > 1) ex(o.seed + ' ' + pieces + ' pieces');
       for (const r of m.rooms) { res.rooms++; const wet = R.rooms.has(r.id), plain = !r.role && !r.shape.pool && !r.shape.hole && !(m.voids || []).some(v => v.room === r.id); // rooms with a pool, a hole or a chasm keep their own dressing
-        if (wet && plain && r.purpose !== 'junction') { res.wetNotJunction++; ex(o.seed + ' wet room ' + r.num + ' is ' + r.purpose); }
+        if (wet && plain && !['junction', 'cistern'].includes(r.purpose)) { res.wetNotJunction++; ex(o.seed + ' wet room ' + r.num + ' is ' + r.purpose); }
         if (!wet) { res.dryRooms++; if (r.purpose === 'junction' && r.id !== m.entryRoom) { res.junctionDry++; ex(o.seed + ' dry junction ' + r.num); } res.sidePurposes[r.purpose || r.role] = (res.sidePurposes[r.purpose || r.role] || 0) + 1; } }
-      res.bridges += R.bridges.length; }
+      res.bridges += R.bridges.length; res.decks += R.decks.length; if (m.wide) res.wideSquares += m.wide.reduce((a, v) => a + v, 0);
+      const water = new Set(); for (const q of R.pools) if (q.kind === 'pool' || q.round) water.add(Math.floor(q.cy) * W + Math.floor(q.cx)); else for (let y = q.y0; y < q.y1; y++) for (let x = q.x0; x < q.x1; x++) water.add(y * W + x); // the squares the drawn water covers
+      for (let c = 0; c < W * H; c++) { if (!R.pool[c]) continue; const x = c % W, y = (c - x) / W;
+        if (m.features.some(f => ((f.block && f.block.move) || f.type === 'stairs') && f.x !== undefined && Math.floor(f.x) === x && Math.floor(f.y) === y)) { res.onPool++; ex(o.seed + ' in the pool ' + x + ',' + y); }
+        if (water.has(c)) for (const d of m.doors) if ((d.o === 'v' && d.y === y && (d.x === x || d.x === x + 1)) || (d.o === 'h' && d.x === x && (d.y === y || d.y === y + 1))) { res.poolAtDoor++; ex(o.seed + ' pool at a door ' + x + ',' + y); } }
+      for (const q of R.pools) { const r = m.rooms.find(r => r.id === q.room);
+        if (q.kind === 'pool') { res.pools++; continue; } res.cisterns++;
+        if (r && r.purpose !== 'cistern' && !r.role) { res.cisternMislabelled++; ex(o.seed + ' cistern in room ' + r.num + ' is ' + r.purpose); }
+        if (!q.round) for (let y = q.y0 - 1; y <= q.y1; y++) for (let x = q.x0 - 1; x <= q.x1; x++) if ((x < q.x0 || x >= q.x1 || y < q.y0 || y >= q.y1) && m.cells[y * W + x] !== q.room) { res.noWalkway++; ex(o.seed + ' no walkway round the cistern at ' + x + ',' + y); } } }
     res.dryShare = +(res.dryRooms / res.rooms).toFixed(2);
     return JSON.stringify(res); }));
   console.log(errs.slice(0, 3)); await b.close();

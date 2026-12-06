@@ -758,4 +758,23 @@ side passage or a hidden door. Pipes come in through the walls, grates take wate
   (barrels, a wine rack or shelves, crates, the ladder up to the house above), rat nest (refuse heaps, nests, bones),
   smugglers' hole, maintenance room (its pipes and valves), store.
 - **New symbols**: pipe with valve wheel, refuse heap, inflow pipe, round drain, planks; key entries for each.
-- `check-sewers.js` checks the network on 50 sewers: one piece every time, about 42% of rooms dry.
+- **Wide tunnels and walkways** (`widenTunnels`, sewer only, before the water is laid): a straight tunnel of four
+  squares or more is widened to two or three squares along most of its length (long runs more often to three), the
+  added squares on one side or both. A widened stretch is at least two squares long, never touches a room, a door
+  across the tunnel or an exit, and never reaches another tunnel. The channel keeps to the tunnel's first row, so the
+  new squares are walkway beside it; the water widens where there is floor beside it (a third of a square in a
+  one-square tunnel, half in a two-square, nearly three quarters in a three-square), tapering between.
+- **Cisterns**: a big junction room (five squares or more on its short side) is a cistern six times in ten: a
+  rectangular basin, or a round one in a round room, with a walkway one square wide all round it, an outer kerb line,
+  and, on a side with no channel, a small platform with a ladder down into the water. Its room is labelled a cistern
+  (pipe runs, a ladder up, a lantern); no planks cross it.
+- **Settling pools**: in a smaller junction room, four times in ten, the channel widens into a round pool on the
+  square nearest the room's middle that has floor all round. Furniture, numbers and raised floors keep off the pool
+  and the squares round it.
+- **Timber decks**: on straight channel in a tunnel three squares wide, a broad deck on posts over the water, eight
+  squares or more from the next.
+- **Pipes stand out**: an inflow pipe is drawn after the walls, so its dark iron barrel and rim sit over the wall line
+  with a shadow under them, as wide as the channel it feeds. Small trickle pipes are drawn after the walls too.
+- `check-sewers.js` checks the network on 50 sewers: one piece every time, about 42% of rooms dry. It also checks that
+  nothing blocking or stairs stand in a cistern or pool, that a cistern keeps its walkway all round, that no pool's
+  water reaches a door, and that each cistern room is labelled one.

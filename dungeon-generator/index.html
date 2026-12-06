@@ -1395,7 +1395,7 @@ THEMES.mine = { pilasters: 0, name: "Mine", caveStyles: { chamber: 5, gallery: 2
   names: { place: ["Mine", "Diggings", "Delvings", "Workings", "Shafts", "Lode"], adj: ["Collapsed", "Flooded", "Abandoned", "Silver", "Copper", "Deep", "Cursed", "Lost"], noun: ["Pick", "Old Sevrin", "the Black Vein", "the Iron Crown", "Mother Lode"] },
   zoneNoun: ["Workings", "Galleries", "Drifts", "Shafts"] };
 THEMES.sewer = { pilasters: 0, name: "Sewer", tunnels: "sewer",
-  rectBias: 0.85, shapes: { chamfer: 3, circle: 2, capsule: 1 }, layout: "halls", hallsOnly: true, hallShape: "straight", hallLonger: 4, sizeUp: [0, -1], loopsMin: 0.45, clustersOff: true, chimneys: 5, floodBoost: 3,
+  rectBias: 0.85, shapes: { chamfer: 3, circle: 2, capsule: 1 }, layout: "halls", hallsOnly: true, wideTunnels: true, hallShape: "straight", hallLonger: 4, sizeUp: [0, -1], loopsMin: 0.45, clustersOff: true, chimneys: 5, floodBoost: 3,
   doors: [["door", 0.38], ["arch", 0.32], ["bars", 0.15], ["secret", 0.12], ["locked", 0.03]],
   // the rooms the channel runs through are junctions; the dry rooms off to the side are the hidden places
   purposes: ["hideout", "shrine", "cellar", "ratnest", "smugglers", "maintenance", "cellar", "storeroom"], filler: ["storeroom", "cellar", "ratnest", "maintenance"],
@@ -2630,6 +2630,7 @@ function generateLevel(o) {
   addEntrances(map, o, rooms[0] ? rooms[0].id : 1);
   if (map.entryRoom && rooms[0] && map.entryRoom !== rooms[0].id) renumberFrom(map, map.entryRoom); // a mine's adit came in elsewhere: that chamber is room 1
   const entryId = map.entryRoom || (rooms[0] ? rooms[0].id : 1);
+  if (THEME.wideTunnels) widenTunnels(map, o, SYM !== "none" ? AX - ox : null);
   addRiver(map, o, entryId, SYM !== "none" ? AX - ox : null);
   addVoids(map, o, entryId, SYM !== "none" ? AX - ox : null);
   dressDoors(map, o, entryId, SYM !== "none" ? AX - ox : null);
@@ -3061,7 +3062,7 @@ function addElevation(map, o, axC) {
         const px = x + 0.5, py = y + 0.5;
         if (!all || nearDoor(px, py, 1.8) || Math.hypot(px - r.lx, py - r.ly) < 1.4 || occupied(px, py, 0.55) || inHeight(px, py) || (axC !== null && r.axis && Math.abs(px - (axC + 0.5)) > 0.01)) continue;
         if (feats.some(f => f.type === "ledge" && f.room === r.id && f.pts.some(([a, b]) => Math.hypot(a - px, b - py) < 0.9))) continue;
-        if (map.rails && [-1, 0, 1].some(dy => [-1, 0, 1].some(dx => map.rails.dirs[(y + dy) * W + x + dx]))) continue;
+        if (map.rails && [-1, 0, 1].some(dy => [-1, 0, 1].some(dx => map.rails.dirs[(y + dy) * W + x + dx] || (map.rails.pool && map.rails.pool[(y + dy) * W + x + dx])))) continue;
         cand.push([px, py]);
       }
       if (!cand.length) continue;
@@ -3458,7 +3459,7 @@ function addZones(map, o) {
     const PURPOSE_NOUN = { storeroom: "Storerooms", kitchen: "Kitchens", dining: "Halls", guardroom: "Guardrooms", armoury: "Armouries", forge: "Forges", workshop: "Workshops",
       laboratory: "Laboratories", dormitory: "Dormitories", prison: "Cells", torture: "Cells", treasury: "Treasury", stable: "Stables", audience: "Court", trophy: "Halls",
       foyer: "Entrance Hall", conservatory: "Conservatory", gatehall: "Gate Hall", narthex: "Narthex", antechamber: "Antechamber", anteroom: "Anteroom", pithead: "Pithead", warroom: "War Rooms", training: "Training Yards", commander: "Officers' Quarters", parlour: "Parlours", library: "Libraries", bedchamber: "Bedchambers", portraits: "Galleries", winecellar: "Wine Cellars",
-      summoning: "Circles", observatory: "Observatory", specimens: "Collections", foreman: "Offices", toolstore: "Tool Stores", powder: "Powder Stores", sorting: "Sorting Floors", junction: "Junctions", hideout: "Thieves' Den", shrine: "Hidden Shrine", cellar: "Cellars", ratnest: "Rat Runs", maintenance: "Workrooms", smugglers: "Smugglers' Holes", vestry: "Vestries", belltower: "Bell Tower", reliquary: "Reliquaries", chapel: "Chapels", quarters: "Quarters", study: "Studies", camp: "Camps", grotto: "Grottoes", fungus: "Fungus Gardens", crystal: "Crystal Caves", den: "Den", nests: "Nests", larder: "Larders", midden: "Middens", burial: "Tombs", offering: "Chapels", embalming: "Embalming Halls", guardians: "Guardian Halls", falsetomb: "Tombs", forgehall: "Forges", brewery: "Brewhouses", mushroom: "Gardens", records: "Archives" };
+      summoning: "Circles", observatory: "Observatory", specimens: "Collections", foreman: "Offices", toolstore: "Tool Stores", powder: "Powder Stores", sorting: "Sorting Floors", junction: "Junctions", cistern: "Cisterns", hideout: "Thieves' Den", shrine: "Hidden Shrine", cellar: "Cellars", ratnest: "Rat Runs", maintenance: "Workrooms", smugglers: "Smugglers' Holes", vestry: "Vestries", belltower: "Bell Tower", reliquary: "Reliquaries", chapel: "Chapels", quarters: "Quarters", study: "Studies", camp: "Camps", grotto: "Grottoes", fungus: "Fungus Gardens", crystal: "Crystal Caves", den: "Den", nests: "Nests", larder: "Larders", midden: "Middens", burial: "Tombs", offering: "Chapels", embalming: "Embalming Halls", guardians: "Guardian Halls", falsetomb: "Tombs", forgehall: "Forges", brewery: "Brewhouses", mushroom: "Gardens", records: "Archives" };
     const tally = {}; for (const r of rs) { const k = ROLE_NOUN[r.role] || PURPOSE_NOUN[r.purpose]; if (k) tally[k] = (tally[k] || 0) + r.w * r.h * (ROLE_NOUN[r.role] ? 1 : 0.6); }
     const caves = rs.filter(r => r.shape.type === "cave").length, wet = rs.some(r => (map.voids || []).some(v => v.room === r.id && v.kind === "flood")) || (map.river && rs.some(r => { for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (map.wet && map.wet[y * map.W + x]) return true; return false; }));
     const rift = rs.some(r => (map.voids || []).some(v => v.room === r.id && v.kind === "chasm"));
@@ -3762,8 +3763,8 @@ function placeLabels(map, axC) {
   const segD = (px, py, x0, y0, x1, y1) => { const vx = x1 - x0, vy = y1 - y0, l2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((px - x0) * vx + (py - y0) * vy) / l2)); return Math.hypot(px - x0 - vx * t, py - y0 - vy * t); };
   const doorMid = doors.map(d => d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]);
   const lakeAt = (x, y) => (map.lakes || []).some(l => l.blobs.some(b => inPoly(b, x, y)));
-  const chanAt = (x, y) => { if (!map.rails || !map.rails.water) return false; const cx = Math.floor(x), cy = Math.floor(y), b = map.rails.dirs[cy * map.W + cx]; if (!b) return false; // on a sewer's channel
-    return [0, 1, 2, 3].some(d => (b & (1 << d)) && segD(x, y, cx + 0.5, cy + 0.5, cx + 0.5 + DIRS[d][0] * 0.5, cy + 0.5 + DIRS[d][1] * 0.5) < 0.26) || ((b & 15) && Math.hypot(x - cx - 0.5, y - cy - 0.5) < 0.26); };
+  const chanAt = (x, y) => { if (!map.rails || !map.rails.water) return false; const cx = Math.floor(x), cy = Math.floor(y), b = map.rails.dirs[cy * map.W + cx]; if (map.rails.pool[cy * map.W + cx]) return true; if (!b) return false; // on a sewer's channel or pool
+    return [0, 1, 2, 3].some(d => (b & (1 << d)) && segD(x, y, cx + 0.5, cy + 0.5, cx + 0.5 + DIRS[d][0] * 0.5, cy + 0.5 + DIRS[d][1] * 0.5) < 0.4) || ((b & 15) && Math.hypot(x - cx - 0.5, y - cy - 0.5) < 0.4); };
   // how a box (the number and a little room round it) sits with a feature: 2 in the way, 1 on a rug (allowed, avoided), 0 clear
   const over = (a0, b0, a1, b1, x0, y0, x1, y1) => a0 < x1 && x0 < a1 && b0 < y1 && y0 < b1;
   const discIn = (cx, cy, rad, x0, y0, x1, y1) => Math.hypot(Math.max(x0 - cx, 0, cx - x1), Math.max(y0 - cy, 0, cy - y1)) < rad;
@@ -3998,6 +3999,37 @@ function mirrorDecor(map, axC) {
   map.features = map.features.filter(f => isStructure(f) || f.type === "stairs" || f.x === undefined || !wetCopy(f.x, f.y));
 }
 
+/* A sewer's tunnels are not all a square wide: straight runs are widened to two squares (the channel down one, a
+   walkway beside it) or three (a walkway on both sides of it). A run is widened only where the new squares touch no
+   room, no water and no other passage than the one they widen (no doorway is bypassed, no two passages run together),
+   so a tunnel narrows again just before every doorway and where it passes close to another; the way in from the edge
+   of the map stays as it is. Stretches shorter than two squares are left narrow. map.wide marks the added squares. */
+function widenTunnels(map, o, axC) {
+  const { W, H, cells } = map, N = W * H, rng = RNG(o.seed + "|widen"), wide = new Uint8Array(N); map.wide = wide;
+  const at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
+  const exitCells = new Set((map.exits || []).flatMap(e => e.cells || []));
+  const doorCells = new Set(); for (const d of map.doors) { const [a, b] = d.o === "v" ? [[d.x - 1, d.y], [d.x, d.y]] : [[d.x, d.y - 1], [d.x, d.y]]; // a doorway across a tunnel is never bypassed (one into a room keeps clear by itself)
+    if (at(...a) === -1 && at(...b) === -1) { doorCells.add(a[1] * W + a[0]); doorCells.add(b[1] * W + b[0]); } }
+  const near = (h, depth) => { const seen = new Map([[h, 0]]), q = [h]; while (q.length) { const j = q.shift(); if (seen.get(j) >= depth) continue; const x = j % W, y = (j - x) / W;
+      for (const [dx, dy] of DIRS) { const k = (y + dy) * W + x + dx; if (at(x + dx, y + dy) === -1 && !seen.has(k)) { seen.set(k, seen.get(j) + 1); q.push(k); } } } return seen; };
+  const fits = (sx, sy, h) => { if (sx < 2 || sy < 2 || sx >= W - 2 || sy >= H - 2 || at(sx, sy) !== 0 || exitCells.has(h)) return false; const local = near(h, 3);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const v = at(sx + dx, sy + dy), k = (sy + dy) * W + sx + dx; if (doorCells.has(k) || exitCells.has(k)) return false;
+      if (v > 0 || v === -2) return false; if (v === -1 && !local.has(k)) return false; } return true; };
+  const add = (x, y) => { cells[y * W + x] = -1; wide[y * W + x] = 1; };
+  const runs = [];
+  for (const horiz of [true, false]) { const seen = new Uint8Array(N); const [dx, dy] = horiz ? [1, 0] : [0, 1];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (at(x, y) !== -1 || seen[y * W + x] || wide[y * W + x]) continue; const run = []; let cx = x, cy = y;
+      while (at(cx, cy) === -1 && !wide[cy * W + cx]) { seen[cy * W + cx] = 1; run.push([cx, cy]); cx += dx; cy += dy; } if (run.length >= 4) runs.push({ horiz, run }); } }
+  for (const { horiz, run } of runs) {
+    const long = run.length >= 6, p = rng.f(), mode = p < (long ? 0.45 : 0.2) ? 3 : p < (long ? 0.8 : 0.55) ? 2 : 1; if (mode === 1) continue;
+    const [px, py] = horiz ? [0, 1] : [1, 0], sides = mode === 3 ? [-1, 1] : [rng.chance(0.5) ? 1 : -1];
+    for (const s of sides) { const ok = run.map(([x, y]) => { const sx = x + px * s, sy = y + py * s; if (!fits(sx, sy, y * W + x)) return false;
+        if (axC !== null) { const mx = 2 * axC - sx; if (mx !== sx && !fits(mx, sy, y * W + (2 * axC - x))) return false; } return true; });
+      for (let k = 0; k < run.length;) { if (!ok[k]) { k++; continue; } let e = k; while (e < run.length && ok[e]) e++;
+        if (e - k >= 2) for (let q = k; q < e; q++) { const [x, y] = run[q], sx = x + px * s, sy = y + py * s; if (at(sx, sy) !== 0) continue; add(sx, sy); if (axC !== null) { const mx = 2 * axC - sx; if (at(mx, sy) === 0) add(mx, sy); } }
+        k = e; } } }
+}
+
 /* Mine rails: one track network laid through the whole mine. Every chamber and every drift is a region; the ways
    between regions (open cave mouths, tunnels running into chambers, doorways that aren't secret or one-way, and the
    adits out to the surface) are its ports. Inside each region the ports are joined by the straightest track the floor
@@ -4067,6 +4099,7 @@ function addRails(map, water = false) {
   const route = (g, from, targets) => { // from: set of cells already on track; returns path to the nearest target
     const room = regRoom[g] ? byId.get(regRoom[g]) : null, lab = room ? Math.floor(room.ly) * W + Math.floor(room.lx) : -1;
     const step = j => { const x = j % W, y = (j - x) / W; let c = 1; if (j === lab) c += 40;
+      if (water && map.wide && map.wide[j]) c += 1.5; // in a widened tunnel the channel keeps to its first row; the new squares are walkway
       if (water && room) c += 0.9 * Math.floor(Math.min(Math.abs(x + 0.5 - room.x - room.w / 2), Math.abs(y + 0.5 - room.y - room.h / 2))); // the channel runs down the middle of a chamber
       if (room) { let edge = 0; for (const [dx, dy] of DIRS) { const k = (y + dy) * W + x + dx; if (!ok[k] || reg[k] !== g) edge++; } c += edge ? 1.2 : 0; } return c; };
     const dist = new Map(), prev = new Map(), heap = [];
@@ -4106,16 +4139,43 @@ function addRails(map, water = false) {
     const comp = new Set([left[0]]), q = [left[0]]; while (q.length) { const i = q.pop(); for (const k of nbrs(i)) if (!comp.has(k)) { comp.add(k); q.push(k); } }
     const far = i => Math.hypot(i % W + 0.5 - ex0, Math.floor(i / W) + 0.5 - ey0), endsIn = ends.filter(i => comp.has(i));
     const sink = (endsIn.length ? endsIn : [...comp]).reduce((a, b) => far(b) > far(a) ? b : a); sinks.push(sink); spread([sink]); }
-  // planks across the channel in the junction rooms, on a straight run, away from the doors and the number
+  // Cisterns and settling pools. A big junction chamber (five squares and more each way) may be a cistern: a basin of
+  // water filling it, a walkway a square wide round it, the channel running in and out across the walkway, a stone
+  // platform jutting into the basin with a ladder down. A smaller one may have a round settling pool where the channel
+  // runs through its middle. map.rails.pools lists them; map.rails.pool marks the squares they cover.
+  const prng = RNG((map.seed || "") + "|cisterns"), pools = [], pool = new Uint8Array(N);
+  const exitsAt = new Set((map.exits || []).flatMap(e => e.cells || []));
+  for (const id of [...railRooms].sort((a, b) => a - b)) { const r = byId.get(id); if (!r || r.role || r.shape.pool || r.shape.hole || (map.voids || []).some(v => v.room === id)) continue;
+    const m = Math.min(r.w, r.h), cxr = r.x + r.w / 2, cyr = r.y + r.h / 2, inner = (px, py) => inRoom(r, px, py) && cells[Math.floor(py) * W + Math.floor(px)] === id;
+    if (m >= 5 && prng.chance(0.6)) {
+      if (r.shape.type === "circle") { const R = m / 2 - 1.15; if (R < 1.2) continue; const P = { room: id, kind: "cistern", round: true, cx: cxr, cy: cyr, r: R }; pools.push(P);
+        for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (Math.hypot(x + 0.5 - cxr, y + 0.5 - cyr) < R + 0.3) pool[y * W + x] = 1; continue; }
+      const x0 = r.x + 1, y0 = r.y + 1, x1 = r.x + r.w - 1, y1 = r.y + r.h - 1, rim = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [(x0 + x1) / 2, y0], [(x0 + x1) / 2, y1], [x0, (y0 + y1) / 2], [x1, (y0 + y1) / 2]];
+      if (!rim.every(([a, b]) => inner(a + Math.sign(a - cxr) * 0.9, b + Math.sign(b - cyr) * 0.9))) continue; // a walkway all round
+      const P = { room: id, kind: "cistern", x0, y0, x1, y1 }; pools.push(P); for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) pool[y * W + x] = 1;
+      const sidesP = prng.shuffle([[Math.floor((x0 + x1) / 2), y0, 1], [Math.floor((x0 + x1) / 2), y1 - 1, 3], [x0, Math.floor((y0 + y1) / 2), 0], [x1 - 1, Math.floor((y0 + y1) / 2), 2]]); // a platform from the walkway, facing in
+      for (const [px, py, d] of sidesP) { const [dx, dy] = DIRS[d], k = py * W + px, back = (py - dy) * W + px - dx; if (dirs[k] || dirs[back] || (x1 - x0) < 3 || (y1 - y0) < 3) continue; P.platform = { x: px, y: py, d }; break; }
+      continue; }
+    if (m >= 3 && r.w * r.h >= 12 && prng.chance(0.4)) { // a settling pool where the channel runs through the middle of the room
+      let best = null; for (let i = 0; i < N; i++) { if (cells[i] !== id || !dirs[i]) continue; const x = i % W, y = (i - x) / W, px = x + 0.5, py = y + 0.5;
+        if (![[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].every(([a, b]) => inner(px + a * 1.0, py + b * 1.0))) continue;
+        if ([0, 1, 2, 3].some(e => door.has(edgeKey(x, y, e)))) continue; const dd = Math.hypot(px - cxr, py - cyr); if (!best || dd < best[0]) best = [dd, i, px, py]; }
+      if (best) { const [, i, px, py] = best; pools.push({ room: id, kind: "pool", round: true, cx: px, cy: py, r: 0.72 }); pool[i] = 1; for (const [a, b] of DIRS) pool[i + b * W + a] = 1; } } }
+  // planks across the channel in the junction rooms, on a straight run, away from the doors and the number, off a pool
   const bridges = [];
-  for (const id of railRooms) { const r = byId.get(id); if (!r) continue; const opts = [];
-    for (let i = 0; i < N; i++) { if (cells[i] !== id || (dirs[i] !== 5 && dirs[i] !== 10)) continue; const x = i % W, y = (i - x) / W;
+  for (const id of railRooms) { const r = byId.get(id); if (!r || pools.some(q => q.room === id && q.kind === "cistern")) continue; const opts = [];
+    for (let i = 0; i < N; i++) { if (cells[i] !== id || (dirs[i] !== 5 && dirs[i] !== 10) || pool[i]) continue; const x = i % W, y = (i - x) / W;
       if (Math.abs(x + 0.5 - r.lx) < 1.2 && Math.abs(y + 0.5 - r.ly) < 1.2) continue;
       const side = dirs[i] === 5 ? [[0, -1], [0, 1]] : [[-1, 0], [1, 0]]; if (!side.every(([a, b]) => cells[(y + b) * W + x + a] === id && inRoom(r, x + a + 0.5, y + b + 0.5))) continue;
       if ([0, 1, 2, 3].some(e => door.has(edgeKey(x, y, e)))) continue;
       opts.push([Math.abs(x + 0.5 - r.x - r.w / 2) + Math.abs(y + 0.5 - r.y - r.h / 2), i]); }
     opts.sort((a, b) => a[0] - b[0]); if (opts.length) bridges.push(opts[0][1]); }
-  Object.assign(map.rails, { water: true, flow, sinks, bridges });
+  // timber platforms across the channel where a tunnel is three squares wide: a landing from walkway to walkway
+  const decks = [], hallAt = (x, y) => x >= 0 && y >= 0 && x < W && y < H && cells[y * W + x] === -1;
+  for (const i of prng.shuffle([...Array(N).keys()].filter(i => cells[i] === -1 && (dirs[i] === 5 || dirs[i] === 10) && !exitsAt.has(i)))) { const x = i % W, y = (i - x) / W, [px, py] = dirs[i] === 5 ? [0, 1] : [1, 0], [ux, uy] = [py, px];
+    if (![-1, 0, 1].every(t => hallAt(x + ux * t + px, y + uy * t + py) && hallAt(x + ux * t - px, y + uy * t - py) && hallAt(x + ux * t, y + uy * t))) continue;
+    if (decks.some(k => Math.abs(k % W - x) + Math.abs(Math.floor(k / W) - y) < 8) || prng.chance(0.55)) continue; decks.push(i); }
+  Object.assign(map.rails, { water: true, flow, sinks, bridges, pools, pool, decks });
 }
 
 /* Columns in a row from a to b (squares, along one axis), as classical builders set them out: equal bays, the same
@@ -4183,8 +4243,8 @@ function furnish(map, seed, o = {}) {
     feats.push({ type: "stairs", x, y, d, down });
   }
   const first = rooms.find(r => r.num === 1);
-  const onRail = (x, y) => !!(map.rails && map.rails.dirs[y * W + x]); // squares the mine's track runs over stay clear
-  if (map.rails) for (let i = 0; i < cells.length; i++) if (map.rails.dirs[i]) used.add((i % W) + "," + Math.floor(i / W));
+  const onRail = (x, y) => !!(map.rails && (map.rails.dirs[y * W + x] || (map.rails.pool && map.rails.pool[y * W + x]))); // squares the mine's track (a sewer's channel, its pools) runs over stay clear
+  if (map.rails) for (let i = 0; i < cells.length; i++) if (map.rails.dirs[i] || (map.rails.pool && map.rails.pool[i])) used.add((i % W) + "," + Math.floor(i / W));
   if (first && (!map.entry || map.entry.kind === "stairs")) stairsIn(first, false); // other ways in (doors, passages, shafts, circles) need no stair
   for (const f of map.entryFeats || []) feats.push(f); // steps up a stair passage, robbers' breaches
   for (const id of map.shafts || []) { const r = rooms.find(q => q.id === id); if (!r) continue; // a shaft down from above, its ladder
@@ -4486,7 +4546,7 @@ function furnish(map, seed, o = {}) {
   const maxDepth = Math.max(1, ...rooms.map(r => r.depth || 0)), deepness = r => (r.depth || 0) / maxDepth;
   const free = new Set(plain); const take = (r, p) => { r.purpose = p; free.delete(r); };
   { const E = ENTRY[Object.keys(THEMES).find(k => THEMES[k] === THEME)] || ENTRY.classic, er = map.entryRoom && byIdR.get(map.entryRoom); // the room the main way in leads into
-    if (er && E.room && (!er.role || E.room === "foyer") && !(map.voids || []).some(v => v.room === er.id)) { take(er, E.room); if (map.entry && map.entry.kind === "portal") er.portal = true; } }
+    if (er && E.room && (!er.role || E.room === "foyer") && !(map.voids || []).some(v => v.room === er.id)) { take(er, E.room === "junction" && map.rails && map.rails.water && map.rails.pools.some(q => q.room === er.id && q.kind === "cistern") ? "cistern" : E.room); if (map.entry && map.entry.kind === "portal") er.portal = true; } }
   const best = (score) => { let b = null, bs = -Infinity; for (const r of free) { const s = score(r); if (s !== null && s > bs) { bs = s; b = r; } } return b; };
   const has = p => rooms.some(r => r.purpose === p || (p === "dining" && (r.role === "mess" || r.role === "great")));
   if (plain.length) {
@@ -4567,7 +4627,7 @@ function furnish(map, seed, o = {}) {
       ["conservatory", r => !has("conservatory") && area(r) >= 16 && Math.min(r.w, r.h) >= 4 ? 1.5 + prng.f() * 2 : null],
     ]);
     const plan = (THEME.purposes || ["guardroom", "dining", "kitchen", "storeroom", "armoury", "quarters", "study", "chapel", "forge", "dormitory", "prison", "torture", "laboratory", "treasury", "workshop", "stable", "audience", "trophy", "privy", "wellroom"]).map(p => [p, RULES[p]]);
-    if (map.rails && map.rails.water) for (const r of [...free]) if (map.rails.rooms.has(r.id)) take(r, "junction"); // the channel runs through it: a junction; the dry rooms are left for the rest
+    if (map.rails && map.rails.water) for (const r of [...free]) if (map.rails.rooms.has(r.id)) take(r, map.rails.pools.some(q => q.room === r.id && q.kind === "cistern") ? "cistern" : "junction"); // the channel runs through it: a junction; the dry rooms are left for the rest
     const nEmpty = Math.round(free.size * Math.min(0.85, emptyShare + (THEME.emptyBoost || 0)));
     const sure = new Set(["guardroom", "storeroom", "kitchen", "burial", "offering", "forgehall", "brewery", "camp", "den", "grotto"]);
     for (const [p, score] of plan) { if (free.size <= nEmpty) break; if (prng.chance(sure.has(p) ? 0.9 : 0.6)) { const r = best(score); if (r) take(r, p); } }
@@ -5162,6 +5222,11 @@ function furnish(map, seed, o = {}) {
         if (prng.chance(0.7)) pipeRun();
         if (prng.chance(0.5)) put(1, undefined, (cs, d) => wallPiece("ladder", cs, d, 0.3, blocks(false, false)));
         break; }
+      case "cistern": { // round the basin's walkway: pipes and their valves along a wall, a ladder up to the street, a lantern
+        pipeRun(); if (prng.chance(0.5)) pipeRun();
+        if (prng.chance(0.6)) put(1, undefined, (cs, d) => wallPiece("ladder", cs, d, 0.3, blocks(false, false)));
+        if (prng.chance(0.5)) lantern();
+        break; }
       case "hideout": { // a thieves' den in a dry room off the sewer: bedrolls by the walls, a table and stools, the loot in chests, a brazier for warmth
         many(Math.round(3 * density), () => put(2, undefined, (cs, d) => { const [x, y] = cs[0], [dx, dy] = DIRS[d], [x2, y2] = cs[1], cx = (x + x2 + 1) / 2 + dx * 0.12, cy = (y + y2 + 1) / 2 + dy * 0.12; feats.push({ type: "bedroll", x: cx, y: cy, w: dx ? 0.42 : 0.85, h: dx ? 0.85 : 0.42, ...blocks(false, false) }); }));
         onAxis(0.8, 0.8, (px, py) => { feats.push({ type: "squaretable", x: px, y: py, w: 0.6, ...blocks(true, false) });
@@ -5747,6 +5812,8 @@ function legendFor(map, st) {
   if (map.theme === "sewer") add("channel", "Channel with walkways (arrows: the flow), sluice gate");
   if (map.rails && map.rails.water && map.rails.ends.length) add("inflow", "Pipe in the wall, water running in");
   if (map.rails && map.rails.water && map.rails.bridges.length) add("planks", "Planks across the channel");
+  if (map.rails && map.rails.water && map.rails.pools.length) add("cistern", map.rails.pools.some(q => q.kind === "cistern") ? (map.rails.pools.some(q => q.kind !== "cistern") ? "Cistern (ladder down from its platform), settling pool" : "Cistern, ladder down from its platform") : "Settling pool, a walkway round it");
+  if (map.rails && map.rails.water && map.rails.decks.length) add("deck", "Timber platform over the channel");
   if (st.decor && has("pipe")) add("f:pipe", "Pipe and valve wheel");
   if (st.decor && has("refuse")) add("f:refuse", "Refuse heap");
   if (st.decor && has("sconce")) add("sconce", "Torch sconce");
@@ -5775,6 +5842,7 @@ function mapFrame(map, st) {
 // mix two #rrggbb colours: t = 0 gives a, t = 1 gives b
 function mixHex(a, b, t) { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), A = p(a), B = p(b); return "#" + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, "0")).join(""); }
 function renderMap(canvas, map, st, S) {
+  const afterWalls = []; // drawn over the walls, once they are down (a sewer's pipes standing out of them)
   const pal = PALETTES[st.palette];
   // the stone styles share one drawing; their tone sets the colour of the stones (and of columns and rubble with them)
   const lum = h => { const v = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); return v[0] * 0.3 + v[1] * 0.59 + v[2] * 0.11; };
@@ -7390,60 +7458,102 @@ function renderMap(canvas, map, st, S) {
           for (const s2 of [-1, 1]) { const px = ns ? x + 0.5 + s2 * 0.37 : x + 0.5, py = ew ? y + 0.5 + s2 * 0.37 : y + 0.5; ctx.fillRect((px - 0.09) * S, (py - 0.09) * S, 0.18 * S, 0.18 * S); ctx.strokeRect((px - 0.09) * S, (py - 0.09) * S, 0.18 * S, 0.18 * S); }
 }
       } else if (map.theme === "sewer" && map.rails) {
-        // The sewer's channel: water running down the middle of every tunnel with a walkway either side, through the
-        // junction chambers, off the map at an outfall. Where it stops short it comes in from a pipe in the wall (or
-        // drains away down a grate, at the network's lowest point). Chevrons in the water show which way it flows;
-        // planks cross it in the chambers; sluice gates stand across it in the tunnels; little pipes in the tunnel
-        // walls trickle into it.
-        const RC = map.rails, RD = RC.dirs, [straights, arcs, stops] = trackParts(), CW = 0.36, wood = mixHex(pal.floorAlt, "#8a6a42", 0.45);
-        const sinks = new Set(RC.sinks), bridged = new Set(RC.bridges), busy = new Set(RC.bridges);
+        // The sewer's channel: water running down every tunnel and through the junction chambers, off the map at an
+        // outfall. It is as wide as the tunnel lets it be: a narrow channel between two ledges in a tunnel a square wide,
+        // wider with a walkway beside it, wider still between walkways on both sides (and in a chamber), tapering where
+        // the width changes. Where it stops short it comes in from a pipe in the wall (drawn over the wall, after it), or
+        // drains away down a grate. Chevrons show the flow; planks cross it in the chambers, timber platforms in the wide
+        // tunnels; sluice gates stand across it; little pipes in the tunnel walls trickle into it. Cisterns and settling
+        // pools are drawn over it.
+        const RC = map.rails, RD = RC.dirs, [straights, arcs, stops] = trackParts(), wood = mixHex(pal.floorAlt, "#8a6a42", 0.45), N0 = RD.length;
+        const sinks = new Set(RC.sinks), bridged = new Set(RC.bridges), pooled = RC.pool || new Uint8Array(N0), busy = new Set([...RC.bridges, ...(RC.decks || [])]);
+        const flo = (x, y) => map.floorAt(x, y), cw = new Float32Array(N0);
+        for (let i = 0; i < N0; i++) { const b = RD[i] & 15; if (!b) continue; const x = i % W, y = (i - x) / W, cx = x + 0.5, cy = y + 0.5;
+          if (b === 5 || b === 10) { const [px, py] = b === 5 ? [0, 1] : [1, 0]; cw[i] = [0.36, 0.5, 0.72][(flo(cx + px * 0.9, cy + py * 0.9) ? 1 : 0) + (flo(cx - px * 0.9, cy - py * 0.9) ? 1 : 0)]; }
+          else cw[i] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].every(([a, c]) => flo(cx + a * 0.9, cy + c * 0.9)) ? 0.72 : 0.36; }
+        const cellOf = (x, y) => { const cx = Math.floor(x), cy = Math.floor(y); return cx < 0 || cy < 0 || cx >= W || cy >= H ? -1 : cy * W + cx; };
+        const edgeW = (i, d) => { const x = i % W, y = (i - x) / W, k = cellOf(x + 0.5 + DIRS[d][0], y + 0.5 + DIRS[d][1]); return k >= 0 && RD[k] ? Math.min(cw[i], cw[k]) : cw[i]; };
+        const dirOf = (ux, uy) => ux > 0.5 ? 0 : uy > 0.5 ? 1 : ux < -0.5 ? 2 : 3;
         const ends = stops.map(([cx, cy, d]) => { const [dx, dy] = DIRS[d], i = Math.floor(cy) * W + Math.floor(cx), wall = !map.floorAt(cx - dx * 0.62, cy - dy * 0.62);
           return { cx, cy, d, i, kind: sinks.has(i) ? "drain" : wall ? "pipe" : "drain" }; });
-        const lay = (w, ink) => { ctx.lineWidth = S * w; ctx.lineCap = "butt"; ctx.beginPath();
-          for (const [x0, y0, x1, y1] of straights) { ctx.moveTo(x0 * S, y0 * S); ctx.lineTo(x1 * S, y1 * S); }
-          for (const e of ends) if (e.kind === "pipe") { const [dx, dy] = DIRS[e.d]; ctx.moveTo(e.cx * S, e.cy * S); ctx.lineTo((e.cx - dx * 0.5) * S, (e.cy - dy * 0.5) * S); }
-          for (const [ox, oy, a1, sw] of arcs) { ctx.moveTo((ox + Math.cos(a1) * 0.5) * S, (oy + Math.sin(a1) * 0.5) * S); ctx.arc(ox * S, oy * S, 0.5 * S, a1, a1 + sw, sw < 0); }
-          ctx.stroke(); ctx.beginPath(); for (const e of ends) if (e.kind === "drain") { ctx.moveTo((e.cx + w / 2) * S, e.cy * S); ctx.arc(e.cx * S, e.cy * S, w / 2 * S, 0, Math.PI * 2); } ctx.fillStyle = ctx.strokeStyle; ctx.fill(); };
-        ctx.strokeStyle = pal.ink; lay(CW + 0.08); ctx.strokeStyle = pal.water; lay(CW);
+        // the pieces: [x0, y0, w0, x1, y1, w1] bands along a straight line (wm: the width at the middle), and arcs
+        const bands = [], rings = [];
+        for (const [x0, y0, x1, y1] of straights) { const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, d = dirOf(ux, uy);
+          if (L > 1.01) { const i = cellOf(x0 - ux * 0.5, y0 - uy * 0.5); bands.push([[x0, y0, cw[i]], [x1, y1, cw[i]]]); continue; } // out past the map's edge
+          const i = cellOf((x0 + x1) / 2, (y0 + y1) / 2); if (i < 0) continue;
+          if (L > 0.99) bands.push([[x0, y0, edgeW(i, (d + 2) % 4)], [(x0 + x1) / 2, (y0 + y1) / 2, cw[i]], [x1, y1, edgeW(i, d)]]);
+          else bands.push([[x0, y0, cw[i]], [x1, y1, edgeW(i, d)]]); }
+        for (const e of ends) if (e.kind === "pipe") { const [dx, dy] = DIRS[e.d]; bands.push([[e.cx, e.cy, cw[e.i]], [e.cx - dx * 0.5, e.cy - dy * 0.5, cw[e.i]]]); }
+        for (const [ox, oy, a1, sw] of arcs) { const am = a1 + sw / 2, i = cellOf(ox + Math.cos(am) * 0.5, oy + Math.sin(am) * 0.5); if (i < 0) continue;
+          const da = dirOf(-Math.cos(a1), -Math.sin(a1)) , db = dirOf(-Math.cos(a1 + sw), -Math.sin(a1 + sw)); // the edges the arc's ends lie on, seen from the corner
+          const xa = ox + Math.cos(a1) * 0.5, ya = oy + Math.sin(a1) * 0.5, xb = ox + Math.cos(a1 + sw) * 0.5, yb = oy + Math.sin(a1 + sw) * 0.5, cx = i % W + 0.5, cy = Math.floor(i / W) + 0.5;
+          rings.push([ox, oy, a1, sw, edgeW(i, dirOf(xa - cx, ya - cy)), edgeW(i, dirOf(xb - cx, yb - cy))]); }
+        const lay = extra => { ctx.beginPath();
+          for (const pts of bands) { const [ax, ay] = pts[0], [bx, by] = pts[pts.length - 1], L = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / L, ny = (bx - ax) / L;
+            pts.forEach(([x, y, w], k) => { const h = (w + extra) / 2; k ? ctx.lineTo((x + nx * h) * S, (y + ny * h) * S) : ctx.moveTo((x + nx * h) * S, (y + ny * h) * S); });
+            for (let k = pts.length - 1; k >= 0; k--) { const [x, y, w] = pts[k], h = (w + extra) / 2; ctx.lineTo((x - nx * h) * S, (y - ny * h) * S); } ctx.closePath(); }
+          for (const [ox, oy, a1, sw, wa, wb] of rings) { const n = 10, P = (t, side) => { const a = a1 + sw * t, R = 0.5 + side * ((wa + (wb - wa) * t) + extra) / 2; return [(ox + Math.cos(a) * R) * S, (oy + Math.sin(a) * R) * S]; };
+            for (let k = 0; k <= n; k++) ctx[k ? "lineTo" : "moveTo"](...P(k / n, 1)); for (let k = n; k >= 0; k--) ctx.lineTo(...P(k / n, -1)); ctx.closePath(); }
+          for (const e of ends) if (e.kind === "drain") { const R = (cw[e.i] + extra) / 2; ctx.moveTo((e.cx + R) * S, e.cy * S); ctx.arc(e.cx * S, e.cy * S, R * S, 0, Math.PI * 2); }
+          ctx.fill("nonzero"); };
+        ctx.fillStyle = pal.ink; lay(0.08); ctx.fillStyle = pal.water; lay(0);
         ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.lineCap = "butt"; ctx.beginPath(); // ripples
-        for (let i = 0; i < RD.length; i++) { const b = RD[i] & 15; if (b !== 5 && b !== 10) continue; const x = i % W, y = (i - x) / W, xm = x + 0.5, ym = y + 0.5;
-          if (b === 5) { ctx.moveTo((xm - 0.12) * S, ym * S); ctx.quadraticCurveTo(xm * S, (ym - 0.05) * S, (xm + 0.12) * S, ym * S); } else { ctx.moveTo(xm * S, (ym - 0.12) * S); ctx.quadraticCurveTo((xm - 0.05) * S, ym * S, xm * S, (ym + 0.12) * S); } }
+        for (let i = 0; i < N0; i++) { const b = RD[i] & 15; if ((b !== 5 && b !== 10) || pooled[i]) continue; const x = i % W, y = (i - x) / W, xm = x + 0.5, ym = y + 0.5, offs = cw[i] > 0.6 ? [-0.16, 0.16] : [0];
+          for (const o2 of offs) { if (b === 5) { const yy = ym + o2, xx = xm + o2 * 0.8; ctx.moveTo((xx - 0.12) * S, yy * S); ctx.quadraticCurveTo(xx * S, (yy - 0.05) * S, (xx + 0.12) * S, yy * S); } else { const xx = xm + o2, yy = ym - o2 * 0.8; ctx.moveTo(xx * S, (yy - 0.12) * S); ctx.quadraticCurveTo((xx - 0.05) * S, yy * S, xx * S, (yy + 0.12) * S); } } }
         ctx.stroke();
         const straight = i => { const b = RD[i] & 15; return b === 5 || b === 10; };
-        for (let i = 0; i < RD.length; i++) { const b = RD[i] & 15; if (!b) continue; const x = i % W, y = (i - x) / W, n = [0, 1, 2, 3].filter(d => b & (1 << d)).length;
-          if (n >= 3) { drawFeature({ type: "grate", x: x + 0.5, y: y + 0.5, s: 0.34 }); busy.add(i); continue; } // a grate where channels meet
-          if (!straight(i) || at(x, y) !== -1 || (x * 7 + y * 13) % 19) continue; busy.add(i); // a sluice gate across the channel: a frame at the walls, the gate between
-          const ew = b === 5; ctx.strokeStyle = pal.ink; ctx.fillStyle = pal.wallFill; ctx.lineWidth = Math.max(1, S * 0.035);
-          const gx = ew ? (x + 0.45) * S : (x + 0.15) * S, gy = ew ? (y + 0.15) * S : (y + 0.45) * S, gw = ew ? S * 0.1 : S * 0.7, gh = ew ? S * 0.7 : S * 0.1; ctx.fillRect(gx, gy, gw, gh); ctx.strokeRect(gx, gy, gw, gh); }
-        for (const i of bridged) { const x = i % W, y = (i - x) / W, ew = (RD[i] & 15) === 5, cx = x + 0.5, cy = y + 0.5; // planks laid across
-          const a = ew ? 0.34 : 0.7, c = ew ? 0.7 : 0.34; ctx.fillStyle = wood; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.fillRect((cx - a / 2) * S, (cy - c / 2) * S, a * S, c * S); ctx.strokeRect((cx - a / 2) * S, (cy - c / 2) * S, a * S, c * S);
-          ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.beginPath(); for (const t of [-1 / 6, 1 / 6]) { if (ew) { ctx.moveTo((cx + t) * S, (cy - c / 2) * S); ctx.lineTo((cx + t) * S, (cy + c / 2) * S); } else { ctx.moveTo((cx - a / 2) * S, (cy + t) * S); ctx.lineTo((cx + a / 2) * S, (cy + t) * S); } } ctx.stroke(); }
+        for (let i = 0; i < N0; i++) { const b = RD[i] & 15; if (!b || pooled[i]) continue; const x = i % W, y = (i - x) / W, n = [0, 1, 2, 3].filter(d => b & (1 << d)).length;
+          if (n >= 3) { drawFeature({ type: "grate", x: x + 0.5, y: y + 0.5, s: Math.min(0.5, cw[i] * 0.8) }); busy.add(i); continue; } // a grate where channels meet
+          if (!straight(i) || at(x, y) !== -1 || busy.has(i) || (x * 7 + y * 13) % 19) continue; busy.add(i); // a sluice gate across the channel, its posts on the ledges
+          const ew = b === 5, L = cw[i] + 0.22; ctx.strokeStyle = pal.ink; ctx.fillStyle = pal.wallFill; ctx.lineWidth = Math.max(1, S * 0.035);
+          const gx = ew ? (x + 0.45) * S : (x + 0.5 - L / 2) * S, gy = ew ? (y + 0.5 - L / 2) * S : (y + 0.45) * S, gw = ew ? S * 0.1 : S * L, gh = ew ? S * L : S * 0.1; ctx.fillRect(gx, gy, gw, gh); ctx.strokeRect(gx, gy, gw, gh); }
+        const deck = (cx, cy, ew, along, across, posts) => { // timber laid across the channel: boards running across it, the joists' ends showing
+          const a = ew ? along : across, c = ew ? across : along; ctx.fillStyle = wood; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.fillRect((cx - a / 2) * S, (cy - c / 2) * S, a * S, c * S); ctx.strokeRect((cx - a / 2) * S, (cy - c / 2) * S, a * S, c * S);
+          ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.beginPath(); const nb = Math.max(2, Math.round(along / 0.16)); for (let k = 1; k < nb; k++) { const t = -along / 2 + along * k / nb; if (ew) { ctx.moveTo((cx + t) * S, (cy - c / 2) * S); ctx.lineTo((cx + t) * S, (cy + c / 2) * S); } else { ctx.moveTo((cx - a / 2) * S, (cy + t) * S); ctx.lineTo((cx + a / 2) * S, (cy + t) * S); } } ctx.stroke();
+          if (posts) { ctx.fillStyle = pal.ink; for (const sa of [-1, 1]) for (const sc of [-1, 1]) { const px = cx + sa * (a / 2 - 0.06), py = cy + sc * (c / 2 - 0.06); ctx.fillRect((px - 0.04) * S, (py - 0.04) * S, 0.08 * S, 0.08 * S); } } };
+        for (const i of bridged) { const x = i % W, y = (i - x) / W; deck(x + 0.5, y + 0.5, (RD[i] & 15) === 5, 0.36, cw[i] + 0.34, false); } // planks laid across
+        for (const i of RC.decks || []) { const x = i % W, y = (i - x) / W, ew = (RD[i] & 15) === 5; deck(x + 0.5, y + 0.5, ew, 0.9, 2.7, true); } // a landing from walkway to walkway
+        // cisterns and settling pools: the water within a stone kerb; a cistern's platform jutting in, a ladder down from it
+        for (const q of RC.pools || []) {
+          const outline = () => { ctx.beginPath(); if (q.round) ctx.arc(q.cx * S, q.cy * S, q.r * S, 0, Math.PI * 2); else ctx.rect(q.x0 * S, q.y0 * S, (q.x1 - q.x0) * S, (q.y1 - q.y0) * S); };
+          outline(); ctx.fillStyle = pal.water; ctx.fill(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.2, S * 0.06); ctx.stroke();
+          ctx.save(); outline(); ctx.clip(); ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.beginPath(); const jr = RNG(map.seed + "|basin|" + q.room);
+          const bx0 = q.round ? q.cx - q.r : q.x0, by0 = q.round ? q.cy - q.r : q.y0, bx1 = q.round ? q.cx + q.r : q.x1, by1 = q.round ? q.cy + q.r : q.y1;
+          for (let k = 0, n = Math.round((bx1 - bx0) * (by1 - by0) * 1.2); k < n; k++) { const x = jr.range(bx0, bx1), y = jr.range(by0, by1); ctx.moveTo((x - 0.12) * S, y * S); ctx.quadraticCurveTo(x * S, (y - 0.05) * S, (x + 0.12) * S, y * S); }
+          ctx.stroke(); ctx.restore();
+          outline(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.7, S * 0.02); if (q.round) { ctx.beginPath(); ctx.arc(q.cx * S, q.cy * S, (q.r + 0.1) * S, 0, Math.PI * 2); ctx.stroke(); } else ctx.strokeRect((q.x0 - 0.1) * S, (q.y0 - 0.1) * S, (q.x1 - q.x0 + 0.2) * S, (q.y1 - q.y0 + 0.2) * S); // the kerb
+          if (q.platform) { const { x, y, d } = q.platform, [dx, dy] = DIRS[d], ax = dy ? 1 : 0, ay = dx ? 1 : 0, bx = x + 0.5 - dx * 0.5, by = y + 0.5 - dy * 0.5; // from the kerb at (bx, by) into the basin
+            const P = (u, v) => [(bx + ax * u + dx * v) * S, (by + ay * u + dy * v) * S]; ctx.fillStyle = pal.floor; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.045);
+            ctx.beginPath(); ctx.moveTo(...P(-0.42, -0.12)); ctx.lineTo(...P(-0.42, 0.75)); ctx.lineTo(...P(0.42, 0.75)); ctx.lineTo(...P(0.42, -0.12)); ctx.fill(); ctx.stroke();
+            ctx.lineWidth = Math.max(0.7, S * 0.022); ctx.beginPath(); for (const s2 of [-0.13, 0.13]) { ctx.moveTo(...P(s2, 0.75)); ctx.lineTo(...P(s2, 1.05)); } for (const v of [0.84, 0.95]) { ctx.moveTo(...P(-0.13, v)); ctx.lineTo(...P(0.13, v)); } ctx.stroke(); } }
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.7, S * 0.024); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.beginPath(); // which way the water runs
-        for (let i = 0; i < RD.length; i++) { if (!straight(i) || busy.has(i) || RC.flow[i] < 0) continue; const x = i % W, y = (i - x) / W; if ((x * 7 + y * 11) % 5) continue;
+        for (let i = 0; i < N0; i++) { if (!straight(i) || busy.has(i) || pooled[i] || RC.flow[i] < 0) continue; const x = i % W, y = (i - x) / W; if ((x * 7 + y * 11) % 5) continue;
           const ds = [0, 1, 2, 3].filter(d => RD[i] & (1 << d)), down = ds.map(d => { const k = (y + DIRS[d][1]) * W + x + DIRS[d][0]; return [d, RC.flow[k]]; }).filter(([, f]) => f >= 0 && f < RC.flow[i]);
-          if (down.length !== 1) continue; busy.add(i); const [dx, dy] = DIRS[down[0][0]], cx = x + 0.5, cy = y + 0.5;
-          for (const s2 of [-1, 1]) { ctx.moveTo((cx - dx * 0.07 - dy * 0.1 * s2) * S, (cy - dy * 0.07 + dx * 0.1 * s2) * S); ctx.lineTo((cx + dx * 0.07) * S, (cy + dy * 0.07) * S); } }
+          if (down.length !== 1) continue; busy.add(i); const [dx, dy] = DIRS[down[0][0]], cx = x + 0.5, cy = y + 0.5, k = Math.min(1.6, cw[i] / 0.36);
+          for (const s2 of [-1, 1]) { ctx.moveTo((cx - dx * 0.07 * k - dy * 0.1 * k * s2) * S, (cy - dy * 0.07 * k + dx * 0.1 * k * s2) * S); ctx.lineTo((cx + dx * 0.07 * k) * S, (cy + dy * 0.07 * k) * S); } }
         ctx.stroke(); ctx.lineCap = "butt"; ctx.lineJoin = "miter";
-        const pipeMouth = (wx, wy, d, w, out) => { // a pipe's end standing out of the wall at (wx, wy), the wall in direction d: its rim, the dark bore, water spilling from it
+        const pipeMouth = (wx, wy, d, w, out) => { // a pipe's end standing out of the wall at (wx, wy), the wall in direction d: the barrel, a thick rim at its mouth, the dark bore
           const [dx, dy] = DIRS[d], ax = dy ? 1 : 0, ay = dx ? 1 : 0, P = (u, v) => [(wx + ax * u - dx * v) * S, (wy + ay * u - dy * v) * S];
-          ctx.fillStyle = mixHex(pal.wallFill, pal.floorAlt, 0.4); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.03);
-          ctx.beginPath(); ctx.moveTo(...P(-w / 2, -0.04)); ctx.lineTo(...P(w / 2, -0.04)); ctx.lineTo(...P(w / 2, out)); ctx.lineTo(...P(-w / 2, out)); ctx.closePath(); ctx.fill(); ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(...P(-w / 2 - 0.03, out - 0.05)); ctx.lineTo(...P(w / 2 + 0.03, out - 0.05)); ctx.lineTo(...P(w / 2 + 0.03, out)); ctx.lineTo(...P(-w / 2 - 0.03, out)); ctx.closePath(); ctx.fill(); ctx.stroke(); // the rim
-          ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.ellipse(...P(0, out), w * 0.34 * S, 0.035 * S, dx ? Math.PI / 2 : 0, 0, Math.PI * 2); ctx.fill(); };
+          const box = (u0, u1, v0, v1) => { ctx.beginPath(); ctx.moveTo(...P(u0, v0)); ctx.lineTo(...P(u1, v0)); ctx.lineTo(...P(u1, v1)); ctx.lineTo(...P(u0, v1)); ctx.closePath(); ctx.fill(); ctx.stroke(); };
+          ctx.save(); ctx.globalAlpha = 0.25; ctx.fillStyle = pal.ink; const sh = 0.06; ctx.beginPath(); ctx.moveTo(...P(-w / 2 - 0.05 + sh, -0.12)); ctx.lineTo(...P(w / 2 + 0.05 + sh, -0.12)); ctx.lineTo(...P(w / 2 + 0.05 + sh, out + sh)); ctx.lineTo(...P(-w / 2 - 0.05 + sh, out + sh)); ctx.closePath(); ctx.fill(); ctx.restore(); // a soft shadow on the floor, lifting it off the wall
+          ctx.fillStyle = w > 0.3 ? mixHex(pal.ink, pal.floorAlt, 0.55) : mixHex(pal.wallFill, pal.floorAlt, 0.35); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * (w > 0.3 ? 0.055 : 0.04)); // an inflow's iron barrel is darker, so it reads at a glance
+          box(-w / 2, w / 2, -0.12, out); box(-w / 2 - 0.06, w / 2 + 0.06, out - 0.1, out); // the barrel, the rim
+          ctx.save(); if (w > 0.3) ctx.strokeStyle = pal.floorAlt; ctx.lineWidth = Math.max(0.6, S * (w > 0.3 ? 0.03 : 0.018)); ctx.beginPath(); ctx.moveTo(...P(-w / 4, 0)); ctx.lineTo(...P(-w / 4, out - 0.12)); ctx.stroke(); ctx.restore(); // its shine
+          ctx.fillStyle = pal.chasm || pal.ink; ctx.beginPath(); ctx.ellipse(...P(0, out), w * 0.38 * S, 0.045 * S, dx ? Math.PI / 2 : 0, 0, Math.PI * 2); ctx.fill(); };
         const drain = (x, y, R) => { // a round iron grate over a shaft: dark below, the bars across, a rim
           ctx.fillStyle = pal.chasm || pal.ink; ctx.beginPath(); ctx.arc(x * S, y * S, R * S, 0, Math.PI * 2); ctx.fill();
           ctx.save(); ctx.clip(); ctx.strokeStyle = pal.floorAlt; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); for (let t = -R + R / 2.5; t < R - 0.01; t += R / 2.5) { ctx.moveTo((x + t) * S, (y - R) * S); ctx.lineTo((x + t) * S, (y + R) * S); } ctx.stroke(); ctx.restore();
           ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.045); ctx.beginPath(); ctx.arc(x * S, y * S, R * S, 0, Math.PI * 2); ctx.stroke(); };
         for (const e of ends) { const [dx, dy] = DIRS[e.d];
-          if (e.kind === "pipe") { pipeMouth(e.cx - dx * 0.5, e.cy - dy * 0.5, (e.d + 2) % 4, 0.46, 0.27); // water falls from it into the channel: rings spreading below the mouth
-            ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.beginPath(); for (const [t, w2] of [[0.1, 0.1], [0.2, 0.15]]) { const px = e.cx - dx * t, py = e.cy - dy * t;
+          if (e.kind === "pipe") { const w = Math.max(0.46, cw[e.i] + 0.1); afterWalls.push(() => pipeMouth(e.cx - dx * 0.5, e.cy - dy * 0.5, (e.d + 2) % 4, w, 0.38)); // over the wall, so it stands out of it
+            ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.beginPath(); for (const [t, w2] of [[0.0, 0.1], [-0.12, 0.15]]) { const px = e.cx - dx * t, py = e.cy - dy * t; // rings spreading where it falls
               ctx.moveTo((px - dy * w2 - dx * 0.02) * S, (py - dx * w2 - dy * 0.02) * S); ctx.quadraticCurveTo((px + dx * 0.05) * S, (py + dy * 0.05) * S, (px + dy * w2 - dx * 0.02) * S, (py + dx * w2 - dy * 0.02) * S); } ctx.stroke(); }
           else drain(e.cx, e.cy, sinks.has(e.i) ? 0.3 : 0.24); } // a drain: where the water goes down to the deeper sewers
-        for (const i of RC.sinks) if (!stops.some(([cx, cy]) => Math.floor(cy) * W + Math.floor(cx) === i) && !(RD[i] & 16)) drain(i % W + 0.5, Math.floor(i / W) + 0.5, 0.3);
-        for (let i = 0; i < RD.length; i++) { if (!straight(i) || busy.has(i) || at(i % W, Math.floor(i / W)) !== -1) continue; const x = i % W, y = (i - x) / W; if ((x * 5 + y * 3) % 7) continue; // a small pipe in a tunnel wall, trickling into the channel
+        for (const i of RC.sinks) if (!stops.some(([cx, cy]) => Math.floor(cy) * W + Math.floor(cx) === i) && !(RD[i] & 16) && !pooled[i]) drain(i % W + 0.5, Math.floor(i / W) + 0.5, 0.3);
+        for (let i = 0; i < N0; i++) { if (!straight(i) || busy.has(i) || pooled[i] || at(i % W, Math.floor(i / W)) !== -1) continue; const x = i % W, y = (i - x) / W; if ((x * 5 + y * 3) % 7) continue; // a small pipe in a tunnel wall, trickling into the channel
           const ew = (RD[i] & 15) === 5, s2 = (x + y) % 2 ? 1 : -1, d = ew ? (s2 > 0 ? 1 : 3) : (s2 > 0 ? 0 : 2), [dx, dy] = DIRS[d], wx = x + 0.5 + dx * 0.5, wy = y + 0.5 + dy * 0.5;
-          if (map.floorAt(wx + dx * 0.1, wy + dy * 0.1)) continue; pipeMouth(wx, wy, d, 0.2, 0.17);
-          ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.setLineDash([S * 0.03, S * 0.03]); ctx.beginPath(); ctx.moveTo((wx - dx * 0.18) * S, (wy - dy * 0.18) * S); ctx.lineTo((wx - dx * (0.5 - CW / 2)) * S, (wy - dy * (0.5 - CW / 2)) * S); ctx.stroke(); ctx.setLineDash([]); }
+          if (map.floorAt(wx + dx * 0.1, wy + dy * 0.1)) continue; afterWalls.push(() => pipeMouth(wx, wy, d, 0.22, 0.2));
+          ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.setLineDash([S * 0.03, S * 0.03]); ctx.beginPath(); ctx.moveTo((wx - dx * 0.2) * S, (wy - dy * 0.2) * S); ctx.lineTo((wx - dx * (0.5 - cw[i] / 2)) * S, (wy - dy * (0.5 - cw[i] / 2)) * S); ctx.stroke(); ctx.setLineDash([]); }
       }
     }
     const shown = f => st.decor || LAYOUT.has(f.type);
@@ -7753,6 +7863,7 @@ function renderMap(canvas, map, st, S) {
     ctx.beginPath(); ctx.moveTo(...tip); ctx.lineTo(back[0] - dy * a * 0.7, back[1] + dx * a * 0.7); ctx.lineTo(back[0] + dy * a * 0.7, back[1] - dx * a * 0.7); ctx.closePath(); ctx.stroke(); ctx.fill();
     ctx.lineJoin = "miter";
   }
+  for (const fn of afterWalls) fn();
   // ---- collapsed walls: broken ends and fallen blocks, in the map's own wall style ----
   // stone walls drop stone blocks; outlined walls, outlined pieces; ink walls, solid shards
   const blockStyle = () => st.walls === "stone" || st.walls === "double" ? { fill: pal.wallFill, line: true } : { fill: pal.ink, line: false };
@@ -7912,13 +8023,20 @@ function renderMap(canvas, map, st, S) {
     else if (kind === "chimney") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04); ctx.setLineDash([S * 0.22, S * 0.14]); ctx.beginPath(); ctx.arc(S * 0.5, S * 0.5, S * 0.36, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.beginPath(); ctx.moveTo(S * 0.34, S * 0.34); ctx.lineTo(S * 0.66, S * 0.66); ctx.moveTo(S * 0.66, S * 0.34); ctx.lineTo(S * 0.34, S * 0.66); ctx.stroke(); }
     else if (kind === "rails") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.7, S * 0.02); ctx.beginPath(); for (let t = 0.125; t < 1; t += 0.25) { ctx.moveTo(t * S, S * 0.26); ctx.lineTo(t * S, S * 0.74); } ctx.stroke(); ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.beginPath(); for (const o2 of [0.35, 0.65]) { ctx.moveTo(0, o2 * S); ctx.lineTo(S, o2 * S); } ctx.stroke(); }
+    else if (kind === "cistern") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.strokeRect(S * 0.08, S * 0.08, S * 0.84, S * 0.84); // the kerb, the basin, the platform and its ladder
+      ctx.fillStyle = pal.water; ctx.lineWidth = Math.max(1, S * 0.04); ctx.fillRect(S * 0.15, S * 0.15, S * 0.7, S * 0.7); ctx.strokeRect(S * 0.15, S * 0.15, S * 0.7, S * 0.7);
+      ctx.fillStyle = pal.floorAlt; ctx.fillRect(S * 0.38, S * 0.62, S * 0.24, S * 0.25); ctx.lineWidth = Math.max(0.8, S * 0.03); ctx.beginPath(); ctx.moveTo(S * 0.38, S * 0.87); ctx.lineTo(S * 0.38, S * 0.62); ctx.lineTo(S * 0.62, S * 0.62); ctx.lineTo(S * 0.62, S * 0.87); ctx.stroke();
+      ctx.lineWidth = Math.max(0.6, S * 0.018); ctx.beginPath(); for (const x of [0.44, 0.56]) { ctx.moveTo(S * x, S * 0.62); ctx.lineTo(S * x, S * 0.5); } for (const y of [0.53, 0.58]) { ctx.moveTo(S * 0.44, S * y); ctx.lineTo(S * 0.56, S * y); } ctx.stroke(); }
+    else if (kind === "deck") { ctx.fillStyle = pal.ink; ctx.fillRect(0, S * 0.28, S, S * 0.44); ctx.fillStyle = pal.water; ctx.fillRect(0, S * 0.32, S, S * 0.36); // the channel, a broad timber deck over it on posts
+      const wood = mixHex(pal.floorAlt, "#8a6a42", 0.45); ctx.fillStyle = wood; ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.03); ctx.fillRect(S * 0.15, S * 0.1, S * 0.7, S * 0.8); ctx.strokeRect(S * 0.15, S * 0.1, S * 0.7, S * 0.8);
+      ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.beginPath(); for (const t of [0.29, 0.43, 0.57, 0.71]) { ctx.moveTo(S * t, S * 0.1); ctx.lineTo(S * t, S * 0.9); } ctx.stroke(); }
     else if (kind === "channel" || kind === "inflow" || kind === "planks") { // the channel across the square, walkways either side
       ctx.fillStyle = pal.ink; ctx.fillRect(kind === "inflow" ? S * 0.1 : 0, S * 0.28, S, S * 0.44); ctx.fillStyle = pal.water; ctx.fillRect(kind === "inflow" ? S * 0.1 : 0, S * 0.32, S, S * 0.36);
       ctx.strokeStyle = pal.ink; ctx.fillStyle = pal.wallFill; ctx.lineWidth = Math.max(1, S * 0.035);
       if (kind === "channel") { ctx.fillRect(S * 0.68, S * 0.15, S * 0.1, S * 0.7); ctx.strokeRect(S * 0.68, S * 0.15, S * 0.1, S * 0.7); // the sluice gate; a chevron for the flow
         ctx.lineWidth = Math.max(0.7, S * 0.024); ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(S * 0.2, S * 0.4); ctx.lineTo(S * 0.3, S * 0.5); ctx.lineTo(S * 0.2, S * 0.6); ctx.stroke(); ctx.lineCap = "butt"; }
       else if (kind === "inflow") { ctx.lineWidth = Math.max(1.5, S * 0.12); ctx.beginPath(); ctx.moveTo(S * 0.05, 0); ctx.lineTo(S * 0.05, S); ctx.stroke(); // the wall, the pipe standing out of it
-        ctx.fillStyle = mixHex(pal.wallFill, pal.floorAlt, 0.4); ctx.lineWidth = Math.max(0.8, S * 0.03); ctx.fillRect(S * 0.1, S * 0.33, S * 0.18, S * 0.34); ctx.strokeRect(S * 0.1, S * 0.33, S * 0.18, S * 0.34);
+        ctx.fillStyle = mixHex(pal.ink, pal.floorAlt, 0.55); ctx.lineWidth = Math.max(0.8, S * 0.03); ctx.fillRect(S * 0.1, S * 0.33, S * 0.18, S * 0.34); ctx.strokeRect(S * 0.1, S * 0.33, S * 0.18, S * 0.34);
         ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.ellipse(S * 0.28, S * 0.5, S * 0.035, S * 0.12, 0, 0, Math.PI * 2); ctx.fill(); }
       else { const wood = mixHex(pal.floorAlt, "#8a6a42", 0.45); ctx.fillStyle = wood; ctx.lineWidth = Math.max(0.8, S * 0.028); ctx.fillRect(S * 0.33, S * 0.15, S * 0.34, S * 0.7); ctx.strokeRect(S * 0.33, S * 0.15, S * 0.34, S * 0.7);
         ctx.lineWidth = Math.max(0.6, S * 0.016); ctx.beginPath(); for (const t of [0.44, 0.56]) { ctx.moveTo(S * t, S * 0.15); ctx.lineTo(S * t, S * 0.85); } ctx.stroke(); } }
