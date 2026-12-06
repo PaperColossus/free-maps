@@ -569,6 +569,14 @@ Some themes carry a route across the floor, from room to room. Each route is the
 - **Temple**: a processional way (a paved band with a kerb each side, laid under the doorways) runs from the main gate to the high altar. The high altar is the nave's, else the deepest altar in the greatest room. With no altar, the way runs up the nave's centre line to its far end. Turns cost extra, so the way keeps straight. It is dropped if it would cross furniture, wind through more than five rooms, or run longer than 48 squares, so roughly three temples in five have one.
 - Not built yet: the ambulatory and a baptismal pool.
 
+### Traps, seals, niches, veins and cave formations
+
+- **Traps (classic, and tombs a little less often)** are marked where they would be laid. One goes on the way to the treasure: the square outside the door of a treasury, a vault, the goal or a room with a chest or hoard, or one further along its passage. Darts from the walls guard the doorway itself. Now and then a straight corridor of five squares or more gets one, a third of the way along. The kinds are a pressure plate, a hidden pit (dashed lid with crossed lines), a falling block (dashed, overhead, the block drawn inside) and darts (a plate with a dart flying in from each side). Traps go only on clear floor, at least two squares apart. A classic map averages three or four.
+- **Tombs**: doors into a burial chamber are sealed: a round seal across the door with a ring and cross cut in it. Straight passage walls with solid rock two squares deep are lined with burial niches every other square (on about three runs in four), each a shelf cut back into the rock with a shrouded body in it, away from doorways.
+- **Mines**: five to eight ore veins of one ore (gold, copper, iron or silver) show in the rock along the walls. Each follows the wall's own outline a third of a square into the rock, has nuggets in it, and never runs out over the floor.
+- **Caverns**: one to three dripstone curtains run in a square or so from a cave wall, rippled along one face. One never leaves less than a square and a half to pass its tip, and keeps clear of doorways, water, furniture and the trails. Half the chasm crossings in caves are rope bridges: loose planks, a sagging hand rope each side, a post at each corner.
+- Not built yet: a tomb's descending approach to the main burial, a mine's flooded lower workings and ladderways, and the caverns' waterfalls, islands and one-square squeezes.
+
 ### Schools of magic
 
 Each sanctum belongs to one school (`SCHOOLS`), chosen from the seed (`"|school"`) or by the School setting, the same on
