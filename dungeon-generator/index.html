@@ -1384,7 +1384,7 @@ const THEMES = {
       noun: ["Clan Ulbrek", "Clan Durvik", "the Anvil-King", "the Hearthguard", "Clan Morrak", "the Stone Kings", "Clan Hrolm"] },
     zoneNoun: ["Halls", "Deeps", "Galleries", "Ways"] },
 };
-THEMES.caverns = { pilasters: 0, name: "Natural caverns", ropeBridges: 0.5, curtains: true, caveStyles: { chamber: 3, gallery: 3, lobed: 2, twin: 2, grand: 1 }, sizeUp: [0, 2], forceShapes: "caves", caveAll: true, clustersOff: true, riverMin: "some", magma: 0.35, chasms: 1.5, elevationUp: true, cavePurposes: true,
+THEMES.caverns = { pilasters: 0, name: "Natural caverns", ropeBridges: 0.5, curtains: true, falls: true, islands: 0.8, caveStyles: { chamber: 3, gallery: 3, lobed: 2, twin: 2, grand: 1 }, sizeUp: [0, 2], forceShapes: "caves", caveAll: true, clustersOff: true, riverMin: "some", magma: 0.35, chasms: 1.5, elevationUp: true, cavePurposes: true,
   doors: [["arch", 0.7], ["door", 0.18], ["secret", 0.07], ["locked", 0.05]],
   purposes: ["camp", "grotto", "fungus", "crystal", "camp"], filler: ["grotto", "grotto", "fungus", "crystal"], emptyBoost: -0.05,
   names: { place: ["Caverns", "Grottoes", "Deeps", "Hollows", "Underdark", "Caves", "Sinks"], adj: ["Glimmering", "Dripping", "Echoing", "Lightless", "Weeping", "Fungal", "Crystal", "Sunless", "Hollow"], noun: ["Worm", "Deep Mother", "Blind Fish", "Lantern-Moth", "Stone Ear", "Drowned Choir"] },
@@ -2696,6 +2696,7 @@ function generateLevel(o) {
   if (THEME.traps) addTraps(map, THEME.traps, o.seed);
   if (THEME.loculi || THEME.seals) addTombWorks(map, o.seed);
   if (THEME.veins) addVeins(map, o.seed);
+  if (THEME.falls) addCavernWorks(map, o.seed);
   if (THEME.curtains) addCurtains(map, o.seed);
   addZones(map, o);
   addLights(map, o);
@@ -3845,6 +3846,47 @@ function addVeins(map, seed) {
     if (best.length < 9) continue;
     veins.push({ cx: sx, cy: sy, ore, pts: best, nuggets: best.filter((_, k) => k % 3 === 1 && rng.chance(0.75)).map(([px, py]) => [px + rng.range(-0.05, 0.05), py + rng.range(-0.05, 0.05), rng.range(0.07, 0.1)]) }); }
   map.veins = veins;
+}
+/* A natural cavern's water and narrows. Where its stream runs through a cave the floor may drop across it: a cliff from
+   wall to wall, the water pouring over it as a fall (the low side downstream), with a way down the cliff on one bank.
+   And a tunnel a square wide may pinch to a squeeze, two bosses of flowstone bulging in from the walls. */
+function addCavernWorks(map, seed) {
+  const { W, H, cells, rooms } = map, rng = RNG(seed + "|cavernworks"), at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[Math.floor(y) * W + Math.floor(x)];
+  const F = map.features, doorPts = map.doors.map(d => d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]);
+  const near = (x, y, rad) => F.some(f => f.x !== undefined && (f.pts ? f.pts.some(([a, b]) => Math.hypot(a - x, b - y) < rad + 0.8) : Math.hypot((f.type === "stairs" ? f.x + 0.5 : f.x) - x, (f.type === "stairs" ? f.y + 0.5 : f.y) - y) < rad + (f.type === "stairs" ? 0.75 : f.r || 0.35)))
+    || doorPts.some(([a, b]) => Math.hypot(a - x, b - y) < rad + 0.9) || (map.lakes || []).some(l => l.blobs.some(b => inPoly(b, x, y)));
+  // ---- a waterfall ----
+  const R = map.river; let fallsMade = false;
+  if (R && !R.magma && rng.chance(0.75)) { const sm = R.samples, n = sm.length, order = rng.shuffle([...Array(n).keys()].filter(k => k > n * 0.15 && k < n * 0.85));
+    for (const k of order) { if (fallsMade) break;
+      const [x, y, hw] = sm[k], [ax, ay] = sm[Math.max(0, k - 3)], [bx, by] = sm[Math.min(n - 1, k + 3)], l = Math.hypot(bx - ax, by - ay) || 1, tx = (bx - ax) / l, ty = (by - ay) / l, nx = -ty, ny = tx;
+      if ((map.crossings || []).some(c => Math.hypot((c.x0 + c.x1) / 2 - x, (c.y0 + c.y1) / 2 - y) < 3.2)) continue;
+      const side = s2 => { for (let t = hw + 0.4; t < hw + 1.6; t += 0.2) { const v = at(x + nx * s2 * t, y + ny * s2 * t); if (v > 0) return v; if (v === 0) return 0; } return 0; };
+      const rid = side(1) || side(-1), r = rooms.find(q => q.id === rid); if (!r || r.shape.type !== "cave" || r.role || [side(1), side(-1)].some(v => v && v !== rid)) continue;
+      const ok = (px, py) => map.floorAt(px, py) && (at(px, py) === rid || (inPoly(R.poly, px, py) && inRoom(r, px, py)));
+      const walk = s2 => { const out = []; let a = Math.atan2(ny * s2, nx * s2), px = x, py = y, wob = 0;
+        for (let q = 0; q < 60; q++) { wob = wob * 0.6 + rng.range(-0.06, 0.06); a += wob * 0.3; px += Math.cos(a) * 0.25; py += Math.sin(a) * 0.25; if (!ok(px, py)) break; out.push([px, py]); } return out; };
+      const back = walk(-1), fwd = walk(1), pts = back.reverse().concat([[x, y]], fwd), wet = pts.map(([px, py]) => inPoly(R.poly, px, py));
+      const f0 = wet.indexOf(true), f1 = wet.lastIndexOf(true); if (f0 < 0 || wet.slice(f0, f1 + 1).includes(false)) continue;
+      const left = f0, right = pts.length - 1 - f1; if (Math.max(left, right) < 8 || pts.length < 12) continue;
+      if (pts.some(([px, py], q) => (q < f0 - 1 || q > f1 + 1) && near(px, py, 0.25))) continue;
+      if (pts.some(([px, py], q) => q >= f0 && q <= f1 && map.onCrossing(px, py))) continue;
+      // the way down: carved steps or a slope, on the longer bank, clear of the water and the wall
+      const way = rng.pick(["steps", "steps", "ramp", "scree"]), wide = way === "steps" ? 4 : rng.int(5, 7);
+      let g0, g1; if (left >= right) { g1 = f0 - 2; g0 = g1 - wide; if (g0 < 2) { g0 = 2; } } else { g0 = f1 + 2; g1 = g0 + wide; if (g1 > pts.length - 3) g1 = pts.length - 3; }
+      if (g1 - g0 < Math.min(wide, 4)) continue;
+      const q2 = Math.min(pts.length - 1, f1 + 1), q1 = Math.max(0, f0 - 1), dx = pts[q2][0] - pts[q1][0], dy = pts[q2][1] - pts[q1][1], low = (-dy * tx + dx * ty) > 0 ? 1 : -1;
+      F.push({ type: "ledge", x, y, pts, low, gap: [g0, g1], way, falls: [f0, f1], room: rid }); fallsMade = true; } }
+  // ---- squeezes ----
+  const exitAt = new Set(); for (const e of map.exits || []) for (const c of e.cells || []) exitAt.add(c);
+  const hall = (x, y) => at(x, y) === -1 && !exitAt.has(y * W + x) && !(map.wet && map.wet[y * W + x]);
+  const spots = [];
+  for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) for (const h of [true, false]) {
+    const run = [-2, -1, 0, 1, 2].every(k => { const cx = h ? x + k : x, cy = h ? y : y + k; return hall(cx, cy) && (h ? at(cx, cy - 1) === 0 && at(cx, cy + 1) === 0 : at(cx - 1, cy) === 0 && at(cx + 1, cy) === 0); });
+    if (run && !near(x + 0.5, y + 0.5, 1.2)) spots.push([x, y, h]); }
+  const want = spots.length && rng.chance(0.7) ? rng.int(1, 2) : 0, made = [];
+  for (const [x, y, h] of rng.shuffle(spots)) { if (made.length >= want) break; if (made.some(([a, b]) => Math.hypot(a - x, b - y) < 8)) continue;
+    made.push([x, y]); F.push({ type: "squeeze", x: x + 0.5, y: y + 0.5, o: h ? "h" : "v", s: rng.f() }); }
 }
 /* Dripstone curtains in natural caverns: a fold of flowstone hanging from the roof to the floor, running in from a cave's
    wall a square or so, one to three to a map. Never where it would narrow the way past it to less than a square and a
@@ -5982,20 +6024,27 @@ function furnish(map, seed, o = {}) {
 function addLakes(map, seed, amount) {
   const lakes = [];
   if (amount <= 0) return lakes;
-  const rng = RNG(seed + "|lakes");
+  const rng = RNG(seed + "|lakes"), okRoom = r => !(r.shape.pool || r.shape.hole || r.role || (r.purpose && r.purpose !== "empty") || Math.min(r.w, r.h) < 5);
+  // in natural caverns, now and then a lake fills most of the biggest open cave (big enough for an island)
+  const great = THEME.islands && RNG(seed + "|greatlake").chance(0.6) ? map.rooms.filter(r => okRoom(r) && r.shape.type === "cave" && Math.min(r.w, r.h) >= 8 && !(map.voids || []).some(v => v.room === r.id)).sort((a, b) => b.w * b.h - a.w * a.h)[0] : null;
   for (const r of map.rooms) {
-    if (r.shape.pool || r.shape.hole || r.role || (r.purpose && r.purpose !== "empty") || Math.min(r.w, r.h) < 5) continue;
+    if (!okRoom(r)) continue;
     if (map.voids && map.voids.some(v => v.room === r.id)) continue;
     if (map.wet) { let w2 = false; for (let y = r.y; y < r.y + r.h && !w2; y++) for (let x = r.x; x < r.x + r.w; x++) if (map.wet[y * map.W + x]) { w2 = true; break; } if (w2) continue; }
     const cave = r.shape.type === "cave";
-    if (!rng.chance(Math.min(1, amount * (cave ? 1.8 : 1.1)))) continue;
+    if (r !== great && !rng.chance(Math.min(1, amount * (cave ? 1.8 : 1.1)))) continue;
+    let heart = null; // a great lake is centred where the cave is widest
+    if (r === great) for (let y = r.y + 1; y < r.y + r.h - 1; y += 0.5) for (let x = r.x + 1; x < r.x + r.w - 1; x += 0.5) { if (!inRoom(r, x, y) || !map.floorAt(x, y)) continue;
+      let m = 9; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; for (let t = 0.25; t < m; t += 0.25) if (!(inRoom(r, x + Math.cos(a) * t, y + Math.sin(a) * t) && map.floorAt(x + Math.cos(a) * t, y + Math.sin(a) * t))) { m = t; break; } }
+      if (!heart || m > heart[2]) heart = [x, y, m]; }
+    const bigR = heart ? Math.min(3.9, heart[2] - 1.3) : 0;
     for (let attempt = 0; attempt < 40; attempt++) {
       const shrink = attempt / 40; // start ambitious, settle for smaller
       const blobs = [], n = rng.int(cave ? 2 : 1, cave ? 4 : 3);
-      const cx0 = r.x + rng.range(1.5, r.w - 1.5), cy0 = r.y + rng.range(1.5, r.h - 1.5);
+      const cx0 = bigR >= 2.2 ? heart[0] + rng.range(-0.3, 0.3) : r.x + rng.range(1.5, r.w - 1.5), cy0 = bigR >= 2.2 ? heart[1] + rng.range(-0.3, 0.3) : r.y + rng.range(1.5, r.h - 1.5);
       for (let i = 0; i < n; i++) {
-        const br = Math.max(0.7, rng.range(1.0, Math.min(cave ? 3.4 : 2.8, Math.min(r.w, r.h) / 2 - 1.1)) * (1 - shrink * 0.6));
-        const bx = cx0 + (i ? rng.range(-1.2, 1.2) : 0), by = cy0 + (i ? rng.range(-1.2, 1.2) : 0);
+        const br = bigR >= 2.2 ? bigR * (i ? rng.range(0.55, 0.7) : rng.range(0.85, 0.95)) * (1 - shrink * 0.4) : Math.max(0.7, rng.range(1.0, Math.min(cave ? 3.4 : 2.8, Math.min(r.w, r.h) / 2 - 1.1)) * (1 - shrink * 0.6));
+        const bx = cx0 + (i ? rng.range(-1.2, 1.2) * (bigR >= 2.2 ? 0.6 : 1) : 0), by = cy0 + (i ? rng.range(-1.2, 1.2) * (bigR >= 2.2 ? 0.6 : 1) : 0);
         const pts = []; let v = 0;
         for (let k = 0; k < 26; k++) { v = v * 0.6 + rng.range(-0.12, 0.12); const a = k / 26 * Math.PI * 2, rad = br * (1 + v); pts.push([bx + Math.cos(a) * rad, by + Math.sin(a) * rad, Math.cos(a), Math.sin(a)]); }
         blobs.push(pts);
@@ -6005,9 +6054,17 @@ function addLakes(map, seed, amount) {
       const dryRing = blobs.every(b => b.every(([px, py, ux, uy]) => inRoom(r, px + ux * 1.1, py + uy * 1.1) && map.floorAt(px + ux * 1.1, py + uy * 1.1)));
       if (!dryRing) continue;
       const near = (fx, fy, m) => inLake(fx, fy) || inLake(fx + m, fy) || inLake(fx - m, fy) || inLake(fx, fy + m) || inLake(fx, fy - m);
-      if (near(r.pref[0], r.pref[1], 0.8)) continue; // a pool off to one side, leaving the room's middle dry
+      if (r !== great && near(r.pref[0], r.pref[1], 0.8)) continue; // a pool off to one side, leaving the room's middle dry (a great lake fills it)
       if (map.features.some(f => f.type === "stairs" ? near(f.x + 0.5, f.y + 0.5, 0.9) : near(f.x, f.y, 0.5))) continue;
-      lakes.push({ room: r.id, blobs: blobs.map(b => orient(b.map(([px, py]) => [px, py]))) });
+      const lake = { room: r.id, blobs: blobs.map(b => orient(b.map(([px, py]) => [px, py]))) }; lakes.push(lake);
+      if (THEME.islands && cave) { // a cave lake wide enough may hold an island, well out from every shore
+        const ir = RNG(seed + "|island|" + r.id), shore = blobs.flatMap((b, bi) => b.filter(([px, py]) => !blobs.some((o2, oi) => oi !== bi && inPoly(o2, px, py))));
+        const xs = shore.map(p => p[0]), ys = shore.map(p => p[1]); let best = null;
+        for (let y = Math.min(...ys); y <= Math.max(...ys); y += 0.25) for (let x = Math.min(...xs); x <= Math.max(...xs); x += 0.25) { if (!inLake(x, y)) continue;
+          const d = Math.min(...shore.map(([px, py]) => Math.hypot(px - x, py - y))); if (!best || d > best[2]) best = [x, y, d]; }
+        if (best && best[2] >= 1.55 && ir.chance(THEME.islands)) { const rad = Math.min(1.1, best[2] - 0.95), pts = []; let v = 0;
+          for (let k = 0; k < 18; k++) { v = v * 0.5 + ir.range(-0.12, 0.12); const a = k / 18 * Math.PI * 2; pts.push([best[0] + Math.cos(a) * rad * (1 + v), best[1] + Math.sin(a) * rad * (1 + v) * 0.85]); }
+          lake.island = orient(pts); lake.islandSeed = ir.f(); } }
       break;
     }
   }
@@ -6440,6 +6497,8 @@ function legendFor(map, st) {
   if (has("dung")) add("f:dung", "Dung");
   if (has("baptism")) add("f:baptism", "Baptismal pool, steps down into it");
   if (has("curtain")) add("f:curtain", "Dripstone curtain");
+  if (map.features.some(f => f.type === "ledge" && f.falls)) add("falls", "Waterfall (the stream pours over a cliff)");
+  if (has("squeeze")) add("f:squeeze", "Squeeze (a tight crawl)");
   if ((map.veins || []).length) add("vein", "Vein of " + map.veins[0].ore + " ore in the rock");
   for (const [k, label] of [["plate", "Trap: pressure plate"], ["pit", "Trap: hidden pit"], ["block", "Trap: falling block"], ["darts", "Trap: darts from the walls"]]) if (st.traps !== false && map.features.some(f => f.type === "trap" && f.kind === k)) add("f:trap:" + k, label);
   if ((map.openings || []).some(w => w.kind === "slit")) add("slit", "Arrow slit");
@@ -6838,6 +6897,16 @@ function renderMap(canvas, map, st, S) {
         ctx.setLineDash([S * 0.22, S * 0.12]); ctx.stroke(bp);
         ctx.restore();
       });
+      if (lake.island) { // an island: a rim of shallows round it, its rocky shore, a few boulders on it
+        const ip = new Path2D(); tracePoly(ip, lake.island, S);
+        ctx.strokeStyle = pal.shallow; ctx.lineWidth = S * 0.45; ctx.lineJoin = "round"; ctx.stroke(ip);
+        ctx.fillStyle = pal.floor; ctx.fill(ip); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.stroke(ip);
+        const ir = RNG("isle" + lake.islandSeed), cx = lake.island.reduce((a, p) => a + p[0], 0) / lake.island.length, cy = lake.island.reduce((a, p) => a + p[1], 0) / lake.island.length;
+        ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(0.7, S * 0.022);
+        for (let k = 0; k < 3; k++) { const a = ir.range(0, Math.PI * 2), d = ir.range(0.1, 0.4), rr2 = ir.range(0.07, 0.14), bx = cx + Math.cos(a) * d, by = cy + Math.sin(a) * d;
+          if (!inPoly(lake.island, bx, by)) continue; ctx.beginPath(); for (let q = 0; q < 7; q++) { const b2 = q / 7 * Math.PI * 2, rq = rr2 * (0.8 + ir.range(0, 0.35)); q ? ctx.lineTo((bx + Math.cos(b2) * rq) * S, (by + Math.sin(b2) * rq) * S) : ctx.moveTo((bx + Math.cos(b2) * rq) * S, (by + Math.sin(b2) * rq) * S); }
+          ctx.closePath(); ctx.fill(); ctx.stroke(); }
+      }
     }
     ctx.lineJoin = "miter";
   }
@@ -7946,6 +8015,15 @@ function renderMap(canvas, map, st, S) {
         const jr = pieceRng(f, "hoard"); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.5, S * 0.014);
         for (let k = 0; k < 40; k++) { const a = jr.range(0, Math.PI * 2), d = Math.sqrt(jr.f()) * f.r; ctx.fillStyle = jr.chance(0.7) ? "#e3c36a" : "#c9a24a"; ctx.beginPath(); ctx.arc((f.x + Math.cos(a) * d) * S, (f.y + Math.sin(a) * d) * S, S * 0.045, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
         ctx.fillStyle = pal.floorAlt; ctx.lineWidth = Math.max(0.8, S * 0.025); const cx = (f.x + 0.08) * S, cy = (f.y - 0.06) * S; ctx.fillRect(cx - S * 0.13, cy - S * 0.09, S * 0.26, S * 0.18); ctx.strokeRect(cx - S * 0.13, cy - S * 0.09, S * 0.26, S * 0.18);
+      } else if (f.type === "squeeze") { // a squeeze: a boss of flowstone bulging in from each wall, leaving a crawl between
+        const h = f.o === "h", jr = RNG("squeeze" + f.s); ctx.save(); if (!f.key) ctx.clip(floorPath);
+        for (const s2 of [-1, 1]) { const bulge = 0.37 + jr.range(-0.03, 0.03), len = 0.55 + jr.range(-0.05, 0.08), sh = jr.range(-0.08, 0.08); ctx.beginPath();
+          for (let k = 0; k <= 16; k++) { const u = k / 16 * 2 - 1, along = sh + u * len, out = 0.62 - (0.62 - (0.5 - bulge)) * Math.pow(Math.max(0, 1 - u * u), 0.45) - Math.sin(k * 1.7 + s2) * 0.015;
+            const px = f.x + (h ? along : s2 * out), py = f.y + (h ? s2 * out : along); k ? ctx.lineTo(px * S, py * S) : ctx.moveTo(px * S, py * S); }
+          ctx.closePath(); ctx.fillStyle = mixHex(pal.floorAlt, pal.wallFill, 0.35); ctx.fill(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.stroke();
+          ctx.lineWidth = Math.max(0.5, S * 0.015); ctx.beginPath(); for (const u of [-0.45, 0, 0.45]) { const along = sh + u * len * 0.8, o1 = 0.5 - bulge * 0.75 * (1 - u * u * 0.8), o2 = o1 + 0.1;
+            ctx.moveTo((f.x + (h ? along : s2 * o1)) * S, (f.y + (h ? s2 * o1 : along)) * S); ctx.lineTo((f.x + (h ? along + 0.04 : s2 * o2)) * S, (f.y + (h ? s2 * o2 : along + 0.04)) * S); } ctx.stroke(); }
+        ctx.restore();
       } else if (f.type === "curtain") { // a dripstone curtain: a thin fold of flowstone, rippled along one face, narrowing toward its end
         ctx.save(); ctx.translate(f.x * S, f.y * S); ctx.rotate(f.a); const L = f.len * S, left = [], right = [], ph = (f.s || 0) * 6;
         for (let u = 0; u <= 1.0001; u += 0.05) { const w = S * 0.17 * (1 - u * 0.55); left.push([u * L, -w - Math.sin(u * 22 + ph) * S * 0.035]); right.push([u * L, w * 0.7]); }
@@ -8101,8 +8179,10 @@ function renderMap(canvas, map, st, S) {
         const pts = f.pts, [g0, g1] = f.gap, face = f.sunk || f.terrace ? 0.24 : 0.32; // a cave ledge is the taller drop
         if (f.sunk) { const pp = new Path2D(); tracePoly(pp, pts, S); ctx.fillStyle = pal.shadow; ctx.fill(pp); } // a sunken floor reads a shade lower
         const nrm = k => { const [x0, y0] = pts[Math.max(0, k - 1)], [x1, y1] = pts[Math.min(pts.length - 1, k + 1)], l = Math.hypot(x1 - x0, y1 - y0) || 1; return [-(y1 - y0) / l * f.low, (x1 - x0) / l * f.low]; };
+        const fl = f.falls, pieces = cuts => { const out = []; let a = 0; for (const [c0, c1] of cuts.slice().sort((p, q) => p[0] - q[0])) { if (c0 > a) out.push([a, c0]); a = Math.max(a, c1); } if (a < pts.length - 1) out.push([a, pts.length - 1]); return out; };
+        const fcut = fl ? [[Math.max(0, fl[0] - 1), Math.min(pts.length - 1, fl[1] + 1)]] : []; // where the stream goes over, the cliff is the fall itself
         ctx.fillStyle = pal.shadow;
-        for (const [a, b] of [[0, g0], [g1, pts.length - 1]]) { // the face's shade, a band on the low side
+        for (const [a, b] of pieces([[g0, g1], ...fcut])) { // the face's shade, a band on the low side
           if (b <= a) continue; ctx.beginPath();
           for (let k = a; k <= b; k++) ctx.lineTo(pts[k][0] * S, pts[k][1] * S);
           for (let k = b; k >= a; k--) { const [nx, ny] = nrm(k); ctx.lineTo((pts[k][0] + nx * face) * S, (pts[k][1] + ny * face) * S); }
@@ -8111,7 +8191,7 @@ function renderMap(canvas, map, st, S) {
         ctx.strokeStyle = pal.ink; ctx.lineCap = "round"; ctx.lineJoin = "round";
         ctx.lineWidth = Math.max(0.8, S * 0.022); ctx.beginPath();
         for (let k = 0; k < pts.length - 1; k++) for (const t of [0, 0.5]) { // a stroke every eighth of a square
-          if ((k >= g0 && k < g1) || (k === pts.length - 2 && t)) continue; // none where the way across is
+          if ((k >= g0 && k < g1) || (k === pts.length - 2 && t) || (fl && k >= fl[0] - 1 && k <= fl[1])) continue; // none where the way across is, nor over the water
           const px = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * t, py = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * t, [nx, ny] = nrm(k + (t ? 1 : 0));
           const dg = Math.min(Math.abs(k + t - g0), Math.abs(k + t - g1)), fade = 1; // (at a natural ramp the drop dies away round the curl at the cliff's end)
           const len = face * fade * (0.86 + 0.14 * Math.sin(k * 2.3 + t * 5)); // near-even, as one drop
@@ -8119,8 +8199,22 @@ function renderMap(canvas, map, st, S) {
         }
         ctx.stroke();
         ctx.lineWidth = Math.max(1.2, S * 0.045); ctx.beginPath();
-        for (const [a, b] of f.way === "ladder" ? [[0, pts.length - 1]] : [[0, g0], [g1, pts.length - 1]]) { ctx.moveTo(pts[a][0] * S, pts[a][1] * S); for (let k = a + 1; k <= b; k++) ctx.lineTo(pts[k][0] * S, pts[k][1] * S); } // a ladder leans on an unbroken cliff
+        for (const [a, b] of pieces(f.way === "ladder" ? fcut : [[g0, g1], ...fcut])) { ctx.moveTo(pts[a][0] * S, pts[a][1] * S); for (let k = a + 1; k <= b; k++) ctx.lineTo(pts[k][0] * S, pts[k][1] * S); } // a ladder leans on an unbroken cliff
         ctx.stroke();
+        if (fl) { // the fall: a white lip of broken water along the edge, the sheet pouring down the face, foam and spray below
+          const a0 = Math.max(0, fl[0] - 1), a1 = Math.min(pts.length - 1, fl[1] + 1), fr = pieceRng(f, "falls");
+          ctx.save(); if (map.river && !f.key) { const rp = new Path2D(); tracePoly(rp, map.river.poly, S); ctx.clip(rp); }
+          ctx.strokeStyle = pal.floor; ctx.lineCap = "round"; ctx.lineWidth = S * 0.13; ctx.beginPath(); ctx.moveTo(pts[a0][0] * S, pts[a0][1] * S); for (let k = a0 + 1; k <= a1; k++) ctx.lineTo(pts[k][0] * S, pts[k][1] * S); ctx.stroke();
+          ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.beginPath();
+          for (let k = a0; k < a1; k++) for (const t of [0, 0.5]) { const px = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * t, py = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * t, [nx, ny] = nrm(k), L = 0.34 + fr.range(-0.05, 0.08), w = fr.range(-0.03, 0.03);
+            ctx.moveTo((px + nx * 0.08) * S, (py + ny * 0.08) * S); ctx.quadraticCurveTo((px + nx * L * 0.5 - ny * w) * S, (py + ny * L * 0.5 + nx * w) * S, (px + nx * L) * S, (py + ny * L) * S); }
+          ctx.stroke();
+          ctx.fillStyle = pal.floor; ctx.strokeStyle = pal.detail; ctx.lineWidth = Math.max(0.6, S * 0.018);
+          for (let k = a0; k <= a1; k++) for (let j = 0; j < 2; j++) { const [nx, ny] = nrm(k), d = fr.range(0.45, 0.75), sx = pts[k][0] + nx * d + fr.range(-0.08, 0.08), sy = pts[k][1] + ny * d + fr.range(-0.08, 0.08), rr2 = fr.range(0.035, 0.07);
+            ctx.beginPath(); ctx.arc(sx * S, sy * S, rr2 * S, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+          ctx.restore();
+          ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03); ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(pts[a0][0] * S, pts[a0][1] * S); for (let k = a0 + 1; k <= a1; k++) ctx.lineTo(pts[k][0] * S, pts[k][1] * S); ctx.setLineDash([S * 0.05, S * 0.09]); ctx.stroke(); ctx.setLineDash([]);
+        }
         if (f.way === "ramp" || f.way === "scree") {
           // A natural ramp is left blank, as gentle ground is on a hachured map: the cliff dies away at each side of it, its top
           // line curling back into the high ground and its hachures shortening to nothing round the curl. Scree is the same
@@ -8922,6 +9016,8 @@ function renderMap(canvas, map, st, S) {
     else if (kind === "arch") wall(true);
     else if (kind.startsWith("trail:")) drawTrail({ kind: kind.slice(6), pts: kind === "trail:procession" ? [[-0.1, 0.5], [1.1, 0.5]] : [[0.02, 0.62], [0.35, 0.45], [0.65, 0.55], [0.98, 0.38]], dots: [[0.3, 0.35, 0.03], [0.6, 0.7, 0.025], [0.8, 0.4, 0.03]] });
     else if (kind === "slit" || kind === "window" || kind === "loculus") { wall(false); opening(kind, S * 0.5, kind === "loculus" ? S * 0.62 : S * 0.5, false, -1, Math.max(1.5, S * 0.14)); }
+    else if (kind === "falls") { ctx.fillStyle = pal.water; ctx.fillRect(0, S * 0.2, S, S * 0.6); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.035); ctx.beginPath(); ctx.moveTo(0, S * 0.2); ctx.lineTo(S, S * 0.2); ctx.moveTo(0, S * 0.8); ctx.lineTo(S, S * 0.8); ctx.stroke();
+      keyFeature && keyFeature({ type: "ledge", key: true, x: 0.4, y: 0.5, pts: [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].map(y => [0.35, y]), low: -1, gap: [0, 0], way: "ladder", falls: [1, 5] }); }
     else if (kind === "ropebridge") { ctx.fillStyle = pal.chasm; ctx.fillRect(0, S * 0.2, S, S * 0.6); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(0.8, S * 0.022); ctx.fillStyle = pal.floorAlt; // planks across the chasm, hand ropes, posts
       for (let u = 0.06; u < 0.95; u += 0.19) { ctx.fillRect(S * 0.3, S * u, S * 0.4, S * 0.13); ctx.strokeRect(S * 0.3, S * u, S * 0.4, S * 0.13); }
       ctx.lineWidth = Math.max(0.9, S * 0.03); ctx.beginPath(); ctx.moveTo(S * 0.32, 0); ctx.quadraticCurveTo(S * 0.25, S * 0.5, S * 0.32, S); ctx.moveTo(S * 0.68, 0); ctx.quadraticCurveTo(S * 0.75, S * 0.5, S * 0.68, S); ctx.stroke(); }
@@ -9023,6 +9119,7 @@ function renderMap(canvas, map, st, S) {
       else if (t === "dung") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.3, s: 0.4 });
       else if (t === "baptism") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.46, a: 0 });
       else if (t === "curtain") keyFeature({ type: t, x: 0.1, y: 0.5, a: 0, len: 0.7, s: 0.3 });
+      else if (t === "squeeze") keyFeature({ type: t, x: 0.5, y: 0.5, o: "h", s: 0.3, key: true });
       else if (t.startsWith("trap:")) keyFeature({ type: "trap", kind: t.slice(5), x: 0.5, y: 0.5, o: "h" });
       else if (t === "orrery" || t === "vortex") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.44, seed: 2 });
       else if (t === "scrying") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.4 });
