@@ -1395,7 +1395,7 @@ THEMES.mine = { pilasters: 0, name: "Mine", caveStyles: { chamber: 5, gallery: 2
   names: { place: ["Mine", "Diggings", "Delvings", "Workings", "Shafts", "Lode"], adj: ["Collapsed", "Flooded", "Abandoned", "Silver", "Copper", "Deep", "Cursed", "Lost"], noun: ["Pick", "Old Sevrin", "the Black Vein", "the Iron Crown", "Mother Lode"] },
   zoneNoun: ["Workings", "Galleries", "Drifts", "Shafts"] };
 THEMES.sewer = { pilasters: 0, name: "Sewer", tunnels: "sewer",
-  rectBias: 0.85, shapes: { chamfer: 3, circle: 2, capsule: 1 }, layout: "halls", hallsOnly: true, wideTunnels: true, hallShape: "straight", hallLonger: 4, sizeUp: [0, -1], loopsMin: 0.45, clustersOff: true, chimneys: 5, floodBoost: 3,
+  rectBias: 0.85, shapes: { chamfer: 3, circle: 2, capsule: 1 }, layout: "halls", hallsOnly: true, hallMix: 0.4, wallDoors: [["arch", 0.42], ["bars", 0.28], ["door", 0.16], ["secret", 0.1], ["locked", 0.04]], wideTunnels: true, hallShape: "straight", hallLonger: 4, sizeUp: [0, -1], loopsMin: 0.45, clustersOff: true, chimneys: 5, floodBoost: 3,
   doors: [["door", 0.38], ["arch", 0.32], ["bars", 0.15], ["secret", 0.12], ["locked", 0.03]],
   // the rooms the channel runs through are junctions; the dry rooms off to the side are the hidden places
   purposes: ["hideout", "shrine", "cellar", "ratnest", "smugglers", "maintenance", "cellar", "storeroom"], filler: ["storeroom", "cellar", "ratnest", "maintenance"],
@@ -1435,7 +1435,8 @@ function generate(o) {
     if (T.loopsMin) o.loops = Math.max(o.loops || 0, T.loopsMin);
     if (T.elevationUp && o.elevation === "some") o.elevation = "lots";
     if (T.forceShapes) o.shapes = T.forceShapes;
-    if (T.layout && (o.layout === "shared" || (T.hallsOnly && o.layout === "mixed"))) o.layout = T.layout; // a sewer is all tunnels: its rooms never share a wall unless asked
+    if (T.hallMix !== undefined && (o.layout === "mixed" || o.layout === "shared")) { o.mix = T.hallMix + (1 - T.hallMix) * (o.layout === "shared" ? 0 : o.mix ?? 0.5); o.layout = "mixed"; } // a sewer is mostly tunnels, a few rooms opening into one another through a shared wall
+    else if (T.layout && (o.layout === "shared" || (T.hallsOnly && o.layout === "mixed"))) o.layout = T.layout;
     if (T.forceLayout) o.layout = T.forceLayout; // a building of rooms (a manor): rooms share walls, never a passage through rock
     if (T.hallShape) o.hallShape = T.hallShape;
     if (T.hallLonger) { o.hallMin = (o.hallMin || 2) + T.hallLonger; o.hallMax = (o.hallMax || 6) + T.hallLonger; }
@@ -1527,6 +1528,7 @@ function generateLevel(o) {
       if (ca && cb) type = "open";
       else if (ca || cb) { const other = ca ? b : a; if (rng.chance(other === -1 ? 0.75 : 0.5)) type = "open"; }
     }
+    if (!type && THEME.wallDoors && get(x1, y1) > 0 && get(x2, y2) > 0) { let t = rng.f(); for (const [kk, w] of THEME.wallDoors) { t -= w; if (t <= 0) { type = kk; break; } } } // room to room through a shared wall: the theme's own mix (a sewer's archways and gates)
     d.type = type || doorType();
     doors.set(k, d);
     return d;
@@ -4216,6 +4218,8 @@ function addRails(map, water = false) {
           if (narrowAt(n)) { if (run.length >= 2) ok = false; else { run.push(n); k = n; } continue; } if (!(cells[n] > 0 || cells[n] === -1)) ok = false; else landing.push(n); break; } }
       if (!ok) continue; for (const k of run) covered[k] = 1;
       for (const k of landing) if (!pool[k] && !bridges.includes(k) && !decks.includes(k)) covered[k] = 1; } } // on one square into the room or the wide tunnel, so its sides meet the walkways there
+  for (const dr of map.doors) { const a = dr.o === "v" ? dr.y * W + dr.x - 1 : (dr.y - 1) * W + dr.x, b = dr.o === "v" ? a + 1 : a + W, d = dr.o === "v" ? 0 : 1; // a doorway the channel runs through between two rooms (or wide tunnels): a grating either side, so the walkways meet through it
+    if (!(dirs[a] & (1 << d)) || narrowAt(a) || narrowAt(b) || covered[a] || covered[b]) continue; for (const k of [a, b]) if (!pool[k] && !bridges.includes(k) && !decks.includes(k)) covered[k] = 1; }
   for (const q of pools) if (q.kind === "cistern") for (let i = 0; i < N; i++) if (cells[i] === q.room && dirs[i] && !pool[i]) covered[i] = 1; // the walk round a cistern isn't cut where the channels cross it
   const covers = []; for (let i = 0; i < N; i++) if (covered[i]) covers.push(i);
   Object.assign(map.rails, { water: true, flow, sinks, bridges, pools, pool, decks, covers });

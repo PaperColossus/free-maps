@@ -758,6 +758,13 @@ side passage or a hidden door. Pipes come in through the walls, grates take wate
   (barrels, a wine rack or shelves, crates, the ladder up to the house above), rat nest (refuse heaps, nests, bones),
   smugglers' hole, maintenance room (its pipes and valves), store.
 - **New symbols**: pipe with valve wheel, refuse heap, inflow pipe, round drain, planks; key entries for each.
+- **Rooms sharing walls**: with every room reached by a tunnel, too many links were a square or two of tunnel between
+  two rooms. A sewer now takes the mixed layout with most links tunnels: at the default setting about three in ten
+  rooms open straight into a neighbour through a shared wall (the halls-and-walls slider moves that between six in ten
+  and none, and the "halls" layout keeps it all tunnels). A door in a wall between two rooms is an archway or a barred
+  gate most of the time (the theme's `wallDoors`: archway 42%, gate 28%, door 16%, secret 10%, locked 4%); where the
+  channel runs through one, a grating lies on either side of the doorway so the walkways meet through it. Dry side
+  rooms sharing walls make the hidden complexes the research called for: a run of cellars and dens off one tunnel.
 - **Wide tunnels and walkways** (`widenTunnels`, sewer only, before the water is laid): a straight tunnel of four
   squares or more is widened to two or three squares along most of its length (long runs more often to three), the
   added squares on one side or both. A widened stretch is at least two squares long, never touches a room, a door
