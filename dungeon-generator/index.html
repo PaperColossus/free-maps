@@ -8672,6 +8672,21 @@ $("preset").addEventListener("input", () => { applyPreset($("preset").value); sc
 $("reroll").addEventListener("click", () => { $("seed").value = newSeed(); schedule(true); });
 window.addEventListener("resize", () => schedule(false));
 
+// Saving the exported PNG. Opened as a plain page, the Download link saves it. Inside the claude.ai artifact viewer a
+// page may not download directly, so there the button asks the viewer's own save prompt instead (the downloads capability).
+let exportBlob = null, saver = null;
+if (window.claude && typeof window.claude.use === "function") window.claude.use("downloads").then(d => { saver = d; }).catch(() => {});
+$("exportLink").addEventListener("click", e => {
+  if (!saver || !exportBlob) return; // a plain page: the link does it
+  e.preventDefault();
+  saver.save({ filename: $("exportLink").download || "dungeon.png", data: exportBlob }).catch(err => {
+    const code = err && err.code;
+    if (code === "declined") return;
+    $("exportInfo").textContent = code === "rate_limited" ? "A save is already waiting for an answer; try again in a moment."
+      : code === "host_unavailable" ? "This app can't save files: open the map in a browser or on a computer to save it, or right-click or long-press the image."
+      : "Saving isn't available here: right-click or long-press the image to save it.";
+  });
+});
 $("export").addEventListener("click", () => {
   if (!map) return;
   const st = lookOpts();
@@ -8681,7 +8696,7 @@ $("export").addEventListener("click", () => {
   const c = document.createElement("canvas");
   renderMap(c, map, st, S);
   c.toBlob(blob => {
-    const url = URL.createObjectURL(blob);
+    exportBlob = blob; const url = URL.createObjectURL(blob);
     const old = $("exportLink").href; if (old && old.startsWith("blob:")) URL.revokeObjectURL(old);
     $("exportImg").src = url; $("exportLink").href = url;
     const fname = ($("seed").value.trim() || "dungeon").replace(/[^a-z0-9-_]+/gi, "-") + ".png";
