@@ -373,6 +373,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
         <label><input id="showTitle" type="checkbox" checked> Title</label>
         <label><input id="grit" type="checkbox"> Cave grit</label>
         <label><input id="heights" type="checkbox"> Height labels</label>
+        <label title="Untick for a players' copy of the map"><input id="showTraps" type="checkbox" checked> Traps</label>
         <label><input id="mapKey" type="checkbox"> Scale, compass and key</label>
         <label><input id="zoneNames" type="checkbox"> Zone names</label>
         <label><input id="levelLinks" type="checkbox"> Level links (L2·7)</label>
@@ -929,7 +930,7 @@ const G = 260;
    ================================================================ */
 const odd = n => (n % 2 ? n : n + 1);
 // extra plan details a stamp room carries through to furnishing
-const PLAN_KEYS = ["cols", "altar", "daisEnd", "centre", "shelf"];
+const PLAN_KEYS = ["cols", "altar", "daisEnd", "centre", "shelf", "chevet"];
 // Rooms only ever entered from within their group: never a way through, never an extra entrance.
 const PRIVATE_ROLES = new Set(["vault", "closet", "cell", "sanctum", "ossuary", "alcove", "study", "officer", "armory", "guard", "shrine", "chapel", "warden", "court-room", "vestry", "reliquary", "tomb", "bedroom", "archive", "interrogation", "hot", "tower"]);
 // a room of odd width w centred on column 0 whose bottom row is `bottom`
@@ -1251,8 +1252,9 @@ const CLUSTERS = {
     const rooms = [N, V], links = [{ a: 0, b: 1, door: rng.pick(["door", "arch"]) }];
     const add = (r, l) => { rooms.push(r); links.push({ ...l, b: rooms.length - 1 }); };
     // the east end: a round apse, a square chancel, or an apse with transept arms
-    const end = rng.pick(["apse", "apse", "chancel", "transept"]);
-    if (end === "chancel") add(Cn(odd(Math.max(3, Nw - 4)), V.y - 1, rng.int(3, 4), { role: "sanctum", far: 3, altar: rng.pick(["altar", "braziers", "statue"]) }), { a: 1, door: "arch" });
+    const end = rng.pick(["apse", "apse", "chancel", "transept", "chevet"]);
+    if (end === "chevet") add(Cn(Nw, V.y - 1, Math.ceil(Nw / 2) + 3, { shape: { type: "apse", side: 3 }, role: "sanctum", far: 3, altar: "altar", chevet: true }), { a: 1, door: "arch" }); // the nave's full width, ending round, an ambulatory behind the altar
+    else if (end === "chancel") add(Cn(odd(Math.max(3, Nw - 4)), V.y - 1, rng.int(3, 4), { role: "sanctum", far: 3, altar: rng.pick(["altar", "braziers", "statue"]) }), { a: 1, door: "arch" });
     else { const aw = odd(rng.int(3, 5)); add(Cn(aw, V.y - 1, Math.ceil(aw / 2) + 1, { shape: { type: "apse", side: 3 }, role: "sanctum", far: 3, altar: rng.pick(["altar", "altar", "braziers"]) }), { a: 1, door: "arch" }); }
     let chapelTop = V.y + V.h - 1;
     if (end === "transept") { const aw = rng.int(3, 4), ah = rng.int(3, 4);
@@ -1392,7 +1394,7 @@ THEMES.lair = { pilasters: 0, trails: "lair", name: "Monster lair", caveStyles: 
   purposes: ["den", "nests", "larder", "midden", "trophy", "nests"], filler: ["nests", "midden", "larder"], emptyBoost: 0.05,
   names: { place: ["Lair", "Den", "Warren", "Burrows", "Nest", "Hollow", "Pits"], adj: ["Gnawed", "Reeking", "Bloodied", "Scratching", "Hungry", "Splintered", "Rotting"], noun: ["Wyrm", "Ogre", "Ghoul", "Manticore", "Broodmother", "Troll", "Owlbear"] },
   zoneNoun: ["Burrows", "Tunnels", "Dens", "Warrens"] };
-THEMES.temple = { name: "Temple complex", trails: "procession", plants: 0.45, pilasters: 0.35,
+THEMES.temple = { name: "Temple complex", trails: "procession", templeWorks: true, plants: 0.45, pilasters: 0.35,
   shapes: { apse: 4, chamfer: 3, bars: 2, circle: 2, quatrefoil: 2, capsule: 1 }, rectBias: 0.5,
   clusters: { processional: 5, basilica: 4, courtyard: 3, library: 2, cellblock: 2, hub: 2, crypt: 2, gallery: 1, suite: 1 },
   doors: [["door", 0.45], ["arch", 0.4], ["locked", 0.07], ["secret", 0.05], ["bars", 0.03]], columns: 0.7, niches: 0.45, guardians: 0.12,
@@ -2688,6 +2690,7 @@ function generateLevel(o) {
   addRuin(map, o, entryId);
   addDrops(map, o, entryId);
   if (THEME.outerWorks) addOuterWorks(map, THEME.outerWorks);
+  if (THEME.templeWorks) addTempleWorks(map, o.seed);
   if (THEME.trails) addTrails(map, THEME.trails, o.seed);
   if (THEME.traps) addTraps(map, THEME.traps, o.seed);
   if (THEME.loculi || THEME.seals) addTombWorks(map, o.seed);
@@ -3651,6 +3654,33 @@ function addOuterWorks(map, kind) {
       for (let k = 0; k < 2; k++) { const cx = mx + dx * k, cy = my + dy * k; if (at(cx, cy) !== rid) break;
         if (map.features.some(f => f.block && f.block.move && f.x !== undefined && Math.abs(f.x - cx - 0.5) < 0.6 && Math.abs(f.y - cy - 0.5) < 0.6)) break;
         map.features.push({ type: "murderhole", x: cx + 0.5, y: cy + 0.5, s: 0.3 }); } } }
+}
+/* A temple's great apse-ended halls have an ambulatory: a ring of columns standing in from the curved end, so a walk
+   runs round behind the sanctuary. And near the way in, a baptismal pool: a sunken octagonal basin with steps down
+   into it, in the middle of a room with room to walk round it. */
+function addTempleWorks(map, seed) {
+  const { rooms, features: F, W } = map, rng = RNG(seed + "|templeworks"), at = (x, y) => map.cells[Math.floor(y) * W + Math.floor(x)];
+  const doorPts = map.doors.map(d => d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]);
+  const clash = (x, y, rad, ignore) => F.some(f => f.x !== undefined && !f.pts && !(ignore || []).includes(f.type) && (f.type === "stairs" ? Math.hypot(f.x + 0.5 - x, f.y + 0.5 - y) < rad + 0.8 : Math.hypot(f.x - x, f.y - y) < rad + Math.max(f.r || 0, (f.w || 0) / 2, (f.h || 0) / 2, f.s ? f.s / 2 : 0, 0.25)));
+  const wetOrVoid = (x, y) => (map.wetAt && map.wetAt(x, y)) || (map.void && map.void[Math.floor(y) * W + Math.floor(x)] === 1);
+  for (const r of rooms) { const sh = r.shape; if (sh.type !== "apse") continue;
+    const [nx, ny] = DIRS[sh.side], tx = -ny, ty = nx, along = nx !== 0 ? r.w : r.h, R = (nx !== 0 ? r.h : r.w) / 2; if (R < 3.5 || along < R + 2.5) continue;
+    const bx = r.x + r.w / 2 - nx * along / 2, by = r.y + r.h / 2 - ny * along / 2, cx = bx + nx * (along - R), cy = by + ny * (along - R), Rc = R - 1.3;
+    const n = Math.max(4, Math.round(Math.PI * Rc / 1.25)), cols = [];
+    for (let i = 0; i <= n; i++) { const a = -Math.PI / 2 + Math.PI * i / n; cols.push([cx + (nx * Math.cos(a) + tx * Math.sin(a)) * Rc, cy + (ny * Math.cos(a) + ty * Math.sin(a)) * Rc]); }
+    if (cols.some(([x, y]) => at(x, y) !== r.id || !inRoom(r, x, y) || wetOrVoid(x, y) || clash(x, y, 0.45, ["rug", "carpet", "chandelier", "sconce"]) || doorPts.some(([dx, dy]) => Math.hypot(dx - x, dy - y) < 1.6))) continue;
+    for (const [x, y] of cols) F.push({ type: "column", x, y, room: r.id, ambulatory: true }); r.ambulatory = true; }
+  // the baptismal pool, in the first fit room from the way in
+  if (!rng.chance(0.65)) return;
+  for (const r of rooms.slice().sort((a, b) => (a.depth || 0) - (b.depth || 0))) { if ((r.depth || 0) > 3 || ["nave", "sanctum", "passage"].includes(r.role) || Math.min(r.w, r.h) < 5 || r.shape.type === "cave") continue;
+    const x = r.x + r.w / 2, y = r.y + r.h / 2, R = Math.min(1.1, Math.min(r.w, r.h) / 2 - 1.6); if (R < 0.8) continue;
+    let ok = true; for (let k = 0; k < 16 && ok; k++) { const a = k / 16 * Math.PI * 2; for (const rr of [R, R + 1.2]) if (!inRoom(r, x + Math.cos(a) * rr, y + Math.sin(a) * rr) || at(x + Math.cos(a) * rr, y + Math.sin(a) * rr) !== r.id || wetOrVoid(x + Math.cos(a) * rr, y + Math.sin(a) * rr)) ok = false; }
+    if (!ok || clash(x, y, R + 0.6, ["rug", "carpet", "chandelier", "sconce"]) || doorPts.some(([dx, dy]) => Math.hypot(dx - x, dy - y) < R + 1.3) || r.shape.pool) continue;
+    // the steps go down on the side toward the room's nearest doorway
+    const dn = doorPts.map(([dx, dy]) => [dx, dy, Math.hypot(dx - x, dy - y)]).filter(q => q[2] < Math.max(r.w, r.h)).sort((a, b) => a[2] - b[2])[0];
+    const sd = dn ? Math.atan2(dn[1] - y, dn[0] - x) : 0;
+    for (let i = F.length - 1; i >= 0; i--) { const f = F[i]; if ((f.type === "rug" || f.type === "carpet") && Math.abs(f.x - x) < (f.w || 1) / 2 + R && Math.abs(f.y - y) < (f.h || 1) / 2 + R) F.splice(i, 1); }
+    F.push({ type: "baptism", x, y, r: R, a: Math.round(sd / (Math.PI / 2)) * Math.PI / 2, block: { move: true, sight: false } }); if (!r.purpose || r.purpose === "empty") r.purpose = "baptistery"; break; }
 }
 /* Trails across the floor, from room to room. In a lair the beasts have worn a path from the main way in to the den,
    clawed and strewn with bones, with dung dropped beside it, and dragged their kills from the den to the larder (or the
@@ -4734,12 +4764,12 @@ function furnish(map, seed, o = {}) {
         return true;
       }
       case "sanctum": case "shrine": case "chapel": {
-        const big = r.role === "sanctum" ? 1.6 : 1.2, spots = [at2(farU - 1.0, 0), at2(farU - 1.4, 0), r.focus, at2(farU - 0.8, 0)].filter(Boolean);
+        const big = r.role === "sanctum" ? 1.6 : 1.2, spots = (r.chevet ? [at2(farU - Wd / 2, 0)] : []).concat([at2(farU - 1.0, 0), at2(farU - 1.4, 0), r.focus, at2(farU - 0.8, 0)]).filter(Boolean); // a chevet's altar stands where its curve is centred, inside the ring of columns
         const kind = r.altar || "altar";
         if (kind === "statue") { for (const [px, py] of spots) if (inRoom(r, px, py) && Math.hypot(px - r.lx, py - r.ly) > 1) { feats.push({ type: "statue", x: px, y: py }); break; } }
         else if (kind === "font") { for (const [px, py] of spots) if (piece(r, "font", px, py, 1.0, 1.0)) break; }
         else for (const [i, [px, py]] of spots.entries()) if (piece(r, "altar", px, py, ...sz(0.7, i < 3 ? big : 1.0))) {
-          if (kind === "altar" && Wd >= 3 && rng.chance(0.5)) for (const v of [-1, 1]) { const [bx, by] = at2(farU - 0.55, v * Math.min(1.1, Wd / 2 - 0.4)); if (inRoom(r, bx, by)) piece(r, "candelabra", bx, by, 0.3, 0.3); }
+          if (kind === "altar" && Wd >= 3 && !r.chevet && rng.chance(0.5)) for (const v of [-1, 1]) { const [bx, by] = at2(farU - 0.55, v * Math.min(1.1, Wd / 2 - 0.4)); if (inRoom(r, bx, by)) piece(r, "candelabra", bx, by, 0.3, 0.3); }
           if (kind === "braziers") for (const v of [-(Wd / 2 - 0.7), Wd / 2 - 0.7]) { const [bx, by] = at2(farU - 1.0, v); if (inRoom(r, bx, by) && Math.abs(v) > 1.1) feats.push({ type: "brazier", x: bx, y: by }); }
           break;
         }
@@ -6348,9 +6378,10 @@ function legendFor(map, st) {
   if (st.decor && has("brazier")) add("brazier", "Brazier");
   for (const [k, label] of [["worn", "Worn trail"], ["drag", "Drag marks"], ["procession", "Processional way"]]) if ((map.trails || []).some(t => t.kind === k)) add("trail:" + k, label);
   if (has("dung")) add("f:dung", "Dung");
+  if (has("baptism")) add("f:baptism", "Baptismal pool, steps down into it");
   if (has("curtain")) add("f:curtain", "Dripstone curtain");
   if ((map.veins || []).length) add("vein", "Vein of " + map.veins[0].ore + " ore in the rock");
-  for (const [k, label] of [["plate", "Trap: pressure plate"], ["pit", "Trap: hidden pit"], ["block", "Trap: falling block"], ["darts", "Trap: darts from the walls"]]) if (map.features.some(f => f.type === "trap" && f.kind === k)) add("f:trap:" + k, label);
+  for (const [k, label] of [["plate", "Trap: pressure plate"], ["pit", "Trap: hidden pit"], ["block", "Trap: falling block"], ["darts", "Trap: darts from the walls"]]) if (st.traps !== false && map.features.some(f => f.type === "trap" && f.kind === k)) add("f:trap:" + k, label);
   if ((map.openings || []).some(w => w.kind === "slit")) add("slit", "Arrow slit");
   if ((map.openings || []).some(w => w.kind === "window")) add("window", "Window");
   if ((map.openings || []).some(w => w.kind === "loculus")) add("loculus", "Burial niche in the passage wall");
@@ -6381,6 +6412,8 @@ function mapFrame(map, st) {
 // mix two #rrggbb colours: t = 0 gives a, t = 1 gives b
 function mixHex(a, b, t) { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), A = p(a), B = p(b); return "#" + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, "0")).join(""); }
 function renderMap(canvas, map, st, S) {
+  // a players' copy leaves the traps off (the map itself keeps them)
+  if (st.traps === false && map.features.some(f => f.type === "trap")) map = Object.assign(Object.create(map), { features: map.features.filter(f => f.type !== "trap") });
   const afterWalls = []; // drawn over the walls, once they are down (a sewer's pipes standing out of them)
   const pal = PALETTES[st.palette];
   // the stone styles share one drawing; their tone sets the colour of the stones (and of columns and rubble with them)
@@ -8151,6 +8184,13 @@ function renderMap(canvas, map, st, S) {
         ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04); ctx.stroke();
         ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; ctx.moveTo(x + Math.cos(a) * S * 0.05, y + Math.sin(a) * S * 0.05); ctx.lineTo(x + Math.cos(a) * S * 0.14, y + Math.sin(a) * S * 0.14); }
         ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.stroke();
+      } else if (f.type === "baptism") { // a baptismal pool: an octagonal kerb, water within, steps down on one side
+        const x = f.x * S, y = f.y * S, R = f.r * S, oct = (rad) => { ctx.beginPath(); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; k ? ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad) : ctx.moveTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); } ctx.closePath(); };
+        ctx.save(); oct(R); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.04); ctx.stroke();
+        oct(R * 0.8); ctx.fillStyle = pal.water; ctx.fill(); ctx.lineWidth = Math.max(0.8, S * 0.025); ctx.stroke();
+        ctx.clip(); ctx.translate(x, y); ctx.rotate(f.a || 0); ctx.lineWidth = Math.max(0.6, S * 0.02); ctx.beginPath(); // the steps, treads across the near side, going down toward the middle
+        for (let k = 0; k < 3; k++) { const u = R * (0.75 - k * 0.15); ctx.moveTo(u, -R * 0.45); ctx.lineTo(u, R * 0.45); } ctx.moveTo(R * 0.8, -R * 0.45); ctx.lineTo(R * 0.45, -R * 0.45); ctx.moveTo(R * 0.8, R * 0.45); ctx.lineTo(R * 0.45, R * 0.45); ctx.stroke();
+        ctx.restore();
       } else if (f.type === "font") {
         const x = f.x * S, y = f.y * S;
         ctx.beginPath(); ctx.arc(x, y, S * 0.45, 0, Math.PI * 2); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.stroke();
@@ -8908,6 +8948,7 @@ function renderMap(canvas, map, st, S) {
       else if (t === "vent") keyFeature({ type: t, x: 0.5, y: 0.5, s: 0.62 });
       else if (t === "murderhole") keyFeature({ type: t, x: 0.5, y: 0.5, s: 0.5 });
       else if (t === "dung") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.3, s: 0.4 });
+      else if (t === "baptism") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.46, a: 0 });
       else if (t === "curtain") keyFeature({ type: t, x: 0.1, y: 0.5, a: 0, len: 0.7, s: 0.3 });
       else if (t.startsWith("trap:")) keyFeature({ type: "trap", kind: t.slice(5), x: 0.5, y: 0.5, o: "h" });
       else if (t === "orrery" || t === "vortex") keyFeature({ type: t, x: 0.5, y: 0.5, r: 0.44, seed: 2 });
@@ -8955,7 +8996,7 @@ function renderMap(canvas, map, st, S) {
    ================================================================ */
 const $ = id => document.getElementById(id);
 const layoutIds = ["seed", "theme", "school", "rooms", "layout", "symmetry", "paths", "mix", "hallMin", "hallMax", "hallShape", "minSize", "maxSize", "shapes", "clusters", "niches", "water", "river", "chasms", "elevation", "entrances", "loops", "doors", "oneway", "ruin", "level", "furnish"];
-const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights", "mapKey", "zoneNames", "zoneTint", "levelLinks"];
+const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights", "showTraps", "mapKey", "zoneNames", "zoneTint", "levelLinks"];
 const SEED_WORDS = ["moss", "ember", "salt", "rook", "veil", "brass", "cinder", "hollow", "lark", "ossuary", "marrow", "tallow", "wick", "flint", "gloam", "barrow", "quill", "rust"];
 let map = null;
 
@@ -8983,7 +9024,7 @@ function lookOpts() {
     walls: $("walls").value, weight: +$("weight").value, floor: $("floor").value, grid: $("grid").value,
     outside: $("outside").value, depth: +$("depth").value,
     cluster: +$("cluster").value / 100, strokeGap: +$("strokeGap").value / 100, palette: $("palette").value,
-    shadow: $("shadow").value, light: +$("light").value, shadowLen: +$("shadowLen").value, numbers: $("numbers").checked, decor: $("decor").checked, title: $("showTitle").checked, grit: $("grit").checked, heights: $("heights").checked, mapKey: $("mapKey").checked, zoneNames: $("zoneNames").checked, zoneTint: $("zoneTint").checked, levelLinks: $("levelLinks").checked
+    shadow: $("shadow").value, light: +$("light").value, shadowLen: +$("shadowLen").value, numbers: $("numbers").checked, decor: $("decor").checked, title: $("showTitle").checked, grit: $("grit").checked, heights: $("heights").checked, traps: $("showTraps").checked, mapKey: $("mapKey").checked, zoneNames: $("zoneNames").checked, zoneTint: $("zoneTint").checked, levelLinks: $("levelLinks").checked
   };
 }
 function syncOutputs() {
