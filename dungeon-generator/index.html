@@ -2716,6 +2716,7 @@ function generateLevel(o) {
       && rises.some(e => e.pts.some(([x, y]) => Math.abs(x - f.x) < f.w / 2 && Math.abs(y - f.y) < f.h / 2)))); }
   addRuin(map, o, entryId);
   addDrops(map, o, entryId);
+  fixHeights(map, entryId);
   if (THEME.outerWorks) addOuterWorks(map, THEME.outerWorks);
   if (THEME.templeWorks) addTempleWorks(map, o.seed);
   if (THEME.trails) addTrails(map, THEME.trails, o.seed);
@@ -2725,6 +2726,7 @@ function generateLevel(o) {
   if (THEME.falls) addCavernWorks(map, o.seed);
   if (THEME.backStair) addBackStair(map, o.seed);
   if (THEME.curtains) addCurtains(map, o.seed);
+  fixHeights(map, entryId); // the flight down to a tomb and the waterfalls came later: the same test for them
   addZones(map, o);
   addLights(map, o);
   if (SCHOOL) { for (const f of map.features) if (f.type === "stairs") f.spiral = true; addLey(map); } // a sanctum is a tower: its stairs wind
@@ -2773,9 +2775,12 @@ function addElevation(map, o, axC) {
     feats.push(f);
     if (axC === null || !room || !room.primary) return;
     const t = twinOfRoom(room); if (!t) return;
+    if (f.hgrp === undefined) f.hgrp = "m" + feats.length; // a rise and its mirror stand or fall together (see fixHeights)
     feats.push(mirrorFeat(f, t.id));
   };
   const railRoom = r => !!(map.rails && map.rails.rooms.has(r.id)); // the mine's track runs level through its chambers
+  // what was added since n0 stays only if every room and passage still stands at one height (see heightClashes)
+  const flatOK = n0 => { if (!heightClashes(map, new Set()).size) return true; feats.length = n0; return false; };
   for (const r of rooms) {
     if (axC !== null && r.mirror && r.twin) continue; // gets its twin's
     if ((map.voids || []).some(v => v.room === r.id)) continue; // a chasm or flood is height enough
@@ -2854,7 +2859,9 @@ function addElevation(map, o, axC) {
         const way = rng.pick(["ramp", "ramp", "ramp", "scree", "steps", "steps", "ladder", "ladder"]), wide = way === "steps" ? 4 : way === "ladder" ? 3 : rng.int(7, 10);
         const g0 = Math.max(3, Math.floor(pts.length * rng.range(0.25, 0.65)) - (wide >> 1)), g1 = Math.min(pts.length - 4, g0 + wide);
         if (g1 - g0 < Math.min(wide, 4)) continue;
-        const lf = { type: "ledge", x: cx, y: cy, pts, low: rng.chance(0.5) ? 1 : -1, gap: [g0, g1], way }; add(lf, r); mine.push(lf);
+        const lf = { type: "ledge", x: cx, y: cy, pts, low: rng.chance(0.5) ? 1 : -1, gap: [g0, g1], way }, n0 = feats.length; add(lf, r);
+        if (!flatOK(n0)) continue; // the cave is open to others on both sides of the cliff and they meet: not here
+        mine.push(lf);
       }
     }
   }
@@ -3063,15 +3070,15 @@ function addElevation(map, o, axC) {
         }
         if (!done) break;
       }
-      if (rises.length === k) {
+      if (rises.length === k) { const n0 = feats.length;
         rises.sort((a, b) => lowAtStart ? a.c - b.c : b.c - a.c);
         rises.forEach((q, i) => {
           const hiFrom = lowAtStart ? q.c : (i + 1 < rises.length ? rises[i + 1].c : base), hiTo = lowAtStart ? (i + 1 < rises.length ? rises[i + 1].c : base + Llen) : q.c;
           const lo = Math.min(hiFrom, hiTo), hi = Math.max(hiFrom, hiTo);
           const an = alongX ? anchorIn(r, (x, y) => x > lo + 0.3 && x < hi - 0.3, lo, r.y, hi, r.y + r.h) : anchorIn(r, (x, y) => y > lo + 0.3 && y < hi - 0.3, r.x, lo, r.x + r.w, hi);
-          add({ type: "ledge", x: cx, y: cy, pts: q.pts, gap: [q.g0, q.g0 + 4], low: q.low, terrace: true, z: 5 * (i + 1), h: "+" + 5 * (i + 1) + " ft", hx: an && an[0], hy: an && an[1] }, r);
+          add({ type: "ledge", x: cx, y: cy, pts: q.pts, gap: [q.g0, q.g0 + 4], low: q.low, terrace: true, hgrp: "t" + r.id, z: 5 * (i + 1), h: "+" + 5 * (i + 1) + " ft", hx: an && an[0], hy: an && an[1] }, r);
         });
-        continue;
+        if (flatOK(n0)) continue; // doors on two terraces that meet again outside: no terraces here
       }
     }
   }
@@ -3170,9 +3177,15 @@ function addElevation(map, o, axC) {
   for (const [x, y, d] of straight) {
     if (placed.length >= want) break;
     if (placed.some(([px, py]) => Math.hypot(px - x, py - y) < 5) || busy(x + 0.5, y + 0.5, 0.4)) continue;
-    const type = rng.chance(0.35) ? "ramp" : "steps"; // a sloped passage instead of a flight, now and then
-    placed.push([x, y]); feats.push({ type, x, y, d });
-    if (axC !== null) { const mx2 = 2 * axC - x; if (mx2 !== x && at(mx2, y) === -1) feats.push({ type, x: mx2, y, d: d === 0 ? 2 : d === 2 ? 0 : d }); }
+    const type = rng.chance(0.35) ? "ramp" : "steps", n0 = feats.length; // a sloped passage instead of a flight, now and then
+    feats.push({ type, x, y, d, hgrp: "h" + x + "," + y });
+    if (axC !== null) { const mx2 = 2 * axC - x; if (mx2 !== x && at(mx2, y) === -1) feats.push({ type, x: mx2, y, d: d === 0 ? 2 : d === 2 ? 0 : d, hgrp: "h" + x + "," + y }); }
+    // a flight only where the passage's two ends meet nowhere else on the flat (or meet again only by climbing the other way)
+    if (!flatOK(n0)) { // the other way down this stretch, perhaps
+      feats.length = n0; const d2 = (d + 2) % 4; feats.push({ type, x, y, d: d2, hgrp: "h" + x + "," + y });
+      if (axC !== null) { const mx2 = 2 * axC - x; if (mx2 !== x && at(mx2, y) === -1) feats.push({ type, x: mx2, y, d: d2 === 0 ? 2 : d2 === 2 ? 0 : d2, hgrp: "h" + x + "," + y }); }
+      if (!flatOK(n0)) continue; }
+    placed.push([x, y]);
   }
 }
 
@@ -3375,6 +3388,80 @@ function startCell(map, id) {
     const dd = Math.hypot(x + 0.5 - r.x - r.w / 2, y + 0.5 - r.y - r.h / 2); if (dd < bd) { bd = dd; best = i; } }
   return best;
 }
+/* Heights on one level. Squares joined on the flat (a doorway, an opening, a collapsed wall, open cave, the floor of a
+   room) stand at one height; a flight of steps or a ramp in a passage, a cliff or terrace rise across a room and a drop
+   in a passage each put one side above the other (by any amount). Squares joined on the flat are grouped, and each
+   rise is an arrow from the lower group to the higher. The heights agree when no group is above itself: no rise with
+   both its sides in one group (the corridor between two flights that a room also opens onto at the bottom), and no
+   ring of rises that only ever climbs. Returns the rises that break this, given features and doors left out (skip). */
+function heightClashes(map, skip) {
+  const { W, H, cells } = map, N = W * H, caves = new Set(map.rooms.filter(r => r.shape.type === "cave").map(r => r.id));
+  const ok = i => cells[i] !== 0 && cells[i] !== -2 && !(map.wet && map.wet[i] === 1) && !(map.void && map.void[i] === 1) && !(map.blocked && map.blocked[i]);
+  const doorAt = new Set(map.doors.filter(d => !skip.has(d)).map(d => d.o + d.x + "," + d.y));
+  const rises = new Map(), riseOf = []; // edge (lower square index first) -> its rises [low, high, feature]
+  const addRise = (lo, hi, f) => { if (!ok(lo) || !ok(hi)) return; const k = Math.min(lo, hi) * N + Math.max(lo, hi); if (!rises.has(k)) rises.set(k, []); rises.get(k).push([lo, hi, f]); };
+  const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  for (const f of map.features) { if (skip.has(f)) continue;
+    if (f.type === "steps" || f.type === "ramp" || f.type === "drop") { const [dx, dy] = DIRS[f.d]; // d points down: the square beyond is the low side
+      if (inside(f.x, f.y) && inside(f.x + dx, f.y + dy)) addRise((f.y + dy) * W + f.x + dx, f.y * W + f.x, f); }
+    else if (f.type === "ledge" && !f.closed && f.room !== undefined && f.pts) { // a rise right across a room: which side of it is each square on?
+      const pts = f.pts, low = new Map();
+      const side = (px, py) => { let k = 0, bd = Infinity; pts.forEach(([x, y], j) => { const d = (x - px) ** 2 + (y - py) ** 2; if (d < bd) { bd = d; k = j; } });
+        const [x0, y0] = pts[Math.max(0, k - 1)], [x1, y1] = pts[Math.min(pts.length - 1, k + 1)];
+        return ((px - pts[k][0]) * -(y1 - y0) + (py - pts[k][1]) * (x1 - x0)) * f.low > 0; };
+      for (let i = 0; i < N; i++) if (cells[i] === f.room) low.set(i, side(i % W + 0.5, Math.floor(i / W) + 0.5));
+      for (const [i, li] of low) for (const j of [i + 1, i + W]) { if ((j === i + 1 && (i + 1) % W === 0) || !low.has(j) || low.get(j) === li) continue;
+        if (li) addRise(i, j, f); else addRise(j, i, f); } }
+  }
+  // the groups on the flat
+  const up = new Int32Array(N).map((_, i) => i), find = i => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
+  for (let i = 0; i < N; i++) { if (!ok(i)) continue; const x = i % W;
+    for (const j of x + 1 < W ? [i + 1, i + W] : [i + W]) { if (j >= N || !ok(j) || rises.has(Math.min(i, j) * N + Math.max(i, j))) continue;
+      const a = cells[i], b = cells[j], key = j === i + 1 ? "v" + (x + 1) + "," + Math.floor(i / W) : "h" + x + "," + (Math.floor(i / W) + 1);
+      const open = a === b || (caves.has(a) && caves.has(b)) || (a === -1 && caves.has(b) && map.tunnels && map.tunnels[i]) || (b === -1 && caves.has(a) && map.tunnels && map.tunnels[j]) || doorAt.has(key);
+      if (open) up[find(i)] = find(j); } }
+  // the rises between groups: one inside a group, or on a ring of groups that climbs back to itself (Tarjan's strong components)
+  const bad = new Set(), adj = new Map(), arcs = [];
+  for (const list of rises.values()) for (const [lo, hi, f] of list) { const a = find(lo), b = find(hi); if (a === b) { bad.add(f); continue; } arcs.push([a, b, f]); if (!adj.has(a)) adj.set(a, []); adj.get(a).push(b); }
+  const idx = new Map(), lowl = new Map(), comp = new Map(), st = [], on = new Set(); let n = 0, c = 0;
+  const visit = v0 => { const work = [[v0, 0]]; idx.set(v0, n); lowl.set(v0, n); n++; st.push(v0); on.add(v0);
+    while (work.length) { const top = work[work.length - 1], [v, k] = top, nb = adj.get(v) || [];
+      if (k < nb.length) { top[1]++; const w = nb[k];
+        if (!idx.has(w)) { idx.set(w, n); lowl.set(w, n); n++; st.push(w); on.add(w); work.push([w, 0]); } else if (on.has(w)) lowl.set(v, Math.min(lowl.get(v), idx.get(w))); continue; }
+      work.pop(); if (work.length) { const p = work[work.length - 1][0]; lowl.set(p, Math.min(lowl.get(p), lowl.get(v))); }
+      if (lowl.get(v) === idx.get(v)) { let w; do { w = st.pop(); on.delete(w); comp.set(w, c); } while (w !== v); c++; } } };
+  for (const v of adj.keys()) if (!idx.has(v)) visit(v);
+  for (const [a, b, f] of arcs) if (comp.get(a) === comp.get(b)) bad.add(f);
+  return bad;
+}
+// The features that make heights within the level, tried in turn (rises across rooms, then flights in passages, the
+// flight down to a tomb, collapsed walls, drops) and each kept only if the heights still agree; a feature and its
+// mirror (hgrp) are kept or dropped together. Kept ones are marked, so a second call tries only what came since.
+function fixHeights(map, firstId) {
+  const breachDoors = f => { const out = []; for (let k = 0; k < (f.len || 1); k++) { const x = f.o === "h" ? f.x + k : f.x, y = f.o === "v" ? f.y + k : f.y;
+    const d = map.doors.find(q => q.type === "breach" && q.o === f.o && q.x === x && q.y === y); if (d) out.push(d); } return out; };
+  const rank = f => f.type === "ledge" ? 0 : (f.type === "steps" || f.type === "ramp") && !f.approach ? 1 : f.approach ? 2 : f.type === "breach" ? 3 : 4;
+  const cands = map.features.filter(f => !f.hok && ((f.type === "ledge" && !f.closed && f.pts) || f.type === "steps" || f.type === "ramp" || (f.type === "breach" && !f.mouth) || f.type === "drop"));
+  if (!cands.length) return; // (a broken wall at the mouth of a way in is that way in: it stays)
+  const groups = new Map(); for (const f of cands) { const k = f.hgrp !== undefined ? "g" + f.hgrp : f; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(f); }
+  const order = [...groups.values()].sort((a, b) => rank(a[0]) - rank(b[0]));
+  const skip = new Set(); for (const f of cands) { skip.add(f); if (f.type === "breach") breachDoors(f).forEach(d => skip.add(d)); }
+  const dropped = new Set();
+  for (const g of order) {
+    const items = g.flatMap(f => f.type === "breach" ? [f, ...breachDoors(f)] : [f]);
+    items.forEach(q => skip.delete(q));
+    if (heightClashes(map, skip).size) { items.forEach(q => skip.add(q)); g.forEach(f => dropped.add(f)); } else g.forEach(f => { f.hok = true; });
+  }
+  if (!dropped.size) return;
+  const gone = new Set(); for (const f of dropped) { gone.add(f); if (f.type === "breach") breachDoors(f).forEach(d => gone.add(d)); }
+  map.features = map.features.filter(f => !gone.has(f)); map.doors = map.doors.filter(d => !gone.has(d));
+  // a drop is one way only because another way leads back; if a collapsed wall that was that way has gone, so do the drops
+  if ([...dropped].some(f => f.type === "breach") && map.features.some(f => f.type === "drop")) {
+    const s = startCell(map, firstId), fw = walkMap(map, s, false), bw = walkMap(map, s, true), banks = new Set(((map.river && map.river.banks) || []).map(([x, y]) => y * map.W + x));
+    for (let i = 0; i < map.cells.length; i++) if (map.cells[i] > 0 && !(map.wet && map.wet[i] === 1) && !(map.void && map.void[i] === 1) && !banks.has(i) && !(map.blocked && map.blocked[i]) && (!fw[i] || !bw[i])) {
+      map.features = map.features.filter(f => f.type !== "drop"); break; }
+  }
+}
 function walkMap(map, start, reverse) {
   const { W, H, cells } = map, caves = new Set(map.rooms.filter(r => r.shape.type === "cave").map(r => r.id));
   const doorAt = new Map(map.doors.map(d => [d.o + d.x + "," + d.y, d]));
@@ -3495,6 +3582,7 @@ function addRuin(map, o, firstId) {
     }
   }
   const wantB = Math.round(amount * 5 + rng.range(-0.3, 0.6)), pairsDone = new Set();
+  const doorPair = d => (d.o === "v" ? [at(d.x - 1, d.y), at(d.x, d.y)] : [at(d.x, d.y - 1), at(d.x, d.y)]).sort((p, q) => p - q).join(":");
   for (const run of rng.shuffle(runs2)) {
     if (feats.filter(f => f.type === "breach").length >= wantB) break;
     if (pairsDone.has(run.pair)) continue;
@@ -3503,6 +3591,8 @@ function addRuin(map, o, firstId) {
     const mids = es.map(([x, y]) => run.o === "v" ? [x, y + 0.5] : [x + 0.5, y]);
     const loose = q => ["crate", "barrel", "sack", "pot", "chest", "shards", "bones"].includes(q.type);
     if (mids.some(([mx, my]) => nearDoor(mx, my, 1.6) || busy(mx, my, 0.45, loose) || feats.some(q => q.type === "breach" && Math.hypot(q.x - mx, q.y - my) < 5))) continue;
+    // a second way through right beside a doorway between the same two places is no new way: the fall comes further off
+    if (mids.some(([mx, my]) => map.doors.some(d => d.type !== "breach" && doorPair(d) === run.pair && Math.hypot((d.o === "v" ? d.x : d.x + 0.5) - mx, (d.o === "v" ? d.y + 0.5 : d.y) - my) < 4))) continue;
     // never onto a column or a set piece; loose clutter in the way is buried under the fall (taken away below)
     const inWay = q => (q.type === "column" || (q.block && q.block.move)) && q.x !== undefined && mids.some(([mx, my]) => run.o === "h" ? Math.abs(q.x - mx) < (q.type === "column" ? 0.5 : 0.6 + (q.w || 0) / 2) && Math.abs(q.y - my) < (q.type === "column" ? 2.3 : 1.6 + (q.h || 0) / 2) : Math.abs(q.y - my) < (q.type === "column" ? 0.5 : 0.6 + (q.h || 0) / 2) && Math.abs(q.x - mx) < (q.type === "column" ? 2.3 : 1.6 + (q.w || 0) / 2));
     const way = feats.filter(inWay).concat(feats.filter(q => loose(q) && q.x !== undefined && mids.some(([mx, my]) => Math.hypot(q.x - mx, q.y - my) < 0.9)));
@@ -3841,8 +3931,9 @@ function addTombWorks(map, seed) {
       const cell = k => [hx - dx * k, hy - dy * k];
       const k0 = [1, 0, 2].find(k => hallOK(...cell(k), toward) && hallOK(...cell(k + 1), toward) && at(...cell(k + 2)) === -1); if (k0 === undefined) continue;
       // a flight already partway along this stretch of hall becomes this one
-      map.features = map.features.filter(f => !(flight(f) && [0, 1, 2, 3].some(k => f.x === cell(k)[0] && f.y === cell(k)[1])));
-      for (const k of [k0, k0 + 1]) map.features.push({ type: "steps", x: cell(k)[0], y: cell(k)[1], d: toward, approach: true });
+      const was = map.features; map.features = was.filter(f => !(flight(f) && [0, 1, 2, 3].some(k => f.x === cell(k)[0] && f.y === cell(k)[1])));
+      for (const k of [k0, k0 + 1]) map.features.push({ type: "steps", x: cell(k)[0], y: cell(k)[1], d: toward, approach: true, hgrp: "approach" });
+      if (heightClashes(map, new Set()).size) { map.features = was; continue; } // the passage meets the tomb's level again some other way
       done = true; break; }
     if (done) break; }
   if (!THEME.loculi) return;
@@ -3906,7 +3997,9 @@ function addCavernWorks(map, seed) {
       let g0, g1; if (left >= right) { g1 = f0 - 2; g0 = g1 - wide; if (g0 < 2) { g0 = 2; } } else { g0 = f1 + 2; g1 = g0 + wide; if (g1 > pts.length - 3) g1 = pts.length - 3; }
       if (g1 - g0 < Math.min(wide, 4)) continue;
       const q2 = Math.min(pts.length - 1, f1 + 1), q1 = Math.max(0, f0 - 1), dx = pts[q2][0] - pts[q1][0], dy = pts[q2][1] - pts[q1][1], low = (-dy * tx + dx * ty) > 0 ? 1 : -1;
-      F.push({ type: "ledge", x, y, pts, low, gap: [g0, g1], way, falls: [f0, f1], room: rid }); fallsMade = true; } }
+      F.push({ type: "ledge", x, y, pts, low, gap: [g0, g1], way, falls: [f0, f1], room: rid });
+      if (heightClashes(map, new Set()).size) { F.pop(); continue; } // the two banks meet again on the flat elsewhere
+      fallsMade = true; } }
   // ---- squeezes ----
   const exitAt = new Set(); for (const e of map.exits || []) for (const c of e.cells || []) exitAt.add(c);
   const hall = (x, y) => at(x, y) === -1 && !exitAt.has(y * W + x) && !(map.wet && map.wet[y * W + x]);
@@ -4368,7 +4461,7 @@ function addEntrances(map, o, firstId) {
   const passage = (r, route, kind, main, o2) => { const rough = !!o2.rough, cave = r.shape.type === "cave";
     const n0 = map.doors.length; cut(r, route, { main, kind, mouth: [route.sx, route.sy], doorKinds: rough ? (cave ? ["open"] : o2.doors || ["open"]) : cave ? ["open"] : o2.doors });
     if (rough) for (const c of map.exits[map.exits.length - 1].cells) map.tunnels[c] = 1;
-    for (let k = n0; k < map.doors.length; k++) if (map.doors[k].type === "breach") feats0.push({ type: "breach", o: map.doors[k].o, x: map.doors[k].x, y: map.doors[k].y, len: 1, s: rng.f() });
+    for (let k = n0; k < map.doors.length; k++) if (map.doors[k].type === "breach") feats0.push({ type: "breach", o: map.doors[k].o, x: map.doors[k].x, y: map.doors[k].y, len: 1, s: rng.f(), mouth: true });
     return true; };
   const feats0 = map.entryFeats = []; map.shafts = []; map.portals = [];
   const tryKind = (k, r, main) => {
