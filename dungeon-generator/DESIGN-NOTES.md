@@ -789,7 +789,12 @@ side passage or a hidden door. Pipes come in through the walls, grates take wate
   water. There the channel now runs under an iron grating (darkened water, bars, a frame), so a party walks from
   walkway to walkway. The grating runs on one square into the room or wide tunnel at each end, so its sides meet the
   walkways there (it stopped at the doorway at first, leaving open water between it and them). Where channels cross
-  the walkway round a cistern they run under a grating too, so the walk round the basin is unbroken. Only those joints are covered: a long narrow tunnel keeps its open channel and the ledges beside it, the
+  the walkway round a cistern they run under a grating too, so the walk round the basin is unbroken. Where channels
+  meet (off a settling pool) the crossing is grated, an arm a square down each channel: a tee or a cross. A square of
+  open water between two gratings, or a meeting of channels two of which are grated, is grated too, and planks beside a
+  grating are dropped, so the gratings join up. They are drawn as one piece: one width throughout (0.86 of a square),
+  bars across the flow on straight squares, a square of lattice at a bend, tee or cross, and the frame only round the
+  outside, closed where open water or a basin begins. Only those joints are covered: a long narrow tunnel keeps its open channel and the ledges beside it, the
   tight runs the sewer is built round. A T-junction square that is such a joint is covered instead of its small grate.
 - **Pipes stand out**: an inflow pipe is drawn after the walls, so its dark iron barrel and rim sit over the wall line
   with a shadow under them, as wide as the channel it feeds. Small trickle pipes are drawn after the walls too.
@@ -798,4 +803,5 @@ side passage or a hidden door. Pipes come in through the walls, grates take wate
   water reaches a door, that each cistern room is labelled one, that every channel reaching a cistern's room runs into
   the basin and none along its walkway, that every settling pool lies on the channel,
   that no single narrow square between two walkways is left open, that each grating
-  runs on to the walkway at both ends, and that no channel crosses a cistern's walkway uncovered.
+  runs on to the walkway at both ends, that no channel crosses a cistern's walkway uncovered, and that
+  every meeting of channels off a pool is grated.

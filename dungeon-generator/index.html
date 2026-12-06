@@ -4221,6 +4221,12 @@ function addRails(map, water = false) {
   for (const dr of map.doors) { const a = dr.o === "v" ? dr.y * W + dr.x - 1 : (dr.y - 1) * W + dr.x, b = dr.o === "v" ? a + 1 : a + W, d = dr.o === "v" ? 0 : 1; // a doorway the channel runs through between two rooms (or wide tunnels): a grating either side, so the walkways meet through it
     if (!(dirs[a] & (1 << d)) || narrowAt(a) || narrowAt(b) || covered[a] || covered[b]) continue; for (const k of [a, b]) if (!pool[k] && !bridges.includes(k) && !decks.includes(k)) covered[k] = 1; }
   for (const q of pools) if (q.kind === "cistern") for (let i = 0; i < N; i++) if (cells[i] === q.room && dirs[i] && !pool[i]) covered[i] = 1; // the walk round a cistern isn't cut where the channels cross it
+  const clear = k => !pool[k] && !bridges.includes(k) && !decks.includes(k);
+  for (let i = 0; i < N; i++) { if (!clear(i) || [0, 1, 2, 3].filter(d => dirs[i] & (1 << d)).length < 3) continue; // where channels meet, a grated crossing: a tee or a cross, an arm a square down each channel
+    covered[i] = 1; for (let d = 0; d < 4; d++) if ((dirs[i] & (1 << d)) && clear(nbr(i, d))) covered[nbr(i, d)] = 1; }
+  for (let k = bridges.length - 1; k >= 0; k--) { const i = bridges[k]; if ([0, 1, 2, 3].some(d => (dirs[i] & (1 << d)) && covered[nbr(i, d)])) bridges.splice(k, 1); } // planks beside a grating are no use
+  for (let pass = 0; pass < 2; pass++) for (let i = 0; i < N; i++) { if (covered[i] || !dirs[i] || pool[i] || bridges.includes(i) || decks.includes(i)) continue; // a square of open water between two gratings, or a meeting of channels two of which are grated, is grated too, so they join up
+    if ([0, 1, 2, 3].filter(d => (dirs[i] & (1 << d)) && covered[nbr(i, d)]).length >= 2) covered[i] = 1; }
   const covers = []; for (let i = 0; i < N; i++) if (covered[i]) covers.push(i);
   Object.assign(map.rails, { water: true, flow, sinks, bridges, pools, pool, decks, covers });
 }
@@ -7550,12 +7556,25 @@ function renderMap(canvas, map, st, S) {
           for (const o2 of offs) { if (b === 5) { const yy = ym + o2, xx = xm + o2 * 0.8; ctx.moveTo((xx - 0.12) * S, yy * S); ctx.quadraticCurveTo(xx * S, (yy - 0.05) * S, (xx + 0.12) * S, yy * S); } else { const xx = xm + o2, yy = ym - o2 * 0.8; ctx.moveTo(xx * S, (yy - 0.12) * S); ctx.quadraticCurveTo((xx - 0.05) * S, yy * S, xx * S, (yy + 0.12) * S); } } }
         ctx.stroke();
         const straight = i => { const b = RD[i] & 15; return b === 5 || b === 10; };
-        for (const i of coveredSq) { const b = RD[i] & 15, x = i % W, y = (i - x) / W, ew = b === 5, sq = !straight(i); // an iron grating over the channel: the water dark beneath, the bars across, a frame
-          const a = sq ? 0.8 : 1.0, c = sq ? 0.8 : Math.min(0.86, cw[i] + 0.24), gw = ew ? a : c, gh = ew ? c : a, gx = x + 0.5 - gw / 2, gy = y + 0.5 - gh / 2;
-          ctx.fillStyle = mixHex(pal.water, pal.ink, 0.22); ctx.fillRect(gx * S, gy * S, gw * S, gh * S);
-          ctx.strokeStyle = mixHex(pal.ink, pal.water, 0.15); ctx.lineWidth = Math.max(0.8, S * 0.032); ctx.beginPath(); const along = ew ? gw : gh, nb = Math.round(along / 0.17);
-          for (let k = 1; k < nb; k++) { const t = k / nb; if (ew) { ctx.moveTo((gx + gw * t) * S, gy * S); ctx.lineTo((gx + gw * t) * S, (gy + gh) * S); } else { ctx.moveTo(gx * S, (gy + gh * t) * S); ctx.lineTo((gx + gw) * S, (gy + gh * t) * S); } } ctx.stroke();
-          ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03); ctx.beginPath(); if (sq) ctx.rect(gx * S, gy * S, gw * S, gh * S); else if (ew) { ctx.moveTo(gx * S, gy * S); ctx.lineTo((gx + gw) * S, gy * S); ctx.moveTo(gx * S, (gy + gh) * S); ctx.lineTo((gx + gw) * S, (gy + gh) * S); } else { ctx.moveTo(gx * S, gy * S); ctx.lineTo(gx * S, (gy + gh) * S); ctx.moveTo((gx + gw) * S, gy * S); ctx.lineTo((gx + gw) * S, (gy + gh) * S); } ctx.stroke(); }
+        { const G = 0.86, h = G / 2, grid = mixHex(pal.ink, pal.water, 0.15); // iron gratings over the channel, one width throughout, laid as one piece along it: straight runs, bends, tees and crossings
+          const arms = i => [0, 1, 2, 3].filter(d => RD[i] & (1 << d)), joins = (i, d) => coveredSq.has(cellOf(i % W + 0.5 + DIRS[d][0], Math.floor(i / W) + 0.5 + DIRS[d][1]));
+          const rect = (x0, y0, x1, y1) => ctx.rect(Math.min(x0, x1) * S, Math.min(y0, y1) * S, Math.abs(x1 - x0) * S, Math.abs(y1 - y0) * S);
+          ctx.fillStyle = mixHex(pal.water, pal.ink, 0.22); ctx.beginPath();
+          for (const i of coveredSq) { const cx = i % W + 0.5, cy = Math.floor(i / W) + 0.5; rect(cx - h, cy - h, cx + h, cy + h); for (const d of arms(i)) { const [dx, dy] = DIRS[d]; rect(cx + dx * h - dy * h, cy + dy * h - dx * h, cx + dx * 0.5 + dy * h, cy + dy * 0.5 + dx * h); } }
+          ctx.fill("nonzero");
+          ctx.strokeStyle = grid; ctx.lineWidth = Math.max(0.8, S * 0.032); ctx.beginPath(); const line = (x0, y0, x1, y1) => { ctx.moveTo(x0 * S, y0 * S); ctx.lineTo(x1 * S, y1 * S); };
+          for (const i of coveredSq) { const cx = i % W + 0.5, cy = Math.floor(i / W) + 0.5, a = arms(i);
+            if (straight(i)) { const ew = (RD[i] & 15) === 5; for (let k = 0; k < 6; k++) { const t = -0.5 + (k + 0.5) / 6; ew ? line(cx + t, cy - h, cx + t, cy + h) : line(cx - h, cy + t, cx + h, cy + t); } continue; } // bars across the flow
+            for (let k = 1; k < 5; k++) { const t = -h + G * k / 5; line(cx + t, cy - h, cx + t, cy + h); line(cx - h, cy + t, cx + h, cy + t); } // a square of lattice where channels meet or bend
+            for (const d of a) { const [dx, dy] = DIRS[d]; for (const t of [h + (0.5 - h) / 2]) line(cx + dx * t - dy * h, cy + dy * t - dx * h, cx + dx * t + dy * h, cy + dy * t + dx * h); } }
+          ctx.stroke();
+          ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.03); ctx.beginPath(); // the frame, round the outside only
+          for (const i of coveredSq) { const cx = i % W + 0.5, cy = Math.floor(i / W) + 0.5, a = arms(i);
+            for (let d = 0; d < 4; d++) { const [dx, dy] = DIRS[d], px = -dy, py = dx; // d: the side; (px, py) along it
+              if (a.includes(d)) { for (const sgn of [-1, 1]) line(cx + dx * h + px * sgn * h, cy + dy * h + py * sgn * h, cx + dx * 0.5 + px * sgn * h, cy + dy * 0.5 + py * sgn * h); // the arm's two sides
+                if (!joins(i, d)) line(cx + dx * 0.5 - px * h, cy + dy * 0.5 - py * h, cx + dx * 0.5 + px * h, cy + dy * 0.5 + py * h); } // its end, where open water or a basin begins
+              else line(cx + dx * h - px * h, cy + dy * h - py * h, cx + dx * h + px * h, cy + dy * h + py * h); } } // the square's side with no arm
+          ctx.stroke(); }
         for (let i = 0; i < N0; i++) { const b = RD[i] & 15; if (!b || pooled[i]) continue; const x = i % W, y = (i - x) / W, n = [0, 1, 2, 3].filter(d => b & (1 << d)).length;
           if (coveredSq.has(i)) continue;
           if (n >= 3) { drawFeature({ type: "grate", x: x + 0.5, y: y + 0.5, s: Math.min(0.5, cw[i] * 0.8) }); busy.add(i); continue; } // a grate where channels meet

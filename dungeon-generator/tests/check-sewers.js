@@ -6,7 +6,8 @@
 // the share of rooms that are dry, how many end at a pipe or drain, and how many leave the map at an outfall.
 // Gratings: a square of tunnel too narrow for a walkway between two walkways (a room, a wide stretch of tunnel) has the
 // channel under a grating, running on a square onto the walkways at both ends, so the way on doesn't go through the water;
-// where the channels cross the walk round a cistern they are under a grating too. Cisterns and settling pools: every channel reaching a cistern's room runs straight into the basin (none runs along
+// where the channels cross the walk round a cistern they are under a grating too, and
+// where channels meet (off a pool) the crossing is grated. Cisterns and settling pools: every channel reaching a cistern's room runs straight into the basin (none runs along
 // the walkway past it, at most one turn on the way in), every pool lies on the channel; a wet room with a cistern is one, nothing that blocks the way and no stairs stand in the water,
 // a cistern keeps a walkway of floor all round it, and no pool's water reaches a door. Reports the cisterns, pools, timber decks and widened squares.
 // Run: node dungeon-generator/tests/check-sewers.js   (needs Playwright with Chromium)
@@ -16,7 +17,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + require('path').resolve(__dirname, '..', 'index.html')); await p.waitForTimeout(800);
   console.log(await p.evaluate(() => { const DI = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-    const res = { maps: 0, mismatched: 0, pieces: {}, onWet: 0, onStairs: 0, blocked: 0, throughDoor: 0, noFlow: 0, uphill: 0, junctionDry: 0, wetNotJunction: 0, onPool: 0, noWalkway: 0, poolAtDoor: 0, skirts: 0, unfed: 0, feeds: 0, covers: 0, openJoints: 0, unlanded: 0, ringCut: 0, cisternMislabelled: 0, cisterns: 0, pools: 0, decks: 0, wideSquares: 0, rooms: 0, dryRooms: 0, ends: 0, outfalls: 0, bridges: 0, sidePurposes: {}, examples: [] };
+    const res = { maps: 0, mismatched: 0, pieces: {}, onWet: 0, onStairs: 0, blocked: 0, throughDoor: 0, noFlow: 0, uphill: 0, junctionDry: 0, wetNotJunction: 0, onPool: 0, noWalkway: 0, poolAtDoor: 0, skirts: 0, unfed: 0, feeds: 0, covers: 0, openJoints: 0, unlanded: 0, ringCut: 0, openCrossings: 0, crossings: 0, cisternMislabelled: 0, cisterns: 0, pools: 0, decks: 0, wideSquares: 0, rooms: 0, dryRooms: 0, ends: 0, outfalls: 0, bridges: 0, sidePurposes: {}, examples: [] };
     const ex = s => { if (res.examples.length < 8) res.examples.push(s); };
     for (let i = 0; i < 50; i++) { const o = layoutOpts(); Object.assign(o, { seed: 'sw-' + i, theme: 'sewer', rooms: [10, 14, 20, 28][i % 4], entrances: 1 + (i % 3), loops: [0, 0.25, 0.6][i % 3] });
       const m = generate(o); renderMap(document.createElement('canvas'), m, lookOpts(), 8); res.maps++;
@@ -44,6 +45,8 @@ const { chromium } = require('playwright');
       for (let c = 0; c < W * H; c++) { const b = D[c] & 15; if ((b !== 5 && b !== 10) || !narrow(c) || cov.has(c)) continue; const st = b === 5 ? 1 : W; // a single narrow square between two walkways, left open
         if ([c - st, c + st].every(k => m.cells[k] > 0 || (hallSq(k) && !narrow(k)))) { res.openJoints++; ex(o.seed + ' open joint ' + (c % W) + ',' + Math.floor(c / W)); } }
       const brOrDeck = new Set([...R.bridges, ...R.decks]);
+      for (let c = 0; c < W * H; c++) { if (R.pool[c] || brOrDeck.has(c) || [0, 1, 2, 3].filter(d => D[c] & (1 << d)).length < 3) continue; res.crossings++; // channels meeting: a grated tee or cross
+        if (!cov.has(c)) { res.openCrossings++; ex(o.seed + ' open crossing at ' + (c % W) + ',' + Math.floor(c / W)); } }
       for (const c of cov) if (narrow(c)) for (let d = 0; d < 4; d++) { if (!(D[c] & (1 << d))) continue; const k = c + DI[d][1] * W + DI[d][0]; // a grating runs on onto the walkway at its ends
         if (!narrow(k) && !cov.has(k) && !R.pool[k] && !brOrDeck.has(k)) { res.unlanded++; ex(o.seed + ' grating stops short of the walkway at ' + (k % W) + ',' + Math.floor(k / W)); } }
       for (const q of R.pools) if (q.kind === 'cistern') for (let c = 0; c < W * H; c++) if (m.cells[c] === q.room && D[c] && !R.pool[c] && !cov.has(c)) { res.ringCut++; ex(o.seed + ' channel open across the walk round a cistern at ' + (c % W) + ',' + Math.floor(c / W)); }
