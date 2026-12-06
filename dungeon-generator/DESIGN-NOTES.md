@@ -658,7 +658,7 @@ offerings; an **anteroom** the arrival circle (for a sanctum entered by magic) o
 book, candelabras, a cloak stand; a **pithead** the clerk's tally table, lamp and tool racks, crates of gear; a classic
 dungeon's way in leads into a guardroom, a sewer's into a junction, a manor's into the foyer.
 
-A **star** marks the start, where the main way in meets the dungeon (shown with the room numbers; "Start" in the key).
+(A star once marked the start; it was removed, as a star reads as an object on the map, not a marker.)
 
 ## Cave shapes and sizes
 

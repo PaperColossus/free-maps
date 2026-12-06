@@ -5584,17 +5584,6 @@ function shadowLayer(map, st, runs, wallSq, k, pal) {
 }
 
 
-// Where the main way in meets the dungeon: a passage's or door's mouth, the foot of the entry stair, the shaft, the circle.
-function startPoint(map) {
-  const e = map.entry; if (!e) return null; const r = map.rooms.find(q => q.id === e.room); if (!r) return null;
-  const ex = (map.exits || []).find(q => q.main);
-  if (ex && ex.mouth) { const [dx, dy] = DIRS[ex.d]; return [ex.mouth[0] + 0.5 - dx * 0.2, ex.mouth[1] + 0.5 - dy * 0.2]; }
-  const st = map.features.find(f => f.type === "stairs" && !f.down && map.cells[f.y * map.W + f.x] === r.id); if (st) { const [dx, dy] = DIRS[st.d]; return [st.x + 0.5 - dx * 0.95, st.y + 0.5 - dy * 0.95]; }
-  const pc = map.features.find(f => f.type === "circle" && f.portal); if (pc && e.kind === "portal") return [pc.x, pc.y]; // in the middle of the arrival circle
-  const sh = map.features.find(f => f.type === "chimney" && f.entrance && f.room === r.id); if (sh) return [sh.x + 0.62, sh.y + 0.62];
-  return null;
-}
-
 /* Map furniture for print: a title cartouche above the map, and below it a scale bar, a compass rose and a key to
    the symbols this map actually uses. Sizes are in squares, so the page lays out the same at any resolution. */
 function legendFor(map, st) {
@@ -5622,7 +5611,6 @@ function legendFor(map, st) {
   if (map.features.some(f => f.type === "chimney" && !f.entrance)) add("chimney", "Shaft up");
   if (map.features.some(f => f.type === "chimney" && f.entrance)) add("chimney", "Shaft to the surface, with its ladder");
   if (map.features.some(f => f.type === "circle" && f.portal)) add("f:circle", "Arrival circle (a way in)");
-  if (st.numbers && startPoint(map)) add("start", "Start: the main way in");
   if ((map.voids || []).some(v => v.kind === "chasm")) add("chasm", "Chasm");
   if ((map.river && !map.river.magma) || (map.lakes || []).length || (map.voids || []).some(v => v.kind === "flood")) add("water", "Water");
   if (map.river && map.river.magma) add("magma", "Magma");
@@ -7576,10 +7564,6 @@ function renderMap(canvas, map, st, S) {
     for (let y = b[1] - 0.2; y < b[3] + 0.2; y += 0.3) for (let x = b[0] - 0.2; x < b[2] + 0.2; x += 0.3) { const a = jr.range(0, Math.PI), cx = x + jr.range(0, 0.3), cy = y + jr.range(0, 0.3), L = 0.17;
       for (let k = -1; k <= 1; k++) { const ox = -Math.sin(a) * k * 0.07, oy = Math.cos(a) * k * 0.07; ctx.moveTo((cx + ox - Math.cos(a) * L) * S, (cy + oy - Math.sin(a) * L) * S); ctx.lineTo((cx + ox + Math.cos(a) * L) * S, (cy + oy + Math.sin(a) * L) * S); } }
     ctx.stroke(); ctx.restore(); ctx.lineCap = "butt"; }
-  // ---- the start: a star where the main way in meets the dungeon ----
-  { const sp = st.numbers && startPoint(map); if (sp) { const [sx, sy] = sp, R = S * 0.24; ctx.beginPath();
-      for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? R * 0.45 : R; k ? ctx.lineTo(sx * S + Math.cos(a) * rr, sy * S + Math.sin(a) * rr) : ctx.moveTo(sx * S + Math.cos(a) * rr, sy * S + Math.sin(a) * rr); } ctx.closePath();
-      ctx.lineJoin = "round"; ctx.lineWidth = S * 0.12; ctx.strokeStyle = pal.floor; ctx.stroke(); ctx.fillStyle = pal.ink; ctx.fill(); ctx.lineJoin = "miter"; } }
   // ---- entrances off the map: an arrow pointing out ----
   for (const e of map.exits || []) {
     const [dx, dy] = DIRS[e.d], cx = (e.x + 0.5 - dx * 0.6) * S, cy = (e.y + 0.5 - dy * 0.6) * S, a = S * 0.22;
@@ -7763,7 +7747,6 @@ function renderMap(canvas, map, st, S) {
       keyFeature && keyFeature({ type: "ledge", pts, low: 1, gap: [8, 11], way: "ladder" }); }
     else if (kind === "naturalramp" || kind === "scree") { const pts = []; for (let t = -0.1; t <= 1.1001; t += 0.0625) pts.push([t, 0.25 + Math.sin(t * 3) * 0.04]);
       keyFeature && keyFeature({ type: "ledge", pts, low: 1, gap: [6, 13], way: kind === "scree" ? "scree" : "ramp" }); }
-    else if (kind === "start") { const R = S * 0.24, cx = S * 0.5, cy = S * 0.5; ctx.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? R * 0.45 : R; k ? ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr) : ctx.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } ctx.closePath(); ctx.fillStyle = pal.ink; ctx.fill(); }
     else if (kind === "sconce") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, 0); ctx.stroke(); keyFeature && keyFeature({ type: "sconce", x: 0.5, y: 0.12, d: 3 }); }
     else if (kind === "brazier") keyFeature && keyFeature({ type: "brazier", x: 0.5, y: 0.5 });
     else if (kind === "drop") { ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1.5, S * 0.14); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(S, 0); ctx.moveTo(0, S); ctx.lineTo(S, S); ctx.stroke(); keyFeature && keyFeature({ type: "drop", x: 0, y: -0.5, d: 1, ft: 10 }); }
