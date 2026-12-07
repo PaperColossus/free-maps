@@ -3872,22 +3872,35 @@ function addDrops(map, o, firstId) {
 // where it can (cheapest over floor, dearer through a wall, dearest through rock), then is smoothed, so it reads as a
 // line in the stone that the builders followed rather than one drawn with a rule.
 function addLey(map) {
-  const { W, H, cells } = map, nx = map.features.find(f => f.type === "circle" && f.kind === "nexus") || map.features.find(f => f.type === "focus"); if (!nx) return;
-  const doorE = new Set(map.doors.map(d => d.o + d.x + "," + d.y)), at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
-  const targets = map.features.filter(f => f !== nx && !(f.type === "focus") && !(f.type === "circle" && f.kind === "nexus") && (f.type === "circle" || ["scrying", "vortex", "orrery", "golem"].includes(f.type) || (f.type === "plinth" && f.holds === "casket" && map.rooms.some(r => r.purpose === "phylactery" && at(Math.floor(f.x), Math.floor(f.y)) === r.id))));
-  for (const r of map.rooms) if (/^elem/.test(r.purpose || "")) { const c = map.features.find(f => ["firepit", "fountain", "menhir"].includes(f.type) && at(Math.floor(f.x), Math.floor(f.y)) === r.id); if (c) targets.push(c); } // each element's chamber draws on the nexus too
-  const step = (x, y, x2, y2) => { const a = at(x, y), b = at(x2, y2); if (!b) return 6; if (a === b) return 1; const e = x2 !== x ? "v" + Math.max(x, x2) + "," + y : "h" + x + "," + Math.max(y, y2); return doorE.has(e) ? 1 : 5; };
-  const sx = Math.floor(nx.x), sy = Math.floor(nx.y), dist = new Float64Array(W * H).fill(Infinity), prev = new Int32Array(W * H).fill(-1); dist[sy * W + sx] = 0;
-  const heap = [[0, sy * W + sx]], push = (d, i) => { heap.push([d, i]); let k = heap.length - 1; while (k) { const pk = (k - 1) >> 1; if (heap[pk][0] <= heap[k][0]) break; [heap[pk], heap[k]] = [heap[k], heap[pk]]; k = pk; } };
-  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const a = 2 * k + 1, b = a + 1; let m = k; if (a < heap.length && heap[a][0] < heap[m][0]) m = a; if (b < heap.length && heap[b][0] < heap[m][0]) m = b; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
-  while (heap.length) { const [d, i] = pop(); if (d > dist[i]) continue; const x = i % W, y = (i - x) / W;
-    for (const [dx, dy] of DIRS) { const x2 = x + dx, y2 = y + dy; if (x2 < 0 || y2 < 0 || x2 >= W || y2 >= H) continue; const j = y2 * W + x2, nd = d + step(x, y, x2, y2); if (nd < dist[j]) { dist[j] = nd; prev[j] = i; push(nd, j); } } }
-  const rng = RNG(map.seed + "|ley"), lines = [];
-  for (const t of targets.slice(0, 8)) { const tx = Math.floor(t.x), ty = Math.floor(t.y); if (dist[ty * W + tx] === Infinity || dist[ty * W + tx] > 160) continue;
-    let pts = [[t.x, t.y]]; for (let i = prev[ty * W + tx]; i >= 0 && i !== sy * W + sx; i = prev[i]) { const x = i % W, y = (i - x) / W; pts.push([x + 0.5, y + 0.5]); } pts.push([nx.x, nx.y]);
-    pts = pts.filter((q, k) => k === 0 || k === pts.length - 1 || k % 2 === 0); // thin the corners out a little before smoothing
-    for (let it = 0; it < 3; it++) { const o2 = [pts[0]]; for (let k = 0; k < pts.length - 1; k++) { const [a, b] = pts[k], [c, d] = pts[k + 1]; o2.push([a * 0.75 + c * 0.25, b * 0.75 + d * 0.25], [a * 0.25 + c * 0.75, b * 0.25 + d * 0.75]); } o2.push(pts[pts.length - 1]); pts = o2; }
-    lines.push({ pts: pts.map(([x, y]) => [+x.toFixed(3), +y.toFixed(3)]), to: t.type === "circle" ? t.kind : t.type }); }
+  const { W, H, cells } = map, feats = map.features, at = (x, y) => { const fx = Math.floor(x), fy = Math.floor(y); return fx < 0 || fy < 0 || fx >= W || fy >= H ? 0 : cells[fy * W + fx]; };
+  const doorMids = map.doors.map(d => d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]);
+  const SOFT = new Set(["rug", "carpet", "ward", "trap", "ley"]), ANCHOR = new Set(["candelabra", "brazier", "column", "menhir", "plinth", "crystal"]);
+  const sources = feats.filter(f => f.r && ((f.type === "circle" && f.kind !== "teleport" && !f.portal) || f.type === "scrying"));
+  const lines = [], line = (c, x0, y0, x1, y1) => { const n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / 0.25)), pts = [];
+    for (let k = 0; k <= n; k++) pts.push([+(x0 + (x1 - x0) * k / n).toFixed(3), +(y0 + (y1 - y0) * k / n).toFixed(3)]);
+    lines.push({ pts, room: at(c.x, c.y), to: c.type === "circle" ? c.kind || "summon" : c.type }); };
+  for (const c of sources) {
+    const id = at(c.x, c.y); if (id <= 0) continue;
+    const onFloor = (x, y) => at(x, y) === id && (!map.floorAt || map.floorAt(x, y));
+    const hit = (x, y, but) => feats.some(f => f !== c && f !== but && !SOFT.has(f.type) && (b => b && x > b[0] - 0.08 && x < b[2] + 0.08 && y > b[1] - 0.08 && y < b[3] + 0.08)(footBox(f)));
+    const clear = (x0, y0, x1, y1, but) => { const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.1); for (let k = 0; k <= n; k++) { const x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n; if (!onFloor(x, y) || hit(x, y, but) || doorMids.some(([a, b]) => Math.hypot(a - x, b - y) < 0.9)) return false; } return true; };
+    const r0 = c.r + 0.05, spoke = (ux, uy, x1, y1, but) => [c.x + ux * r0, c.y + uy * r0, x1, y1, but];
+    // the candles and braziers set round it: a line out to each, in the floor (it ends under the piece)
+    const anchors = feats.filter(f => ANCHOR.has(f.type) && at(f.x, f.y) === id && Math.hypot(f.x - c.x, f.y - c.y) > r0 + 0.4 && Math.hypot(f.x - c.x, f.y - c.y) < r0 + 3);
+    let ways = anchors.map(f => { const d = Math.hypot(f.x - c.x, f.y - c.y), ux = (f.x - c.x) / d, uy = (f.y - c.y) / d, b = footBox(f), rr = b ? Math.min(b[2] - b[0], b[3] - b[1]) / 2 : 0.2;
+      return spoke(ux, uy, f.x - ux * rr * 0.5, f.y - uy * rr * 0.5, f); }).filter(([x0, y0, x1, y1, f]) => clear(x0, y0, x1 - (x1 - x0) * 0.08, y1 - (y1 - y0) * 0.08, f));
+    const lean = ways.reduce((acc, [x0, y0, x1, y1]) => { const l = Math.hypot(x1 - x0, y1 - y0) || 1; return [acc[0] + (x1 - x0) / l, acc[1] + (y1 - y0) / l]; }, [0, 0]);
+    if (Math.hypot(...lean) > 0.5 * ways.length) ways = []; // all off to one side of it: lopsided, so not those
+    if (ways.length < 2) { // or else spokes toward the room's corners, each as far as the floor runs clear (in opposite pairs, so they stay even)
+      ways = [];
+      for (const [ux, uy] of [[1, 1], [-1, -1], [1, -1], [-1, 1]].map(([a, b]) => [a / Math.SQRT2, b / Math.SQRT2])) {
+        let t = r0; while (t < r0 + 4 && clear(c.x + ux * t, c.y + uy * t, c.x + ux * (t + 0.1), c.y + uy * (t + 0.1))) t += 0.1;
+        t -= 0.35; ways.push(t - r0 >= 0.7 ? spoke(ux, uy, c.x + ux * t, c.y + uy * t) : null); }
+      ways = [0, 2].flatMap(k => ways[k] && ways[k + 1] ? [ways[k], ways[k + 1]] : []);
+      if (ways.length === 4) { const L = ways.map(([x0, y0, x1, y1]) => Math.hypot(x1 - x0, y1 - y0)), m = Math.min(...L); ways = ways.map(([x0, y0, x1, y1]) => { const l = Math.hypot(x1 - x0, y1 - y0); return [x0, y0, x0 + (x1 - x0) * m / l, y0 + (y1 - y0) * m / l]; }); } // all four the same length
+    }
+    for (const [x0, y0, x1, y1] of ways.slice(0, 8)) line(c, x0, y0, x1, y1);
+  }
   if (lines.length) map.ley = lines;
 }
 /* A fortress or a manor stands in the open, and its outer walls (a room's straight wall with nothing but open ground
@@ -6796,7 +6809,7 @@ function legendFor(map, st) {
   if (map.features.some(f => f.type === "circle" && f.portal)) add("f:circle", "Arrival circle (a way in)");
   if (st.decor) for (const [k, label] of [["summon", "Summoning circle"], ["binding", "Binding circle, chained to the floor"], ["ward", "Ward circle"], ["nexus", "Nexus: the ley lines meet at its focus crystal"], ["teleport", "Teleport circle: step out at the one with the same letter"]])
     if (map.features.some(f => f.type === "circle" && !f.portal && (f.kind || "summon") === k)) add("f:circle:" + k, label);
-  if (map.ley) add("ley", "Ley line, from the nexus to a circle");
+  if (map.ley) add("ley", "Ley lines inlaid in the floor round a circle");
   if (st.decor && has("ward")) add("f:ward", "Ward across a doorway");
   if (st.decor) for (const [t, label] of [["orrery", "Orrery"], ["scrying", "Scrying pool"], ["mirror", "Scrying mirror"], ["cage", "Cage"], ["golem", "Golem (in its frame while it is made)"], ["menhir", "Standing stone"], ["vortex", "Bound whirlwind"],
     ["scrollrack", "Scroll rack"], ["blackboard", "Slate"], ["bonewall", "Bones stacked against the wall"], ["molten", "Channel of molten metal"], ["vent", "Air shaft, grated"]]) if (has(t)) add("f:" + t, label);
@@ -7578,7 +7591,7 @@ function renderMap(canvas, map, st, S) {
     ctx.restore();
   }
 
-  // ---- ley lines (an arcane sanctum): faint glowing lines in the floor from the nexus out to its circles, kept out of the circles themselves ----
+  // ---- ley lines (an arcane sanctum): faint glowing lines inlaid in a room's floor, out from its circle to the candles round it, kept out of the circles themselves ----
   if (map.ley && st.decor) {
     const glow = mixHex(pal.ink, "#6a4fc0", 0.35), keep = new Path2D(); keep.rect(0, 0, W * S, H * S);
     for (const f of map.features) if ((f.type === "circle" || f.type === "scrying" || f.type === "vortex" || f.type === "orrery") && f.r) { keep.moveTo((f.x + f.r + 0.05) * S, f.y * S); keep.arc(f.x * S, f.y * S, (f.r + 0.05) * S, 0, Math.PI * 2); }

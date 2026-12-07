@@ -1,7 +1,8 @@
 // Arcane sanctums: each is built by one school of magic (a conjurer's, a diviner's, an alchemist's, an artificer's, a
 // necromancer's, an elementalist's, or an academy), chosen from the seed or the School setting, and has that school's
-// signature rooms. Every sanctum has a nexus (a ring with a focus crystal, or the crystal alone in a small room) and the
-// ley lines run from it, each from the nexus to a circle or working it feeds. Teleport circles come in lettered pairs, one
+// signature rooms. Every sanctum has a nexus (a ring with a focus crystal, or the crystal alone in a small room). Ley lines
+// are inlaid in the floor of a circle's own room: each starts at the circle's rim and stays in that room, clear of its
+// doorways. Teleport circles come in lettered pairs, one
 // pair per letter. No circle runs outside its room or over stairs, and nothing that blocks the way stands inside one (but
 // the focus at a nexus's heart and a casket on its plinth in a ward). Every stair winds (a tower's spiral stair).
 // Reports the schools seen, the signature rooms placed, circle kinds, how many lines, rifts, and the share of empty rooms.
@@ -32,8 +33,9 @@ const { chromium } = require('playwright');
       const letters = {}; for (const f of F) if (f.type === 'circle' && f.kind === 'teleport') letters[f.letter] = (letters[f.letter] || 0) + 1;
       for (const [l, n] of Object.entries(letters)) if (n !== 2) { res.unpaired++; ex(o.seed + ' teleport ' + l + ' ×' + n); }
       for (const r of m.rooms) if (r.purpose === 'portal' && !F.some(f => f.type === 'circle' && f.kind === 'teleport' && at(f.x, f.y) === r.id)) { res.portalNoCircle++; ex(o.seed + ' portal room ' + r.id + ' without its circle'); }
-      for (const l of m.ley || []) { res.ley++; const [a, z] = [l.pts[0], l.pts[l.pts.length - 1]];
-        if (!nexus || Math.hypot(z[0] - nexus.x, z[1] - nexus.y) > 0.05 || !F.some(f => f !== nexus && Math.hypot(f.x - a[0], f.y - a[1]) < 0.05)) { res.leyBadEnd++; ex(o.seed + ' ley line not from the nexus to a working'); } }
+      for (const l of m.ley || []) { res.ley++; const a = l.pts[0], src = F.find(f => f.r && (f.type === 'circle' || f.type === 'scrying') && Math.abs(Math.hypot(f.x - a[0], f.y - a[1]) - f.r - 0.05) < 0.02);
+        if (!src || l.pts.some(([x, y]) => at(x, y) !== at(src.x, src.y))) { res.leyBadEnd++; ex(o.seed + ' ley line not from a circle\'s rim, or leaving its room'); }
+        else if (l.pts.some(([x, y]) => m.doors.some(d => Math.hypot((d.o === 'v' ? d.x : d.x + 0.5) - x, (d.o === 'v' ? d.y + 0.5 : d.y) - y) < 0.85))) { res.leyBadEnd++; ex(o.seed + ' ley line through a doorway'); } }
       for (const c of F.filter(f => f.type === 'circle')) { res.kinds[c.kind || (c.portal ? 'arrival' : 'summon')] = (res.kinds[c.kind || (c.portal ? 'arrival' : 'summon')] || 0) + 1;
         const id = at(c.x, c.y);
         for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; if (at(c.x + Math.cos(a) * c.r, c.y + Math.sin(a) * c.r) !== id) { res.circleOut++; ex(o.seed + ' circle at ' + c.x + ',' + c.y + ' runs out of its room'); break; } }

@@ -637,10 +637,15 @@ Circles are inscribed in the floor and kept clear of furniture and stairs (`circ
 do not block. Their kinds draw differently: summoning (a star), binding (a square seal, chains to iron rings), ward
 (rings within rings, a hexagon), nexus, teleport (inward ticks and the letter).
 
-**Ley lines** (`addLey`): from the nexus to each circle, the scrying pool, the whirlwind, the orrery, a golem, the
-vault's casket and each elemental chamber. Each is the cheapest way over the grid (a square of floor 1, through a
-doorway 1, through a wall 5, through rock 6), thinned and smoothed, and drawn as a faint glow in the floor, clipped
-to the floor and kept out of the circles, under the furniture and walls.
+**Ley lines** (`addLey`): inlaid in the floor of a circle's own room, as decoration. They used to run from the nexus to
+every circle and working across the whole sanctum (the cheapest way over the grid, through doorways and halls), which
+read as a trail threaded through the map rather than as part of any room. Now each circle (but a teleport circle, whose
+letter is enough) and each scrying pool gets its own: a line from its rim out to each candelabrum, brazier, column,
+standing stone or crystal round it in the room, or, where those are fewer than two or all stand to one side, four even
+spokes toward the room's corners, as far as the floor runs clear. No line leaves its room, passes within a step of a
+doorway or crosses furniture. They are drawn as before: a faint glow in the floor, clipped to the floor and kept out of
+the circles, under the furniture and walls. `check-arcane.js` checks that each starts on a circle's rim and stays in
+its room, clear of doorways.
 
 **Spiral stairs**: every stair in a sanctum winds round a newel post, the landing open toward the room, the arrow
 following the turn (the far treads dark going down). **Rifts**: a chasm in a sanctum glows from below along its middle,
