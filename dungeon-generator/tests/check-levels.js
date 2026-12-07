@@ -1,5 +1,5 @@
 // Heights within a level: platforms, chasms, flooded halls, sunken floors, terraces, ledges, galleries, pits and chimneys.
-// Checks that every gallery has a flight up to it, that no height edge crosses a doorway, a room number or a
+// Checks that every gallery has a flight (or a ladder) up to it, that no height edge crosses a doorway, a room number or a
 // furnishing, that pits keep clear of doors, that symmetric maps get matching heights on both sides, and that
 // every map renders with height labels on. Chasms and flooded halls: each room's dry floor (with its spans) stays
 // in one piece (a chasm left as an open gap must leave every dry square reachable another way, and walking round
@@ -29,7 +29,7 @@ const { chromium } = require('playwright');
         if (!['sunken', 'terrace', 'ledge', 'platform', 'dais', 'gallery', 'flight', 'pit', 'chimney', 'ramp', 'steps'].includes(k)) continue;
         out.features[k] = (out.features[k] || 0) + 1;
         const r = m.rooms.find(q => q.id === f.room);
-        if (k === 'gallery' && !m.features.some(q => q.type === 'flight' && q.room === f.room)) note('galleryNoFlight', o.seed, f.room);
+        if (k === 'gallery' && !m.features.some(q => (q.type === 'flight' || (q.type === 'ladder' && q.gallery)) && q.room === f.room)) note('galleryNoFlight', o.seed, f.room);
         if (k === 'pit' && doors.some(([a, c]) => Math.hypot(a - f.x, c - f.y) < 1.5)) note('pitNearDoor', o.seed, [f.x, f.y]);
         if (f.pts && (k === 'sunken' || k === 'terrace' || k === 'platform')) {
           // edges (outside the flight cut) must miss doorways, the room number and furnishings
@@ -47,7 +47,7 @@ const { chromium } = require('playwright');
         const G = ds.length === 1 && ds[0].upper ? m.rooms.find(r => r.id === dRooms(ds[0]).find(id => id !== u.room)) : null;
         const g = G && m.features.find(f => f.type === 'gallery' && f.room === G.id);
         const d = ds[0], onBand = g && g.bands.some(([x, y, w, h]) => d.o === 'v' ? (d.x === x || d.x === x + w) && d.y >= y && d.y < y + h : (d.y === y || d.y === y + h) && d.x >= x && d.x < x + w);
-        if (!onBand || !m.features.some(f => f.type === 'flight' && f.room === G.id)) note('upperBad', o.seed, u.room);
+        if (!onBand || !m.features.some(f => (f.type === 'flight' || (f.type === 'ladder' && f.gallery)) && f.room === G.id)) note('upperBad', o.seed, u.room);
       }
       for (const c of m.features.filter(f => f.type === 'catwalk')) {
         out.features.catwalk = (out.features.catwalk || 0) + 1;
