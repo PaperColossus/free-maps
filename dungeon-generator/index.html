@@ -8571,7 +8571,7 @@ function renderMap(canvas, map, st, S) {
           ctx.lineWidth = Math.max(1, S * 0.03); ctx.lineCap = "round"; ctx.beginPath();
           for (let k = 0; k < 6; k++) { const v = top + 0.06 + (bot - top - 0.12) * k / 5, w = w0 + (w1 - w0) * (v - top) / (bot - top); ctx.moveTo(...P(-w, v)); ctx.lineTo(...P(w, v)); } ctx.stroke();
           ctx.lineWidth = Math.max(1.2, S * 0.04); ctx.beginPath(); for (const s of [-1, 1]) { ctx.moveTo(...P(s * w0, top)); ctx.lineTo(...P(s * w1, bot)); } ctx.stroke(); ctx.lineCap = "butt";
-        } else { // a flight cut down the cliff: it runs from the top edge straight down the fall to the low floor, its treads across
+        } else if (g1 > g0) { // a flight cut down the cliff (none where the gap is empty, as a landing's: its flight is drawn on its own square): it runs from the top edge straight down the fall to the low floor, its treads across
           // the fall (along the cliff), narrowing toward the bottom as every flight on the map does
           const [ax, ay] = pts[g0], [bx, by] = pts[g1], mxp = (ax + bx) / 2, myp = (ay + by) / 2, l = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / l, uy = (by - ay) / l;
           let fx = 0, fy = 0; for (let k = g0; k <= g1; k++) { const [a, b] = nrm(k); fx += a; fy += b; } const fl = Math.hypot(fx, fy) || 1; fx /= fl; fy /= fl;
