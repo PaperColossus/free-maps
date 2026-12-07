@@ -55,6 +55,7 @@ const { chromium } = require('playwright');
         const ends = c.edges.flatMap(([x0, y0, x1, y1]) => [[x0, y0], [x1, y1]]);
         const onEdge = ([x, y]) => g && g.edges.some(([a0, b0, a1, b1]) => Math.abs((a1 - a0) * (y - b0) - (b1 - b0) * (x - a0)) < 1e-6 && x >= Math.min(a0, a1) - 1e-6 && x <= Math.max(a0, a1) + 1e-6 && y >= Math.min(b0, b1) - 1e-6 && y <= Math.max(b0, b1) + 1e-6);
         if (!ends.every(onEdge)) note('catwalkBad', o.seed, c.room);
+        const [bx, by, bw, bh] = c.bands[0]; if (m.features.some(f => f.room === c.room && (f.type === 'flight' || (f.type === 'ladder' && f.gallery)) && (q => q && q[0] < bx + bw && q[2] > bx && q[1] < by + bh && q[3] > by)(footBox(f)))) note('catwalkBad', o.seed, c.room); // nor over the way up
       }
       // every dry square reachable from the entrance, walking through doorways, caves and spans
       const W0 = m.W, H0 = m.H, caves = new Set(m.rooms.filter(r => r.shape.type === 'cave').map(r => r.id)), dset = new Set(m.doors.map(d => d.o + d.x + ',' + d.y));
