@@ -2962,7 +2962,7 @@ function addElevation(map, o, axC) {
             const x = horiz ? u : ex0 + ddx * 0.5, y = horiz ? ey0 + ddy * 0.5 : u; // centre of the top square
             const cells = [[x, y], [x + ddx, y + ddy]];
             if (cells.some(([px, py]) => !inRoom(r, px, py) || !map.floorAt(px, py) || inBand(px, py) || nearDoor(px, py, 1.3) || Math.hypot(px - r.lx, py - r.ly) < 1.2)) continue;
-            if (cells.some(([px, py]) => [[-0.45, -0.45], [0.45, -0.45], [0.45, 0.45], [-0.45, 0.45], [0, 0]].some(([ox, oy]) => occupied(px + ox, py + oy, 0.05)))) continue;
+            if (cells.some(([px, py]) => squareTaken(feats, Math.floor(px), Math.floor(py), 0.02) || occupied(px, py, 0.05))) continue; // the whole square clear, not just a few points in it
             cand.push({ type: "flight", x, y, d: dn, len: 2 });
           }
         }
@@ -2971,7 +2971,7 @@ function addElevation(map, o, axC) {
           flights.push(f1);
           if (axC !== null && r.axis && Math.abs(mx(f1.x) - f1.x) > 0.01) { // keep an axis room symmetric: the same flight on the other side
             const f2 = { ...f1, x: mx(f1.x), d: mD(f1.d) }, [ddx, ddy] = DIRS[f2.d];
-            if ([[f2.x, f2.y], [f2.x + ddx, f2.y + ddy]].some(([px, py]) => occupied(px, py, 0.4) || nearDoor(px, py, 1.3))) flights.length = 0; else flights.push(f2);
+            if ([[f2.x, f2.y], [f2.x + ddx, f2.y + ddy]].some(([px, py]) => occupied(px, py, 0.4) || squareTaken(feats, Math.floor(px), Math.floor(py), 0.02) || nearDoor(px, py, 1.3))) flights.length = 0; else flights.push(f2);
           }
         }
         ok = flights.length > 0;
@@ -3180,7 +3180,7 @@ function addElevation(map, o, axC) {
   const placed = [];
   for (const [x, y, d] of straight) {
     if (placed.length >= want) break;
-    if (placed.some(([px, py]) => Math.hypot(px - x, py - y) < 5) || busy(x + 0.5, y + 0.5, 0.4)) continue;
+    if (placed.some(([px, py]) => Math.hypot(px - x, py - y) < 5) || busy(x + 0.5, y + 0.5, 0.4) || squareTaken(feats, x, y)) continue;
     const type = rng.chance(0.35) ? "ramp" : "steps", n0 = feats.length; // a sloped passage instead of a flight, now and then
     const put = dd => { feats.length = n0; feats.push({ type, x, y, d: dd, hgrp: "h" + x + "," + y });
       if (axC !== null) { const mx2 = 2 * axC - x; if (mx2 !== x && at(mx2, y) === -1) { feats[n0].mir = true; feats.push({ type, x: mx2, y, d: dd === 0 ? 2 : dd === 2 ? 0 : dd, hgrp: "h" + x + "," + y, mir: true }); } } };
@@ -3391,6 +3391,27 @@ function startCell(map, id) {
     const dd = Math.hypot(x + 0.5 - r.x - r.w / 2, y + 0.5 - r.y - r.h / 2); if (dd < bd) { bd = dd; best = i; } }
   return best;
 }
+/* Footprints. What a thing covers on the floor, as a box [x0, y0, x1, y1]: a stair, flight, ramp or drop its whole
+   square (they are recorded by the square's corner; a flight of several squares by its first square's middle); a
+   furnishing its box, turned if it is turned (a rug or carpet too); anything else a small round of its radius. Null for
+   what stands on no floor: a gallery or catwalk overhead, a height label, a collapsed wall (it is a wall), lines. */
+const FLIGHTS = new Set(["stairs", "steps", "ramp", "drop", "cavein"]);
+function footBox(f) {
+  if (f.x === undefined || f.bands || f.pts || ["upper", "breach", "gallery", "catwalk"].includes(f.type)) return null;
+  if (FLIGHTS.has(f.type)) return [f.x, f.y, f.x + 1, f.y + 1];
+  if (f.type === "flight") { const [dx, dy] = DIRS[f.d], n = (f.len || 1) - 1, ax = Math.floor(f.x), ay = Math.floor(f.y), bx = Math.floor(f.x + dx * n), by = Math.floor(f.y + dy * n);
+    return [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx) + 1, Math.max(ay, by) + 1]; }
+  if (f.w !== undefined && f.h !== undefined) { const c = Math.abs(Math.cos(f.rot || 0)), s = Math.abs(Math.sin(f.rot || 0)), hw = c * f.w / 2 + s * f.h / 2, hh = s * f.w / 2 + c * f.h / 2;
+    return [f.x - hw, f.y - hh, f.x + hw, f.y + hh]; }
+  const rad = typeof f.r === "number" ? f.r : 0.25; return [f.x - rad, f.y - rad, f.x + rad, f.y + rad];
+}
+// is square (x, y) taken by anything on the floor (a margin m inside its edges)? A rise's line through it takes it too.
+function squareTaken(feats, x, y, m = 0.04, but) {
+  const x0 = x + m, y0 = y + m, x1 = x + 1 - m, y1 = y + 1 - m;
+  return feats.some(f => { if (f === but || (but && but.has && but.has(f))) return false;
+    if (f.pts && f.x !== undefined && !f.bands) return f.pts.some(([px, py]) => px > x0 && px < x1 && py > y0 && py < y1) || ((f.type === "dais" || f.closed) && inPoly(f.pts, x + 0.5, y + 0.5));
+    const b = footBox(f); return !!b && b[0] < x1 && b[2] > x0 && b[1] < y1 && b[3] > y0; });
+}
 /* Heights on one level. Squares joined on the flat (a doorway, an opening, a collapsed wall, open cave, the floor of a
    room) stand at one height; a flight of steps or a ramp in a passage, a flight just inside a doorway, a cliff or terrace
    rise across a room, a raised landing inside a door and a drop in a passage each put one side above the other (by any
@@ -3465,13 +3486,7 @@ function settleHeights(map, skip, tag, axC, kind, sym) {
     if (at(x, y) !== id) return false; const i = y * W + x; if ((map.wet && map.wet[i]) || (map.void && map.void[i]) || (map.blocked && map.blocked[i]) || exitAt.has(i)) return false;
     if (id > 0) { const r = roomOf(id); if (!r || !inRoom(r, x + 0.5, y + 0.5) || !inRoom(r, x + 0.1, y + 0.1) || !inRoom(r, x + 0.9, y + 0.9) || !inRoom(r, x + 0.1, y + 0.9) || !inRoom(r, x + 0.9, y + 0.1) || Math.hypot(r.lx - x - 0.5, r.ly - y - 0.5) < 1.0) return false; }
     if ((map.lakes || []).some(l => l.blobs.some(b => b && b.length && inPoly(b, x + 0.5, y + 0.5)))) return false;
-    return !feats.some(f => { if (f.x === undefined) return false;
-      if (["stairs", "steps", "ramp", "drop", "cavein"].includes(f.type)) return f.x === x && f.y === y;
-      if (f.type === "flight") { const [dx, dy] = DIRS[f.d]; for (let k = 0; k < (f.len || 1); k++) if (Math.floor(f.x + dx * k) === x && Math.floor(f.y + dy * k) === y) return true; return false; }
-      if (f.pts) return f.pts.some(([px, py]) => px > x - 0.15 && px < x + 1.15 && py > y - 0.15 && py < y + 1.15) || (f.type === "dais" && inPoly(f.pts, x + 0.5, y + 0.5));
-      if (f.bands) return f.bands.some(([bx, by, bw, bh]) => x + 1 > bx && x < bx + bw && y + 1 > by && y < by + bh);
-      if (f.w !== undefined && f.h !== undefined) return Math.abs(f.x - x - 0.5) < f.w / 2 + 0.5 && Math.abs(f.y - y - 0.5) < f.h / 2 + 0.5;
-      return f.x > x - 0.2 && f.x < x + 1.2 && f.y > y - 0.2 && f.y < y + 1.2; }); };
+    return !squareTaken(feats, x, y); };
   const nearDoorCell = (x, y, but) => map.doors.some(d => d !== but && (d.o === "v" ? d.y === y && (d.x === x || d.x === x + 1) : d.x === x && (d.y === y || d.y === y + 1)));
   const mx = x => 2 * axC - x, mD = d => d === 0 ? 2 : d === 2 ? 0 : d;
   // the fixes for one step of the way round (from square i to square j, falling)
@@ -3566,7 +3581,7 @@ function fixHeights(map, firstId, axC) {
         if (f2 && (f2.x !== 2 * axC - x0 || x === 2 * axC - x)) continue; // a mirrored pair moves as a pair, off the axis
         if (map.features.some(q => q !== f && q !== f2 && ["steps", "ramp", "drop", "cavein", "squeeze", "stairs"].includes(q.type) && Math.hypot(Math.floor(q.x) - x, Math.floor(q.y) - y) < 4)) continue;
         for (const d of [d0, (d0 + 2) % 4, (d0 + 1) % 4, (d0 + 3) % 4]) { if (!straight(x, y, d)) continue;
-          if (map.features.some(q => q.x !== undefined && q !== f && q !== f2 && !q.pts && !q.bands && Math.abs(q.x - x - 0.5) < 0.9 && Math.abs(q.y - y - 0.5) < 0.9)) break;
+          if (squareTaken(map.features, x, y, 0.04, new Set([f, f2])) || (f2 && squareTaken(map.features, 2 * axC - x, y, 0.04, new Set([f, f2])))) break;
           f.x = x; f.y = y; f.d = d; if (f2) { f2.x = 2 * axC - x; f2.y = y; f2.d = d === 0 ? 2 : d === 2 ? 0 : d; if (!straight(f2.x, y, f2.d)) { continue; } }
           if (!heightClashes(map, skip).size) { moved = true; break; } }
         if (moved) break; }
@@ -3976,7 +3991,7 @@ function addTrails(map, kind, seed) {
     const pts = smooth(path.map(i => { const [x, y] = centre(i); return [x + rng.range(-0.12, 0.12), y + rng.range(-0.12, 0.12)]; }), 2);
     if (nest) pts.push([nest.x, nest.y]);
     map.trails.push({ kind: "worn", pts, dots: pts.filter(() => rng.chance(0.5)).map(([x, y]) => [x + rng.range(-0.3, 0.3), y + rng.range(-0.3, 0.3), rng.range(0.02, 0.05)]) });
-    const onPath = new Set(path), free = i => !blocked[i] && !bad[i] && !F.some(f => f.x !== undefined && Math.abs(f.x - centre(i)[0]) < 0.5 && Math.abs(f.y - centre(i)[1]) < 0.5);
+    const onPath = new Set(path), free = i => !blocked[i] && !bad[i] && !F.some(f => f.x !== undefined && Math.abs(f.x - centre(i)[0]) < 0.5 && Math.abs(f.y - centre(i)[1]) < 0.5) && !squareTaken(F, i % W, Math.floor(i / W)); // (a flight is recorded by its corner)
     // claw marks and bones along the way; dung dropped beside it
     for (let k = 2; k < path.length - 2; k += rng.int(3, 5)) { const i = path[k]; if (!free(i)) continue; const [x, y] = centre(i);
       F.push(rng.chance(0.7) ? { type: "claws", x: x + rng.range(-0.15, 0.15), y: y + rng.range(-0.15, 0.15), a: rng.range(0, Math.PI) } : { type: "bones", x, y, r: 0.24, s: rng.f() }); }
@@ -4044,7 +4059,7 @@ function addTombWorks(map, seed) {
   const exitAt = new Set(); for (const e of map.exits || []) for (const c of e.cells || []) exitAt.add(c);
   const flight = f => f.type === "steps" || f.type === "ramp";
   const hallOK = (x, y, d) => { const [dx, dy] = DIRS[d]; return at(x, y) === -1 && at(x + dy, y + dx) === 0 && at(x - dy, y - dx) === 0 && !exitAt.has(y * W + x) && !(map.wet && map.wet[y * W + x])
-    && !map.features.some(f => f.x !== undefined && !flight(f) && Math.hypot(f.x - x - 0.5, f.y - y - 0.5) < (f.type === "trap" ? 0.8 : 1.2)); };
+    && !map.features.some(f => f.x !== undefined && !flight(f) && Math.hypot(f.x - x - 0.5, f.y - y - 0.5) < (f.type === "trap" ? 0.8 : 1.2)) && !squareTaken(map.features.filter(f => !flight(f)), x, y); };
   for (const r of tombs) { let done = false;
     for (const d of map.doors) {
       const a = d.o === "v" ? [d.x - 1, d.y] : [d.x, d.y - 1], b = [d.x, d.y], inA = at(...a) === r.id, inB = at(...b) === r.id; if (inA === inB) continue;
@@ -4142,7 +4157,7 @@ function addBackStair(map, seed) {
   const doorPts = map.doors.map(d => d.o === "v" ? [d.x, d.y + 0.5] : [d.x + 0.5, d.y]);
   const clear = (x, y) => !map.features.some(f => { if (f.x === undefined) return false; if (f.pts) return f.pts.some(([a, b]) => Math.abs(a - x) < 0.6 && Math.abs(b - y) < 0.6);
       const fx = f.type === "stairs" || f.type === "steps" ? f.x + 0.5 : f.x, fy = f.type === "stairs" || f.type === "steps" ? f.y + 0.5 : f.y, hw = (f.w || 0.6) / 2 + 0.45, hh = (f.h || 0.6) / 2 + 0.45;
-      return f.type !== "rug" && f.type !== "carpet" && Math.abs(fx - x) < Math.max(hw, (f.r || 0) + 0.45) && Math.abs(fy - y) < Math.max(hh, (f.r || 0) + 0.45); })
+      return Math.abs(fx - x) < Math.max(hw, (f.r || 0) + 0.45) && Math.abs(fy - y) < Math.max(hh, (f.r || 0) + 0.45); }) && !squareTaken(map.features, Math.floor(x), Math.floor(y)) // never on a rug either
     && !doorPts.some(([a, b]) => Math.hypot(a - x, b - y) < 1.4) && !(map.wetAt && map.wetAt(x, y))
     && !(map.openings || []).some(op => Math.hypot((op.o === "v" ? op.x : op.x + 0.5) - x, (op.o === "v" ? op.y + 0.5 : op.y) - y) < 1.2); // nor up against a window
   const rank = r => ({ kitchen: 0, scullery: 0, pantry: 1, storeroom: 1, winecellar: 2, quarters: 2, closet: 3 })[r.purpose] ?? (r.role || r.purpose !== "empty" ? 9 : 5);
@@ -4185,7 +4200,8 @@ function addLights(map, o) {
   const rng = RNG(o.seed + "|lights"), { W, H, cells, rooms } = map, feats = map.features;
   const at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? 0 : cells[y * W + x];
   const doorEdge = new Set(map.doors.map(d => d.o + d.x + "," + d.y)), niche = new Set((map.niches || []).map(n => n.x + "," + n.y));
-  const busy = (x, y) => feats.some(f => (f.type === "stairs" ? Math.abs(x - f.x - 0.5) < 0.9 && Math.abs(y - f.y - 0.5) < 0.9
+  const onFlight = (x, y) => feats.some(f => (FLIGHTS.has(f.type) || f.type === "flight") && (b => x > b[0] - 0.35 && x < b[2] + 0.35 && y > b[1] - 0.35 && y < b[3] + 0.35)(footBox(f))); // no light over a flight
+  const busy = (x, y) => onFlight(x, y) || feats.some(f => (f.type === "stairs" ? Math.abs(x - f.x - 0.5) < 0.9 && Math.abs(y - f.y - 0.5) < 0.9
     : f.w !== undefined ? Math.abs(x - f.x) < f.w / 2 + 0.3 && Math.abs(y - f.y) < f.h / 2 + 0.3 : f.pts || f.bands ? false : Math.hypot(x - f.x, y - f.y) < 0.55))
     || (map.wetNear && map.wetNear(x, y, 0.3)) || rooms.some(r => Math.hypot(r.lx - x, r.ly - y) < 0.8);
   // a sconce on the wall at the outer edge of square (x, y) in direction d, if that edge is plain wall
@@ -4651,6 +4667,9 @@ function mirrorDecor(map, axC) {
   const ext = f => f.w !== undefined && f.h !== undefined ? [f.w / 2, f.h / 2] : [f.r || 0.25, f.r || 0.25];
   const clash = (a, b) => { const [aw, ah] = ext(a), [bw, bh] = ext(b); return Math.abs(a.x - b.x) < aw + bw && Math.abs(a.y - b.y) < ah + bh; };
   map.features = out.filter(f => isStructure(f) || f.type === "stairs" || !(f.block && f.block.move) || !copied.some(c => clash(f, c)));
+  // a copied piece never lands on or against a stair (the stairs are one-offs, not mirrored)
+  const stairs = map.features.filter(f => f.type === "stairs").map(footBox);
+  map.features = map.features.filter(f => !copied.includes(f) || !(b => b && stairs.some(q => b[0] < q[2] + 0.06 && b[2] > q[0] - 0.06 && b[1] < q[3] + 0.06 && b[3] > q[1] - 0.06))(footBox(f)));
   const mirrorBlobs = blobs => blobs.map(b => orient(b.map(([x, y]) => [mxp(x), y])));
   const lakes = [];
   for (const l of map.lakes || []) {
@@ -5006,8 +5025,12 @@ function furnish(map, seed, o = {}) {
     const t = r.shape.type, hall = r.cols === "pilasters" || ((r.role === "great" || r.role === "nave") && pr0.chance(pilChance * 1.5));
     if (!(t === "rect" || t === "roundrect") || Math.min(r.w, r.h) < 4 || r.w * r.h < 16 || r.shape.hole || r.shape.pool || (r.role && !hall) || (!hall && !pr0.chance(pilChance))) continue;
     const tw = r.primary && r.twin ? byIdF.get(r.twin) : null;
-    for (const [x, y, d, end] of pilasterSides(r)) { addPilaster(r, x, y, d, end);
-      if (tw) { const mx = tw.x + tw.w - 1 - (x - r.x), md = d === 0 ? 2 : d === 2 ? 0 : d; if (md % 2 === 0) addPilaster(tw, mx, y, md, end); else addPilaster(tw, mx, y, md, end === "+" ? "-" : "+"); } } }
+    const stairAt = (x, y) => feats.some(f => f.type === "stairs" && f.x === x && f.y === y);
+    for (const [x, y, d, end] of pilasterSides(r)) { const [ddx, ddy] = DIRS[d], ax = ddx ? 0 : (end === "+" ? 1 : -1), ay = ddx ? (end === "+" ? 1 : -1) : 0;
+      if (stairAt(x, y) || stairAt(x + ax, y + ay)) continue; // a stair stands against that stretch of wall
+      addPilaster(r, x, y, d, end);
+      if (tw) { const mx = tw.x + tw.w - 1 - (x - r.x), md = d === 0 ? 2 : d === 2 ? 0 : d; if (stairAt(mx, y) || stairAt(mx - ax, y + ay)) continue; // nor beside one in the twin
+        if (md % 2 === 0) addPilaster(tw, mx, y, md, end); else addPilaster(tw, mx, y, md, end === "+" ? "-" : "+"); } } }
   const doorMids = r => doors.map(d => d.o === "v" ? [d.x, d.y + 0.5, d] : [d.x + 0.5, d.y, d]).filter(([, , d]) => {
     const a = d.o === "v" ? [at(d.x - 1, d.y), at(d.x, d.y)] : [at(d.x, d.y - 1), at(d.x, d.y)]; return a.includes(r.id); });
   // doorways into r with the way in (mx, my: the doorway's middle; nx, ny: pointing into the room)
