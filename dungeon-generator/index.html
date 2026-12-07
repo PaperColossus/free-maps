@@ -2730,7 +2730,7 @@ function generateLevel(o) {
   fixHeights(map, entryId, map.axC); // the flight down to a tomb and the waterfalls came later: the same test for them
   addZones(map, o);
   addLights(map, o);
-  if (SCHOOL) { for (const f of map.features) if (f.type === "stairs") f.spiral = true; addLey(map); } // a sanctum is a tower: its stairs wind
+  if (SCHOOL) { for (const f of map.features) if (f.type === "stairs") f.spiral = true; } // a sanctum is a tower: its stairs wind (ley lines, addLey, are off for now)
   placeLabels(map, SYM !== "none" ? AX - ox : null);
   return map;
 }

@@ -637,7 +637,7 @@ Circles are inscribed in the floor and kept clear of furniture and stairs (`circ
 do not block. Their kinds draw differently: summoning (a star), binding (a square seal, chains to iron rings), ward
 (rings within rings, a hexagon), nexus, teleport (inward ticks and the letter).
 
-**Ley lines** (`addLey`): inlaid in the floor of a circle's own room, as decoration. They used to run from the nexus to
+**Ley lines** (`addLey`, switched off for now: the generator does not call it, so no map has them; the drawing, the key entry and the test stay ready for when they come back): inlaid in the floor of a circle's own room, as decoration. They used to run from the nexus to
 every circle and working across the whole sanctum (the cheapest way over the grid, through doorways and halls), which
 read as a trail threaded through the map rather than as part of any room. Now each circle (but a teleport circle, whose
 letter is enough) and each scrying pool gets its own: a line from its rim out to each candelabrum, brazier, column,
