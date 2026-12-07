@@ -3837,7 +3837,8 @@ function addDrops(map, o, firstId) {
   const s = startCell(map, firstId), banks = new Set(((map.river && map.river.banks) || []).map(([x, y]) => y * W + x));
   const allBothWays = () => { const f = walkMap(map, s, false), r = walkMap(map, s, true);
     for (let i = 0; i < cells.length; i++) if (cells[i] > 0 && !(map.wet && map.wet[i] === 1) && !(map.void && map.void[i] === 1) && !banks.has(i) && !(map.blocked && map.blocked[i]) && (!f[i] || !r[i])) return false; return true; };
-  const busy = (x, y) => feats.some(f => (f.type === "steps" || f.type === "ramp" || f.type === "cavein" || f.type === "drop") && Math.hypot(f.x - x, f.y - y) < 3);
+  const busy = (x, y) => feats.some(f => ((f.type === "steps" || f.type === "ramp" || f.type === "cavein" || f.type === "drop") && Math.hypot(f.x - x, f.y - y) < 3)
+    || (f.type === "flight" && Array.from({ length: f.len || 1 }, (_, k) => [Math.floor(f.x) + DIRS[f.d][0] * k, Math.floor(f.y) + DIRS[f.d][1] * k]).some(([qx, qy]) => Math.hypot(qx - x, qy - y) < 3))); // nor by a flight
   const cand = [];
   for (let y = 1; y < H - 2; y++) for (let x = 1; x < W - 2; x++) {
     if (at(x, y) !== -1 || (map.wet && map.wet[y * W + x]) || (map.tunnels && map.tunnels[y * W + x])) continue;
@@ -4642,8 +4643,8 @@ function addEntrances(map, o, firstId) {
       case "door": case "postern": return outerDoor(r, main ? E.gateDoors : E.sideDoors || ["door", "door", "locked"], main, k);
       case "gate": if (building) return outerDoor(r, E.gateDoors, true, k);
         rt = straight(E.wideGate && rng.chance(0.7)) || (main ? bent() : null); return !!rt && passage(r, rt, k, main, { doors: E.gateDoors });
-      case "stairway": rt = straight(false); if (!rt) return false; passage(r, rt, k, main, { doors: ["arch", "door", "arch"] }); { const path = rt.path, n = Math.min(3, path.length), [lx, ly] = path[path.length - 1];
-          feats0.push({ type: "flight", x: lx, y: ly, d: (rt.d + 2) % 4, len: n, up: true }); } return true; // steps up out of the level, at the passage's far end
+      case "stairway": rt = straight(false); if (!rt) return false; passage(r, rt, k, main, { doors: ["arch", "door", "arch"] }); { const path = rt.path, e = path.length > 2 ? 1 : 0, n = Math.min(3, path.length - e), [lx, ly] = path[path.length - 1 - e]; // a bare square at the edge for the arrow on
+          feats0.push({ type: "flight", x: lx + 0.5, y: ly + 0.5, d: (rt.d + 2) % 4, len: n, up: true }); } return true; // steps up out of the level, at the passage's far end (a flight is placed by the middle of its top square; the path gives corners)
       case "tunnel": rt = straight(false) || bent(); return !!rt && passage(r, rt, k, main, { doors: ["door", "arch", "door", "bars"] });
       case "outfall": rt = straight(false); return !!rt && passage(r, rt, k, main, { doors: ["bars"] }); // a culvert out to the river, barred by a grate
       case "secret": rt = straight(false) || (E.roughSecret ? wind() : bent()); return !!rt && passage(r, rt, k, main, { doors: ["secret"], rough: !!E.roughSecret });
@@ -9241,7 +9242,7 @@ function renderMap(canvas, map, st, S) {
     ctx.stroke(); ctx.restore(); ctx.lineCap = "butt"; }
   // ---- entrances off the map: an arrow pointing out ----
   for (const e of map.exits || []) {
-    const [dx, dy] = DIRS[e.d], cx = (e.x + 0.5 - dx * 0.6) * S, cy = (e.y + 0.5 - dy * 0.6) * S, a = S * 0.22;
+    const [dx, dy] = DIRS[e.d], back = e.kind === "stairway" ? 0 : 0.6, cx = (e.x + 0.5 - dx * back) * S, cy = (e.y + 0.5 - dy * back) * S, a = S * 0.22; // a stairway's arrow keeps to the bare square past its flight
     ctx.strokeStyle = pal.ink; ctx.lineWidth = Math.max(1, S * 0.05); ctx.lineCap = "round"; ctx.lineJoin = "round";
     ctx.beginPath();
     ctx.moveTo(cx - dx * a * 1.4, cy - dy * a * 1.4); ctx.lineTo(cx + dx * a * 1.4, cy + dy * a * 1.4);

@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + (process.argv[4] ? require('path').resolve(process.argv[4]) : require('path').resolve(__dirname, '..', 'index.html'))); await p.waitForTimeout(800);
   console.log(await p.evaluate(([nArg, thArg]) => {
-    const res = { maps: 0, flights: 0, overlaps: 0, byKind: {}, examples: [] };
+    const res = { maps: 0, flights: 0, overlaps: 0, offFloor: 0, byKind: {}, examples: [] };
     const themes = thArg ? thArg.split(',') : ['classic', 'fortress', 'caverns', 'tomb', 'temple', 'dwarven', 'mine', 'lair', 'manor', 'sewer', 'arcane'];
     const N = +nArg || 132;
     for (let i = 0; i < N; i++) { const th = themes[i % themes.length];
@@ -21,6 +21,8 @@ const { chromium } = require('playwright');
       const flights = F.filter(f => ['steps', 'ramp', 'flight', 'stairs'].includes(f.type) || (f.type === 'ladder' && f.gallery));
       const things = F.filter(f => f.x !== undefined && !['steps', 'ramp', 'flight', 'stairs', 'drop', 'cavein', 'breach', 'gallery', 'catwalk', 'upper', 'trap', 'squeeze', 'trail', 'ley', 'vein', 'curtain'].includes(f.type) && !f.bands);
       for (const f of flights) { res.flights++;
+        if (f.type !== 'ladder' && (Math.abs(f.x % 1) > 0.01) !== (f.type === 'flight')) { res.offFloor++; if (res.examples.length < 12) res.examples.push(o.seed + ' (' + th + ') ' + kind(f) + ' placed off its square at ' + f.x + ',' + f.y); } // a flight by the middle of its square, the rest by the corner
+        if (squares(f).some(([x, y]) => m.cells[y * m.W + x] === 0)) { res.offFloor++; if (res.examples.length < 12) res.examples.push(o.seed + ' (' + th + ') ' + kind(f) + ' over rock at ' + f.x + ',' + f.y); }
         for (const [x, y] of squares(f)) {
           const hit = things.find(q => { if (q === f || (f.type === 'ladder' && (q.type === 'rug' || q.type === 'carpet'))) return false; // a ladder may rest on a rug
             if (q.pts) return q.pts.some(([px, py]) => px > x + 0.08 && px < x + 0.92 && py > y + 0.08 && py < y + 0.92) && !(q.landing && f.deco);
