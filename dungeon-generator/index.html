@@ -2777,7 +2777,9 @@ function addElevation(map, o, axC) {
     if (axC === null || !room || !room.primary) return;
     const t = twinOfRoom(room); if (!t) return;
     if (f.hgrp === undefined) f.hgrp = "m" + feats.length; // a rise and its mirror stand or fall together (see fixHeights)
-    f.mir = true; feats.push(mirrorFeat(f, t.id));
+    const m = mirrorFeat(f, t.id), stairsAt = feats.filter(q => q.type === "stairs");
+    if (m.pts && stairsAt.some(q => m.pts.some(([px, py]) => px > q.x - 0.1 && px < q.x + 1.1 && py > q.y - 0.1 && py < q.y + 1.1))) { feats.pop(); return false; } // the copy would cross a stair: neither stays
+    f.mir = true; feats.push(m);
   };
   const railRoom = r => !!(map.rails && map.rails.rooms.has(r.id)); // the mine's track runs level through its chambers
   // what was added since n0 stays only if every room and passage still stands at one height (see heightClashes)
@@ -3074,15 +3076,16 @@ function addElevation(map, o, axC) {
         }
         if (!done) break;
       }
-      if (rises.length === k) { const n0 = feats.length;
+      if (rises.length === k) { const n0 = feats.length; let lost = false;
         rises.sort((a, b) => lowAtStart ? a.c - b.c : b.c - a.c);
         rises.forEach((q, i) => {
           const hiFrom = lowAtStart ? q.c : (i + 1 < rises.length ? rises[i + 1].c : base), hiTo = lowAtStart ? (i + 1 < rises.length ? rises[i + 1].c : base + Llen) : q.c;
           const lo = Math.min(hiFrom, hiTo), hi = Math.max(hiFrom, hiTo);
           const an = alongX ? anchorIn(r, (x, y) => x > lo + 0.3 && x < hi - 0.3, lo, r.y, hi, r.y + r.h) : anchorIn(r, (x, y) => y > lo + 0.3 && y < hi - 0.3, r.x, lo, r.x + r.w, hi);
-          add({ type: "ledge", x: cx, y: cy, pts: q.pts, gap: [q.g0, q.g0 + 4], low: q.low, terrace: true, hgrp: "t" + r.id, z: 5 * (i + 1), h: "+" + 5 * (i + 1) + " ft", hx: an && an[0], hy: an && an[1] }, r);
+          if (add({ type: "ledge", x: cx, y: cy, pts: q.pts, gap: [q.g0, q.g0 + 4], low: q.low, terrace: true, hgrp: "t" + r.id, z: 5 * (i + 1), h: "+" + 5 * (i + 1) + " ft", hx: an && an[0], hy: an && an[1] }, r) === false) lost = true;
         });
-        if (fit(n0)) continue; // doors on two terraces meet again outside, past mending: no terraces here
+        if (!lost && fit(n0)) continue; // doors on two terraces meet again outside, past mending: no terraces here
+        feats.length = n0;
       }
     }
   }
@@ -3183,7 +3186,7 @@ function addElevation(map, o, axC) {
     if (placed.some(([px, py]) => Math.hypot(px - x, py - y) < 5) || busy(x + 0.5, y + 0.5, 0.4) || squareTaken(feats, x, y)) continue;
     const type = rng.chance(0.35) ? "ramp" : "steps", n0 = feats.length; // a sloped passage instead of a flight, now and then
     const put = dd => { feats.length = n0; feats.push({ type, x, y, d: dd, hgrp: "h" + x + "," + y });
-      if (axC !== null) { const mx2 = 2 * axC - x; if (mx2 !== x && at(mx2, y) === -1) { feats[n0].mir = true; feats.push({ type, x: mx2, y, d: dd === 0 ? 2 : dd === 2 ? 0 : dd, hgrp: "h" + x + "," + y, mir: true }); } } };
+      if (axC !== null) { const mx2 = 2 * axC - x; if (mx2 !== x && at(mx2, y) === -1 && !squareTaken(feats, mx2, y)) { feats[n0].mir = true; feats.push({ type, x: mx2, y, d: dd === 0 ? 2 : dd === 2 ? 0 : dd, hgrp: "h" + x + "," + y, mir: true }); } } };
     // a flight where the passage's two ends meet nowhere else on the flat (or meet again only by climbing the other way);
     // failing either way down, one with a rise on the way round to match it
     const d2 = (d + 2) % 4;
@@ -6308,6 +6311,10 @@ function furnish(map, seed, o = {}) {
     const wall = f.d !== undefined || f.head !== undefined, square = lr.chance(wall ? 0.6 : 0.45);
     f.rot = square ? 0 : lr.range(-1, 1) * (wall ? Math.min(t, 0.06) : t); }
   const footprint = { column: 0.22, statue: 0.45, well: 0.4, bust: 0.17, rubble: 0.2, key: 0.3, pool: 0, brazier: 0.22 };
+  { // nothing stands on a stair: what a room's own furnishing put there (a statue, a plinth, bones, rubble) gives way
+    const stairs = feats.filter(f => f.type === "stairs").map(footBox);
+    for (let i = feats.length - 1; i >= 0; i--) { const f = feats[i]; if (f.type === "stairs") continue; const b = footBox(f); if (!b) continue;
+      if (stairs.some(q => b[0] < q[2] - 0.04 && b[2] > q[0] + 0.04 && b[1] < q[3] - 0.04 && b[3] > q[1] + 0.04)) feats.splice(i, 1); } }
   return map.river || map.voids ? feats.filter(f => f.type === "stairs" || !map.wetNear(f.x, f.y, f.type === "pool" ? f.r + 0.2 : f.w ? Math.max(f.w, f.h) / 2 : footprint[f.type] || 0.3)) : feats;
 }
 
