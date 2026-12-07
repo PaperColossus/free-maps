@@ -9575,12 +9575,17 @@ function renderMap(canvas, map, st, S) {
 const $ = id => document.getElementById(id);
 const layoutIds = ["seed", "theme", "school", "rooms", "layout", "symmetry", "paths", "mix", "hallMin", "hallMax", "hallShape", "minSize", "maxSize", "shapes", "clusters", "niches", "water", "river", "chasms", "elevation", "entrances", "loops", "doors", "oneway", "ruin", "level", "furnish"];
 const lookIds = ["walls", "weight", "floor", "grid", "outside", "depth", "cluster", "strokeGap", "palette", "shadow", "light", "shadowLen", "numbers", "decor", "showTitle", "grit", "heights", "showTraps", "mapKey", "zoneNames", "zoneTint", "levelLinks"];
-const SEED_WORDS = ["moss", "ember", "salt", "rook", "veil", "brass", "cinder", "hollow", "lark", "ossuary", "marrow", "tallow", "wick", "flint", "gloam", "barrow", "quill", "rust"];
 let map = null;
 
-function newSeed() {
-  const r = Math.random;
-  return SEED_WORDS[Math.floor(r() * SEED_WORDS.length)] + "-" + SEED_WORDS[Math.floor(r() * SEED_WORDS.length)] + "-" + Math.floor(r() * 900 + 100);
+/* A fresh seed: the moment it was made, to the second (YYMMDD-HHMMSS, local time), then six random characters from the
+   browser's cryptographic source (Math.random only where that is missing), so two made in the same second still differ
+   and none is ever drawn from a short list. The seed is only a name: the map is built from it by hashing the whole
+   string (RNG), so typing any seed back in, old word seeds included, rebuilds the same map. */
+const SEED_CHARS = "0123456789abcdefghjkmnpqrstvwxyz"; // 32 of them, no i, l, o or u to misread
+function newSeed(now = new Date()) {
+  const p = n => String(n).padStart(2, "0"), bytes = new Uint8Array(6);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(bytes); else for (let k = 0; k < 6; k++) bytes[k] = Math.floor(Math.random() * 256);
+  return p(now.getFullYear() % 100) + p(now.getMonth() + 1) + p(now.getDate()) + "-" + p(now.getHours()) + p(now.getMinutes()) + p(now.getSeconds()) + "-" + Array.from(bytes, b => SEED_CHARS[b & 31]).join("");
 }
 function layoutOpts() {
   let minSize = +$("minSize").value, maxSize = +$("maxSize").value;
@@ -9725,7 +9730,7 @@ $("closeOverlay").addEventListener("click", () => { $("overlay").hidden = true; 
 $("overlay").addEventListener("click", e => { if (e.target === $("overlay")) $("overlay").hidden = true; });
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("overlay").hidden = true; });
 
-$("seed").value = "ember-lark-417";
+$("seed").value = newSeed(); // a new map each time the page opens
 applyPreset("sketch");
 syncOutputs();
 regenerate();
