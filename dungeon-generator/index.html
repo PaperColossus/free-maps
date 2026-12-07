@@ -3006,6 +3006,25 @@ function addElevation(map, o, axC) {
         const an = anchorIn(r, inBand, r.x, r.y, r.x + r.w, r.y + r.h, edges);
         add({ type: "gallery", x: cx, y: cy, bands, edges, sides: g.sides.slice(), depth: d, z: 15, h: g.walk ? "+20 ft" : "+15 ft", hx: an && an[0], hy: an && an[1], walk: g.walk || undefined }, r);
         for (const f of flights) add({ ...f, room: r.id }, r);
+        // Things up on the gallery itself (drawn crisp over its shade, where everything below it is faded): a library's
+        // gallery is lined with bookcases along its walls, a minstrels' gallery has stools for the players. Each keeps to
+        // squares with nothing below it, clear of doorways and of the corners where two galleries meet.
+        const grng = RNG(o.seed + "|ongallery|" + r.id), soft = new Set(feats.filter(f => f.type === "rug" || f.type === "carpet"));
+        const bandSquares = s => { const out = []; const n = s % 2 ? r.w : r.h;
+          for (let k = 0; k < n; k++) { const x = s === 0 ? r.x + r.w - 1 : s === 2 ? r.x : r.x + k, y = s === 1 ? r.y + r.h - 1 : s === 3 ? r.y : r.y + k;
+            const nearCorner = g.sides.some(q => q % 2 !== s % 2 && (q === 0 ? x >= r.x + r.w - d : q === 2 ? x < r.x + d : q === 1 ? y >= r.y + r.h - d : y < r.y + d));
+            const ok = !nearCorner && at(x, y) === r.id && map.floorAt(x + 0.5, y + 0.5) && !nearDoor(x + 0.5, y + 0.5, 1.2) && !squareTaken(feats, x, y, 0.04, soft);
+            out.push(ok ? [x, y] : null); } return out; };
+        if (!g.walk && r.role === "stacks" && grng.chance(0.75)) for (const s of g.sides) { // bookcases along the gallery's wall
+          const [dx, dy] = DIRS[s], sq = bandSquares(s), D = 0.36, off = 0.5 - D / 2 - 0.08;
+          for (let k = 0; k < sq.length;) { if (!sq[k]) { k++; continue; } let e = k; while (e + 1 < sq.length && sq[e + 1] && e - k < 3) e++;
+            if (e > k) { const cs = sq.slice(k, e + 1), n = cs.length, cxs = cs.reduce((t, c) => t + c[0] + 0.5, 0) / n, cys = cs.reduce((t, c) => t + c[1] + 0.5, 0) / n;
+              add({ type: "bookcase", x: cxs + dx * off, y: cys + dy * off, w: dx ? D : n - 0.16, h: dx ? n - 0.16 : D, d: s, one: 1, onGallery: true, room: r.id }, r); }
+            k = e + 2; } }
+        if (!g.walk && r.role === "great" && g.sides.length === 1 && grng.chance(0.8)) { // the players' stools along a minstrels' gallery
+          const s = g.sides[0], sq = bandSquares(s).filter(Boolean), [dx, dy] = DIRS[s];
+          const pick = sq.length >= 5 ? [1, Math.floor(sq.length / 2), sq.length - 2] : sq.length >= 3 ? [0, sq.length - 1] : [];
+          for (const k of pick) { const [x, y] = sq[k], ex = x + 0.5 - dx * (d - 1) * 0.5, ey = y + 0.5 - dy * (d - 1) * 0.5; add({ type: "stool", x: ex, y: ey, onGallery: true, room: r.id }, r); } }
         if (g.supports) { // columns hold the gallery up, every two squares and at its corners
           // Laid out as one set: a column stands only where it fits, where its mirror along the same edge fits, and where
           // the same spot fits on every other edge running the same way and as long (so the columns face each other across
@@ -6809,7 +6828,7 @@ function legendFor(map, st) {
   if (map.features.some(f => f.type === "ledge" && f.way === "ladder")) add("cliffladder", "Ladder up a cliff");
   if (has("ramp")) add("ramp", "Slope");
   if (map.features.some(f => f.type === "ledge" || (f.type === "dais"))) add("rise", "Rise (ticks on the low side)");
-  if (map.features.some(f => (f.type === "gallery" && !f.walk) || f.type === "catwalk")) add("over", "Gallery above");
+  if (map.features.some(f => (f.type === "gallery" && !f.walk) || f.type === "catwalk")) add("over", "Gallery above: what is beneath it shows faded, what stands on it is drawn over it");
   { const bands = map.features.filter(f => f.type === "gallery" || f.type === "catwalk").flatMap(f => f.bands || []), inB = (x, y) => bands.some(([bx, by, bw, bh]) => x > bx && x < bx + bw && y > by && y < by + bh);
     if (map.doors.some(d => !d.upper && ["door", "locked", "double", "oneway", "barred"].includes(d.type) && (d.o === "v" ? inB(d.x - 0.5, d.y + 0.5) || inB(d.x + 0.5, d.y + 0.5) : inB(d.x + 0.5, d.y - 0.5) || inB(d.x + 0.5, d.y + 0.5))))
       add("undergallery", "Door beneath a gallery (dashed on the gallery side)"); }
@@ -8887,9 +8906,21 @@ function renderMap(canvas, map, st, S) {
     }
     const shown = f => st.decor || LAYOUT.has(f.type) || f.gallery; // a gallery's ladder is its way up: part of the layout
     const OVER = new Set(["gallery", "catwalk"]);
-    for (const f of map.features) if (FLOOR.has(f.type) || OVER.has(f.type)) { if (shown(f)) drawFeature(f); }
+    // A gallery or catwalk is seen from above: everything on the floor beneath it is drawn first, then the walkway over
+    // it (a wash of floor that fades what is below, and its shade), then what stands up on the walkway and the columns
+    // that hold it up, crisp over the wash.
+    const walkBands = map.features.filter(f => OVER.has(f.type)).flatMap(f => f.bands || []);
+    const touchesWalk = f => { const b = footBox(f); return !!b && walkBands.some(([x, y, w, h]) => b[0] < x + w && b[2] > x && b[1] < y + h && b[3] > y); };
+    const above = f => f.onGallery || (f.type === "column" && touchesWalk(f));
+    for (const f of map.features) if (FLOOR.has(f.type)) { if (shown(f)) drawFeature(f); }
     for (const f of map.features) if (f.type === "cavein") drawFeature(f);
-    for (const f of map.features) if (!FLOOR.has(f.type) && !OVER.has(f.type) && f.type !== "chimney" && f.type !== "chandelier" && f.type !== "upper" && f.type !== "cavein" && shown(f)) drawFeature(f);
+    for (const f of map.features) if (!FLOOR.has(f.type) && !OVER.has(f.type) && f.type !== "chimney" && f.type !== "chandelier" && f.type !== "upper" && f.type !== "cavein" && !above(f) && shown(f)) drawFeature(f);
+    if (walkBands.length) {
+      ctx.save(); ctx.beginPath(); for (const [x, y, w, h] of walkBands) ctx.rect(x * S, y * S, w * S, h * S);
+      ctx.globalAlpha = 0.55; ctx.fillStyle = pal.floor; ctx.fill(); ctx.globalAlpha = 1; ctx.restore();
+      for (const f of map.features) if (OVER.has(f.type)) drawFeature(f); // its shade
+      for (const f of map.features) if (above(f) && shown(f)) drawFeature(f);
+    }
     // overhead: drawn dashed, as plans show anything above the floor you stand on
     ctx.strokeStyle = pal.ink; ctx.lineCap = "butt"; ctx.setLineDash([S * 0.22, S * 0.14]);
     for (const f of map.features) {
