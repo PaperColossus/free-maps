@@ -2731,8 +2731,32 @@ function generateLevel(o) {
   addZones(map, o);
   addLights(map, o);
   if (SCHOOL) { for (const f of map.features) if (f.type === "stairs") f.spiral = true; } // a sanctum is a tower: its stairs wind (ley lines, addLey, are off for now)
+  faceIntoRooms(map);
   placeLabels(map, SYM !== "none" ? AX - ox : null);
   return map;
+}
+
+/* Figures that face a way (statues, gargoyles, suits of armour, a bust on its plinth) look into the room, never into
+   the wall: one whose face is against the wall is turned. It turns about, back to the wall, if the floor runs that way;
+   else to the side with the longer run of floor (toward the room's middle when the two are even). The choice depends
+   only on the walls, so a mirrored pair turns as a mirrored pair. Door guardians stand either side of a doorway facing
+   each other across it; one whose partner was later cleared away faces into the room instead. */
+function faceIntoRooms(map) {
+  const { W, H, cells } = map, open = (x, y) => x >= 0 && y >= 0 && x < W && y < H && cells[y * W + x] !== 0;
+  const run = (f, d) => { const [dx, dy] = DIRS[d]; let t = 0; while (t < 2 && open(Math.floor(f.x + dx * (t + 0.3)), Math.floor(f.y + dy * (t + 0.3)))) t += 0.25; return t; };
+  for (const f of map.features) {
+    if (f.x === undefined || !(f.type === "statue" || f.type === "gargoyle" || f.type === "armour" || (f.type === "plinth" && f.holds === "bust"))) continue;
+    const d = f.d === undefined ? 1 : f.d;
+    if (f.guardian) { const [dx, dy] = DIRS[d]; // a door guardian faces its partner across the doorway; one left alone faces into the room
+      if (!map.features.some(q => q !== f && q.guardian && Math.abs(q.x - f.x - dx * 2) < 0.01 && Math.abs(q.y - f.y - dy * 2) < 0.01)) {
+        const a = (d + 1) % 4, b = (d + 3) % 4; f.d = run(f, a) >= run(f, b) ? a : b; continue; } }
+    if (run(f, d) >= 0.6) continue;
+    const back = (d + 2) % 4; if (run(f, back) >= 0.6) { f.d = back; continue; }
+    const a = (d + 1) % 4, b = (d + 3) % 4, ra = run(f, a), rb = run(f, b); if (Math.max(ra, rb) < 0.6) continue;
+    if (ra !== rb) { f.d = ra > rb ? a : b; continue; }
+    const r = map.rooms.find(q => q.id === cells[Math.floor(f.y) * W + Math.floor(f.x)]), cx = r ? r.x + r.w / 2 : f.x, cy = r ? r.y + r.h / 2 : f.y;
+    const toward = k => DIRS[k][0] * (cx - f.x) + DIRS[k][1] * (cy - f.y); f.d = toward(a) >= toward(b) ? a : b;
+  }
 }
 
 /* Elevation within a level (Dyson Logos's ledges, daises and stairs
@@ -6340,9 +6364,9 @@ function furnish(map, seed, o = {}) {
       const spots = [-1, 1].map(s => [c[0] + along[0] * s, c[1] + along[1] * s]);
       const ok = ([x, y]) => at(x, y) === r.id && inside(r, x + 0.5, y + 0.5, 0.45) && !touchesDoor(x, y) && !feats.some(f => Math.hypot((f.x + (f.type === "stairs" ? 0.5 : 0)) - x - 0.5, (f.y + (f.type === "stairs" ? 0.5 : 0)) - y - 0.5) < 0.9) && Math.hypot(x + 0.5 - r.lx, y + 0.5 - r.ly) > 1;
       if (!spots.every(ok)) continue;
-      const out = d.o === "v" ? (a === r.id ? 0 : 2) : (a === r.id ? 1 : 3), gar = THEME === THEMES.temple || (THEME === THEMES.tomb && prng.chance(0.3)); // they watch the doorway
+      const gar = THEME === THEMES.temple || (THEME === THEMES.tomb && prng.chance(0.3)); // either side of the doorway, facing each other across it
       const suit = THEME.armourGuards && prng.chance(THEME.armourGuards / ((THEME.guardians || 0) + THEME.armourGuards)); // suits of armour stand guard instead
-      for (const [x, y] of spots) feats.push({ type: suit ? "armour" : gar ? "gargoyle" : "statue", plinth: true, d: out, x: x + 0.5, y: y + 0.5, guardian: true, arm: suit ? "right" : undefined, block: { move: true, sight: false } });
+      for (const [k, [x, y]] of spots.entries()) feats.push({ type: suit ? "armour" : gar ? "gargoyle" : "statue", plinth: true, d: d.o === "v" ? (k ? 3 : 1) : (k ? 2 : 0), x: x + 0.5, y: y + 0.5, guardian: true, arm: suit ? "right" : undefined, block: { move: true, sight: false } });
     }
   }
   // the key to the locked route, somewhere clear in its room
