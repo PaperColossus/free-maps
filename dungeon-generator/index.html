@@ -2731,32 +2731,44 @@ function generateLevel(o) {
   addZones(map, o);
   addLights(map, o);
   if (SCHOOL) { for (const f of map.features) if (f.type === "stairs") f.spiral = true; } // a sanctum is a tower: its stairs wind (ley lines, addLey, are off for now)
-  faceIntoRooms(map);
+  faceIntoRooms(map, o.seed);
   placeLabels(map, SYM !== "none" ? AX - ox : null);
   return map;
 }
 
 /* Figures that face a way (statues, gargoyles, suits of armour, a bust on its plinth) look into the room, never into
-   the wall: one whose face is against the wall is turned. It turns about, back to the wall, if the floor runs that way;
-   else to the side with the longer run of floor (toward the room's middle when the two are even). The choice depends
-   only on the walls, so a mirrored pair turns as a mirrored pair. Door guardians stand either side of a doorway facing
-   each other across it; one whose partner was later cleared away faces into the room instead. */
-function faceIntoRooms(map) {
-  const { W, H, cells } = map, open = (x, y) => x >= 0 && y >= 0 && x < W && y < H && cells[y * W + x] !== 0;
-  const run = (f, d) => { const [dx, dy] = DIRS[d]; let t = 0; while (t < 2 && open(Math.floor(f.x + dx * (t + 0.3)), Math.floor(f.y + dy * (t + 0.3)))) t += 0.25; return t; };
-  for (const f of map.features) {
-    if (f.x === undefined || !(f.type === "statue" || f.type === "gargoyle" || f.type === "armour" || (f.type === "plinth" && f.holds === "bust"))) continue;
-    const d = f.d === undefined ? 1 : f.d;
-    if (f.guardian) { const [dx, dy] = DIRS[d]; // a door guardian faces its partner across the doorway; one left alone faces into the room
-      if (!map.features.some(q => q !== f && q.guardian && Math.abs(q.x - f.x - dx * 2) < 0.01 && Math.abs(q.y - f.y - dy * 2) < 0.01)) {
-        const a = (d + 1) % 4, b = (d + 3) % 4; f.d = run(f, a) >= run(f, b) ? a : b; continue; } }
+   a wall, whether rock or the thin wall of the next room. One whose face is against a wall turns about if the floor runs
+   that way, else to the side with the longer run of floor (toward the room's middle when the two are even). One standing
+   in a corner may turn from either wall, or from both at once: its back in the corner, looking out along the diagonal
+   (f.turn, a direction over f.d). Door guardians face each other across their doorway; one whose partner was later
+   cleared away faces into the room. A room's plinths may all be round (f.round). The corner way and the plinths are
+   chosen once for a room, by its place either side of a mirror line, so ranks, pairs and mirrored rooms match. */
+function faceIntoRooms(map, seed) {
+  const { W, H, cells } = map, at = (x, y) => x >= 0 && y >= 0 && x < W && y < H ? cells[Math.floor(y) * W + Math.floor(x)] : 0;
+  const floor = (f, dx, dy, t) => at(f.x + dx * t, f.y + dy * t) === at(f.x, f.y);
+  const run = (f, d) => { const [dx, dy] = DIRS[d]; let t = 0; while (t < 2 && floor(f, dx, dy, t + 0.3)) t += 0.25; return t; };
+  const figures = map.features.filter(f => f.x !== undefined && (f.type === "statue" || f.type === "gargoyle" || f.type === "armour" || (f.type === "plinth" && f.holds === "bust")));
+  const styles = new Map(), roomAt = f => map.rooms.find(q => q.id === at(f.x, f.y));
+  const style = r => { if (!styles.has(r.id)) { const mid = r.x + r.w / 2, rng = RNG(seed + "|figures|" + r.y + "|" + (map.axC === null ? mid : Math.abs(mid - map.axC - 0.5)));
+    styles.set(r.id, { corner: rng.pick(["both", "both", "x", "y"]), round: rng.chance(0.35) }); } return styles.get(r.id); };
+  for (const f of figures) {
+    const d = f.d === undefined ? 1 : f.d, r = roomAt(f);
+    if (f.guardian) { const [dx, dy] = DIRS[d];
+      if (!figures.some(q => q !== f && q.guardian && Math.abs(q.x - f.x - dx * 2) < 0.01 && Math.abs(q.y - f.y - dy * 2) < 0.01)) {
+        const a = (d + 1) % 4, b = (d + 3) % 4; f.d = run(f, a) >= run(f, b) ? a : b; }
+      continue; }
+    // in a corner: a wall close on one side and close on the next, the floor open the other two ways (not midway across a narrow room)
+    const wall = DIRS.map(([dx, dy]) => !floor(f, dx, dy, 0.8)), rank = figures.filter(q => q !== f && at(q.x, q.y) === at(f.x, f.y) && (Math.abs(q.x - f.x) < 0.1 || Math.abs(q.y - f.y) < 0.1) && q.d === f.d).length > 2;
+    if (r && !rank && wall[0] !== wall[2] && wall[1] !== wall[3]) { const h = wall[0] ? 2 : 0, v = wall[1] ? 3 : 1, c = style(r).corner;
+      f.d = c === "x" ? h : v; if (c === "both") f.turn = [DIRS[h][0], DIRS[v][1]]; continue; }
     if (run(f, d) >= 0.6) continue;
     const back = (d + 2) % 4; if (run(f, back) >= 0.6) { f.d = back; continue; }
     const a = (d + 1) % 4, b = (d + 3) % 4, ra = run(f, a), rb = run(f, b); if (Math.max(ra, rb) < 0.6) continue;
     if (ra !== rb) { f.d = ra > rb ? a : b; continue; }
-    const r = map.rooms.find(q => q.id === cells[Math.floor(f.y) * W + Math.floor(f.x)]), cx = r ? r.x + r.w / 2 : f.x, cy = r ? r.y + r.h / 2 : f.y;
+    const cx = r ? r.x + r.w / 2 : f.x, cy = r ? r.y + r.h / 2 : f.y;
     const toward = k => DIRS[k][0] * (cx - f.x) + DIRS[k][1] * (cy - f.y); f.d = toward(a) >= toward(b) ? a : b;
   }
+  for (const f of map.features) if (f.type === "statue" || f.type === "plinth" || (f.type === "gargoyle" && f.plinth)) { const r = roomAt(f); if (r && style(r).round) f.round = true; }
 }
 
 /* Elevation within a level (Dyson Logos's ledges, daises and stairs
@@ -6747,7 +6759,7 @@ function shadowLayer(map, st, runs, wallSq, k, pal) {
       if (f.type === "column") disc(tall, f, f.r || 0.2);
       else if (f.type === "bust") disc(tall, f, 0.15);
       else if (f.type === "brazier") disc(tall, f, 0.2);
-      else if (f.type === "statue" || f.type === "plinth" || f.type === "gargoyle") { const h2 = (f.s || 0.64) / 2; tall.rect((f.x - h2) * R, (f.y - h2) * R, h2 * 2 * R, h2 * 2 * R); }
+      else if (f.type === "statue" || f.type === "plinth" || f.type === "gargoyle") { const h2 = (f.s || 0.64) / 2; if (f.round) disc(tall, f, h2); else tall.rect((f.x - h2) * R, (f.y - h2) * R, h2 * 2 * R, h2 * 2 * R); }
       else if (f.type === "pot") disc(f.r >= 0.22 ? tall : low, f, f.r);
       else if (["bookcase", "cupboard", "winerack", "bunk", "pilaster"].includes(f.type)) box(tall, f);
       else if (f.type === "plant") disc(f.kind === "tree" ? tall : low, f, (f.r || 0.32) * 0.8);
@@ -7984,15 +7996,17 @@ function renderMap(canvas, map, st, S) {
         }
         ctx.lineCap = "butt"; ctx.lineJoin = "miter";
       } else if (f.type === "statue" || f.type === "plinth" || f.type === "gargoyle") {
-        // a plinth: a square block with a bevelled top; on it a statue (a figure seen from above, facing f.d), a gargoyle
+        // a plinth: a square block (or a round drum, f.round) with a bevelled top; on it a statue (a figure seen from above, facing f.d), a gargoyle
         // (crouched, wings folded back), or what f.holds (an urn, a bust, an orb, a casket); a gargoyle may sit on the floor
         const x = f.x * S, y = f.y * S, s = (f.s || (f.type === "gargoyle" ? 0.62 : 0.66)) * S, lw = Math.max(1, S * 0.035), thin = Math.max(0.6, S * 0.018);
         ctx.strokeStyle = pal.ink; ctx.lineJoin = "miter"; ctx.lineCap = "round";
-        if (f.type !== "gargoyle" || f.plinth) { const i = s * 0.1; ctx.fillStyle = pal.floorAlt; ctx.lineWidth = lw; ctx.fillRect(x - s / 2, y - s / 2, s, s); ctx.strokeRect(x - s / 2, y - s / 2, s, s);
+        if (f.round) { ctx.fillStyle = pal.floorAlt; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(x, y, s * 0.52, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.lineWidth = thin; ctx.beginPath(); ctx.arc(x, y, s * 0.43, 0, Math.PI * 2); ctx.stroke(); }
+        else if (f.type !== "gargoyle" || f.plinth) { const i = s * 0.1; ctx.fillStyle = pal.floorAlt; ctx.lineWidth = lw; ctx.fillRect(x - s / 2, y - s / 2, s, s); ctx.strokeRect(x - s / 2, y - s / 2, s, s);
           ctx.lineWidth = thin; ctx.strokeRect(x - s / 2 + i, y - s / 2 + i, s - 2 * i, s - 2 * i); ctx.beginPath();
           for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.moveTo(x + a * s / 2, y + b * s / 2); ctx.lineTo(x + a * (s / 2 - i), y + b * (s / 2 - i)); } ctx.stroke(); }
-        const [fdx, fdy] = DIRS[f.d === undefined ? 1 : f.d];
+        const [fdx, fdy] = f.turn || DIRS[f.d === undefined ? 1 : f.d];
         ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(fdy, fdx) - Math.PI / 2); // local +y faces out
+        if (f.round || f.turn) { const k = f.type === "gargoyle" ? 0.8 : f.type === "statue" ? 0.92 : 1; ctx.scale(k, k); } // kept within a round top, or a square one it stands across
         if (f.type === "statue") {
           ctx.lineWidth = lw; ctx.fillStyle = pal.floor;
           ctx.beginPath(); ctx.ellipse(0, -s * 0.04, s * 0.37, s * 0.19, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); // shoulders
@@ -8124,7 +8138,7 @@ function renderMap(canvas, map, st, S) {
         ctx.beginPath(); ctx.arc((wx - dx * 0.05) * S, (wy - dy * 0.05) * S, 0.1 * S, 0, Math.PI * 2); ctx.fillStyle = pal.floorAlt; ctx.fill(); ctx.lineWidth = Math.max(0.8, S * 0.026); ctx.stroke(); // the head
         ctx.beginPath(); ctx.setLineDash([S * 0.03, S * 0.03]); ctx.moveTo((wx - dx * 0.15) * S, (wy - dy * 0.15) * S); ctx.lineTo((wx - dx * R * 0.6) * S, (wy - dy * R * 0.6) * S); ctx.strokeStyle = pal.detail; ctx.stroke(); ctx.setLineDash([]); // the spout's stream
       } else if (f.type === "armour") { // a suit of armour on its stand, facing f.d: the base, pauldrons, breastplate, the helm with its visor slit, a halberd held upright
-        const x = f.x * S, y = f.y * S, s = (f.s || 0.56) * S, lw = Math.max(1, S * 0.032), thin = Math.max(0.6, S * 0.017), steel = mixHex(pal.floorAlt, "#8796a6", 0.45), [fdx, fdy] = DIRS[f.d === undefined ? 1 : f.d];
+        const x = f.x * S, y = f.y * S, s = (f.s || 0.56) * S, lw = Math.max(1, S * 0.032), thin = Math.max(0.6, S * 0.017), steel = mixHex(pal.floorAlt, "#8796a6", 0.45), [fdx, fdy] = f.turn || DIRS[f.d === undefined ? 1 : f.d];
         ctx.strokeStyle = pal.ink; ctx.lineJoin = "miter"; ctx.lineCap = "round";
         ctx.fillStyle = pal.floorAlt; ctx.lineWidth = lw; ctx.fillRect(x - s / 2, y - s / 2, s, s); ctx.strokeRect(x - s / 2, y - s / 2, s, s); // the stand's base
         ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(fdy, fdx) - Math.PI / 2); // local +y faces out
